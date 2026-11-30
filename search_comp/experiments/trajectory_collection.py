@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from collections import Counter, deque
 from contextlib import ExitStack
 import json
 import math
@@ -158,10 +159,12 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
             target_count, workers, retry_failed, teacher_url, teacher_model, thinking, effort,
             temperature, top_p, max_tokens, max_total_tokens, max_turns, max_history_chars,
             timeout, attempts, topk, snippet_tokens, read_tokens, tool_count, environment,
-            progress_interval=10):
+            progress_interval=10, question_retries=0):
     configure(environment)
     if mode not in MODES:
         raise ValueError('unknown collection mode')
+    if type(question_retries) is not int or question_retries < 0:
+        raise ValueError('QUESTION_RETRIES must be a nonnegative integer')
     for name, value in dict(target_count=target_count, workers=workers, max_total_tokens=max_total_tokens,
                             max_turns=max_turns, max_history_chars=max_history_chars, topk=topk,
                             snippet_tokens=snippet_tokens, read_tokens=read_tokens, tool_count=tool_count,
@@ -239,39 +242,43 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
 
         settings = dict(collection=str(directory), target_count=target_count, workers=workers,
                         retry_failed=retry_failed, timeout=timeout, attempts=attempts,
+                        question_retries=question_retries,
                         progress_interval=progress_interval, collection_revision=store.revision,
                         changed_identity_fields=store.changed_fields)
         with job(directory / 'jobs' / stamp('collect'), 'collect_trajectories', settings) as job_dir:
             progress = CollectionProgress(directory, target_count, store.count(), progress_interval, archive=job_dir)
-            pending_rows = iter(store.candidates(retry_failed))
+            pending_rows = deque(store.candidates(retry_failed))
+            run_attempts = Counter()
+            max_attempts = 1 + question_retries if retry_failed else 1
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 active = {}
-                exhausted = False
                 try:
-                    while active or not exhausted:
-                        while not exhausted and len(active) < min(workers, target_count - store.count()):
-                            item = next(pending_rows, None)
-                            if item is None:
-                                exhausted = True
-                                break
-                            key, raw = item
+                    while active or pending_rows:
+                        while pending_rows and len(active) < min(workers, target_count - store.count()):
+                            key, raw = pending_rows.popleft()
                             if not store.claim(key):
                                 continue
+                            run_attempts[key] += 1
                             row = json.loads(raw)
                             progress.start(key, row['id'])
-                            active[pool.submit(run_one, row)] = key
+                            active[pool.submit(run_one, row)] = (key, raw)
                         if not active:
                             break
                         done, _ = wait(active, timeout=min(progress_interval, 1), return_when=FIRST_COMPLETED)
                         progress.tick()
                         for future in done:
-                            key = active.pop(future)
+                            key, raw = active.pop(future)
                             try:
                                 result = future.result()
                             except Exception as error:
                                 result = dict(status='failed', error_type=type(error).__name__)
                             store.finish(key, result)
                             progress.finish(key, result)
+                            if result['status'] != 'completed' and run_attempts[key] < max_attempts:
+                                pending_rows.appendleft((key, raw))
+                                print(f'[collect retry] id={json.loads(raw)["id"]} '
+                                      f'next_attempt={run_attempts[key] + 1}/{max_attempts} '
+                                      f'error={result.get("error", result.get("error_type", "unknown"))}', flush=True)
                             progress.tick(force=True)
                 finally:
                     store.export(directory)
@@ -279,6 +286,8 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                     write_json(directory / 'summary.json', dict(completed=store.count(), target=target_count,
                                target_reached=store.count() >= target_count,
                                judgments=store.judgment_counts(),
+                               attempts_this_run=sum(run_attempts.values()),
+                               retries_this_run=sum(max(0, count - 1) for count in run_attempts.values()),
                                usage_this_run=progress.usage.snapshot()))
             if store.count() < target_count:
                 raise ValueError('collection target not reached; inspect failures and retry with same profile')

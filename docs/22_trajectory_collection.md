@@ -58,7 +58,8 @@
 | `TARGET_COUNT` | **该版本累计可复用完整轨迹目标数**，正整数：包含已正确及完整未校验题，不包含已判错题。不是本次增量或纯正确数量；不超过规范化去重后的题数 |
 | `WORKERS` | 同时处理的问题数，正整数。每题独立消息和工具状态，远端生成并发；共享索引搜索通过锁串行，避免共享检索器状态冲突 |
 | `PROGRESS_INTERVAL` | 进度心跳秒数，正有限数，默认 10；即使所有题都在等待 API 也定时输出。完成一题时立即更新，可在同一版本续收时调整 |
-| `RETRY_FAILED` | true 时重试采集失败和本地明确判错的题，每题每次执行最多一条新轨迹；false 只处理未开始及中断任务。已正确和完整未校验题始终跳过 |
+| `RETRY_FAILED` | true 时可重试历史采集失败和本地明确判错的题，并允许 QUESTION_RETRIES 控制本轮重试；false 只处理未开始及中断任务，且禁用本轮整题重试。已正确和完整未校验题始终跳过 |
+| `QUESTION_RETRIES` | 非负整数，默认 0。本次运行每题首次失败后额外完整执行的次数；2 表示本次最多 3 次尝试，成功即停止。仅 RETRY_FAILED=true 时生效 |
 | `TEACHER_URL` / `TEACHER_MODEL` | HTTPS API 基址和模型名，默认 DeepSeek 官方基址及 deepseek-flash |
 | `THINKING` | enabled 或 disabled，显式控制思考模式 |
 | `EFFORT` | low/high/max，思考强度；仅思考开启时有效 |
@@ -93,6 +94,10 @@ DeepSeek 参数语义依据 [官方思考模式文档](https://api-docs.deepseek
 同一版本只允许一个调度进程，内部按 WORKERS 并行。另一个进程会因 `collection.lock` 已存在而停止。正常退出自动清理锁。机器断电或强杀留下锁时，**先确认原采集进程已退出**，再只删除该采集目录中的 collection.lock 后重启；不能删除 state.sqlite。重新打开数据库时，遗留 running 任务转为 interrupted，再次提交。
 
 每题完成后立即提交数据库；本次采集退出及下次启动时从数据库重建 JSONL 导出。失败题保留最后一次的部分消息、原始响应及失败类型。目标未达到时任务以失败状态退出，便于调度发现；已完成记录可继续复用。HTTP 超时重试无法保证服务端只生成一次，但本地不会重复导出已完成问题；中断发生在服务端完成而本地提交之前时，该题可能需要重新请求。
+
+需要在同一次运行内自动重试失败题时，可设置 `RETRY_FAILED=true`、`QUESTION_RETRIES=2`：首次失败后最多再完整 rollout 两次，成功即停止，每次都重新从该题初始提示词执行。每次尝试分别受 MAX_TURNS、MAX_TOTAL_TOKENS、TOOL_COUNT 等预算约束，历史结果保存在 question_attempts；整题重试会增加 API 费用。达到全局 TARGET_COUNT 后也会停止，不保证每个失败题都用满重试额度。
+
+QUESTION_RETRIES 是本次启动的额外尝试上限，重新运行脚本会重新计算该上限；数据库 attempts 仍累计全部历史次数。它与 ATTEMPTS 不同：ATTEMPTS 只重试同一次 HTTP 请求的网络、限流或指定服务端故障，不重启整条轨迹。本地裁判判错的题在下一次采集启动同步判分后才可重采；完整未校验轨迹不会因为 QUESTION_RETRIES 增大而被重复采集。summary.json 的 attempts_this_run/retries_this_run 记录本次实际整题尝试及额外重试次数；进度中的 finished/failed 也按本次尝试次数累计。
 
 ### 4.1 实时进度
 

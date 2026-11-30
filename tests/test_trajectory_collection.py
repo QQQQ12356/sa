@@ -412,6 +412,62 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(summary['judgments']['correct'], 1)
         self.assertEqual(len(json.loads((directory / 'identity_history.json').read_text())), 2)
 
+    def test_whole_question_retries_are_bounded_and_stop_after_success(self):
+        from search_comp.workflows import offline_benchmark as backend
+        tokenizer = self.directory / 'tokenizer'
+        tokenizer.mkdir()
+        (tokenizer / 'tokenizer.json').write_text('{}')
+        row = dict(id='q1', query='Capital?', answer='Paris')
+        options = dict(mode='official', profile='retry', benchmark_dir=str(self.directory), prompt_data=None,
+            tokenizer_path=str(tokenizer), snippet_tokenizer_path=str(tokenizer), target_count=1, workers=2,
+            retry_failed=True, teacher_url='https://api.deepseek.com', teacher_model='deepseek-flash',
+            thinking='enabled', effort='high', temperature=1., top_p=1., max_tokens=100, max_total_tokens=200,
+            max_turns=4, max_history_chars=10000, timeout=1, attempts=1, topk=5, snippet_tokens=512,
+            read_tokens=512, tool_count=4, environment={})
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(tc, 'configure'))
+            stack.enter_context(patch.object(tc, 'ROOT', self.directory))
+            client = stack.enter_context(patch.object(tc, 'TeacherClient'))
+            for name, value in dict(prepared_questions=([row], {}), agent_prompt=('system', 'fixture'),
+                                    verify_index={}, open_documents=object(), open_retrieval=object(),
+                                    load_snippet_tokenizer=object()).items():
+                stack.enter_context(patch.object(backend, name, return_value=value))
+            stack.enter_context(patch.object(backend, 'make_local_tools',
+                side_effect=lambda *a, **k: Mock(retrieved=set(), visited=set(), counts={}, trace=[])))
+            for index, (enabled, retries, failures, expected) in enumerate(
+                    ((True, 2, 9, 3), (False, 2, 9, 1), (True, 2, 2, 3), (True, 0, 9, 1))):
+                calls = []
+
+                def teacher(messages, budget):
+                    calls.append(json.loads(json.dumps(messages)))
+                    if len(calls) <= failures:
+                        raise ValueError('temporary_failure')
+                    return response('Explanation: evidence.\nExact Answer: Paris\nConfidence: 99%')
+
+                teacher.options = dict(model='deepseek-flash')
+                client.return_value = teacher
+                options.update(profile=f'retry_{index}', retry_failed=enabled, question_retries=retries)
+                if failures >= expected:
+                    with self.assertRaisesRegex(ValueError, 'target not reached'):
+                        tc.collect(**options)
+                else:
+                    tc.collect(**options)
+                self.assertEqual(len(calls), expected)
+                self.assertTrue(all(len(messages) == 2 for messages in calls))
+                directory = self.directory / 'artifacts/datasets' / SOURCE / 'collections/official' / options['profile']
+                summary = json.loads((directory / 'summary.json').read_text())
+                self.assertEqual(summary['attempts_this_run'], expected)
+                self.assertEqual(summary['retries_this_run'], expected - 1)
+                with sqlite3.connect(directory / 'state.sqlite') as db:
+                    self.assertEqual(db.execute('SELECT count(*) FROM question_attempts').fetchone()[0], expected)
+                db.close()
+                if failures < expected:
+                    tc.collect(**options)
+                    self.assertEqual(len(calls), expected)
+            for invalid in (-1, 1.5, True):
+                with self.assertRaisesRegex(ValueError, 'QUESTION_RETRIES'):
+                    tc.collect(**dict(options, question_retries=invalid))
+
     def test_prepare_rejects_unknown_or_modified_judgment_exports(self):
         from search_comp.experiments import data as datasets
         source = self.directory / 'verified.jsonl'

@@ -40,8 +40,12 @@ export SA_PROGRESS_INTERVAL='10'
 # API 历史逐轮只追加，原始 content/reasoning_content 不改写；DeepSeek 自动复用前缀缓存。
 # 无需缓存开关；命中量以服务端 usage 为准，不能保证每次请求全部命中。
 
-# RETRY_FAILED：重试采集失败及本地已判错的题；正确和完整未校验题跳过，每题每次执行最多一次。
+# RETRY_FAILED：是否重试采集失败及已判错题；正确和完整未校验题始终跳过。false 也禁用本轮整题重试。
 export SA_RETRY_FAILED='true'
+
+# QUESTION_RETRIES：本次运行每题失败后额外完整 rollout 的次数，非负整数；0 不额外重试，2 表示最多共尝试 3 次。
+# 每次重试从该题初始提示词开始，重新执行工具；与下方单次 HTTP 请求的 ATTEMPTS 独立，会增加 API 消耗。
+export SA_QUESTION_RETRIES='0'
 
 # TEACHER_URL：HTTPS OpenAI 兼容 API 基址；鉴权读取外部 DEEPSEEK_API_KEY，禁止把密钥写入脚本。
 export SA_TEACHER_URL='https://api.deepseek.com'
