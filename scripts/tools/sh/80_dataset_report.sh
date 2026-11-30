@@ -17,13 +17,18 @@ export HF_ENDPOINT=https://huggingface.co
 # ENVIRONMENT.HF_HUB_OFFLINE：作用及修改约束见 docs/60_parameters.md。
 export HF_HUB_OFFLINE=1
 
-# DATASET_DIR：必改为已准备版本
+# DATASET_DIR：prepared、采集、检验目录，或单个 JSONL 文件；报告写入该目录/文件父目录的 reports/。
+# DS 采集示例：artifacts/datasets/browsecomp-plus-deepseek-trajectories/collections/official/flash_s42
+# DS 检验示例：上述目录/judgments/<run>；也可直接填写 verified.jsonl 或 scored.jsonl。
 export SA_DATASET_DIR=artifacts/datasets/openseeker/prepared/qwen35_L16384_s42
 
-# SPLIT：train / validation / test / rejected / all
-export SA_SPLIT=train
+# SPLIT：auto 自动选 prepared 的首个可用划分、采集的 trajectories、检验的 scored。
+# 可指定 train/validation/test/normalized/rejected/trajectories/failures/scored/verified。
+# all：prepared 合并 train/validation/test；采集合并 trajectories/failures；检验只读 scored，避免重复计入 verified。
+# DATASET_DIR 指向单个 JSONL 时，直接读取该文件。
+export SA_SPLIT=auto
 
-# LIMIT：-1 全量，正数取源顺序前 N 条；小样本不能当全量成绩。
+# LIMIT：-1 或 0 全量，正数取源顺序前 N 条；大规模报告建议先用 100 检查。
 export SA_LIMIT=100
 
 # OFFSET：跳过的记录条数

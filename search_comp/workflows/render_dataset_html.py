@@ -7,6 +7,36 @@ from pathlib import Path
 
 DEFAULT_TEMPLATE = Path(__file__).resolve().parents[2] / 'scripts' / 'templates' / '40_dataset.html'
 OBSERVATION = re.compile(r'<(tool_response|information)>(.*?)</\1>', re.S)
+SPLIT_GROUPS = (('train', 'validation', 'test'), ('trajectories', 'failures'),
+                ('scored', 'verified'), ('normalized',), ('rejected',))
+SPLITS = {'auto', 'all', *(name for group in SPLIT_GROUPS for name in group)}
+METADATA_FILES = ('manifest.json', 'collection.json', 'summary.json', 'progress.json')
+
+
+def resolve_sources(source, split='auto'):
+    """Resolve one data stage; never double-count scored and verified exports."""
+    source = Path(source)
+    if split not in SPLITS:
+        raise ValueError(f'unsupported split {split!r}; choose from {", ".join(sorted(SPLITS))}')
+    if source.is_file():
+        return [source]
+    if not source.is_dir():
+        raise FileNotFoundError(f'dataset directory or JSONL file does not exist: {source}')
+    if split in {'auto', 'all'}:
+        group = next((group for group in SPLIT_GROUPS if any((source / f'{name}.jsonl').is_file()
+                                                            for name in group)), None)
+        if group is None:
+            raise ValueError(f'{source}: no supported dataset JSONL files; select a prepared, collection or judgment directory')
+        # verified is a subset of scored; normalized/rejected are not extra splits.
+        names = group if split == 'all' and group != ('scored', 'verified') else group[:1]
+        sources = [source / f'{name}.jsonl' for name in names if (source / f'{name}.jsonl').is_file()]
+        if not sources:
+            sources = [source / f'{name}.jsonl' for name in group if (source / f'{name}.jsonl').is_file()][:1]
+        return sources
+    filename = source / f'{split}.jsonl'
+    if not filename.is_file():
+        raise FileNotFoundError(f'{filename}: split is absent; use SPLIT=auto or select an existing JSONL')
+    return [filename]
 
 
 def prepare_record(row, source, line_number):
@@ -34,7 +64,7 @@ def prepare_record(row, source, line_number):
                     observations.append(dict(message=index, kind=match[1], text=match[2]))
         if role in ('assistant', 'reasoning', 'tool_call', 'answer'):
             seen_assistant = True
-    question = row.get('question') or next(
+    question = row.get('question') or row.get('query') or next(
         (m.get('content', '') for m in messages if m.get('role') == 'user'), '')
     return dict(
         id=row.get('id', f'{source.name}:{line_number}'), source=str(source), line=line_number,
@@ -43,21 +73,16 @@ def prepare_record(row, source, line_number):
     )
 
 
-def render_report(source, destination, *, split='train', limit=0, offset=0,
+def render_report(source, destination, *, split='auto', limit=0, offset=0,
                   template=DEFAULT_TEMPLATE, title='数据集轨迹浏览器'):
     source, destination, template = Path(source), Path(destination), Path(template)
-    if limit < 0 or offset < 0:
-        raise ValueError('limit and offset must be nonnegative')
-    if source.is_dir():
-        names = ['train', 'validation', 'test'] if split == 'all' else [split]
-        sources = [source / f'{name}.jsonl' for name in names]
-        if split == 'all':
-            sources = [p for p in sources if p.is_file()]
-        if not sources:
-            raise ValueError(f'{source}: no train/validation/test JSONL files')
-    else:
-        sources = [source]
+    if limit < -1 or offset < 0:
+        raise ValueError('limit must be -1, 0 or positive; offset must be nonnegative')
+    limit = max(0, limit)
+    sources = resolve_sources(source, split)
+    folder = source if source.is_dir() else source.parent
     protected = {p.resolve() for p in sources} | {template.resolve()}
+    protected |= {(folder / name).resolve() for name in (*METADATA_FILES, 'state.sqlite')}
     if source.is_dir():
         protected |= {p.resolve() for p in source.iterdir() if p.is_file()}
     if destination.resolve() in protected:
@@ -83,12 +108,13 @@ def render_report(source, destination, *, split='train', limit=0, offset=0,
                 records.append(record)
         if limit and len(records) >= limit:
             break
-    manifest = None
-    manifest_path = source / 'manifest.json' if source.is_dir() else source.parent / 'manifest.json'
-    if manifest_path.is_file():
-        manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+    metadata = {name: json.loads((folder / name).read_text(encoding='utf-8'))
+                for name in METADATA_FILES
+                if (folder / name).is_file()}
+    manifest = metadata.get('manifest.json', metadata.get('collection.json'))
     payload = json.dumps(dict(title=title, source=str(source), split=split if source.is_dir() else None,
-                              offset=offset, limit=limit, records=records, manifest=manifest),
+                              offset=offset, limit=limit, records=records, manifest=manifest,
+                              sources=[str(path) for path in sources], metadata=metadata),
                          ensure_ascii=False, allow_nan=False)
     payload = payload.replace('&', '\\u0026').replace('<', '\\u003c').replace('>', '\\u003e')
     markup = template.read_text(encoding='utf-8')

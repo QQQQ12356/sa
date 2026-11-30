@@ -171,3 +171,47 @@ python -m pytest -q tests/test_trajectory_collection.py tests/test_experiment_co
 ```
 
 这些检查模拟 HTTP 和本地工具，不产生 API 费用。真实 API、Lucene/Java、tokenizer、vLLM 和多 GPU 吞吐需要在已配置 Linux 环境中用小规模目标数验证，然后扩大 TARGET_COUNT。
+
+## 8. HTML 轨迹报告
+
+统一使用 `scripts/tools/sh/80_dataset_report.sh`，支持已有 OpenSeeker/Research/SFT prepared 数据，也支持本流程的采集、检验和训练准备产物。仅加载 JSONL 与元数据，不加载模型、tokenizer，不调用 API，不重新判分。
+
+例如查看 DS 采集轨迹，先在该 SH 中修改：
+
+```bash
+export SA_DATASET_DIR='artifacts/datasets/browsecomp-plus-deepseek-trajectories/collections/official/flash_s42'
+export SA_SPLIT=auto
+export SA_LIMIT=100
+export SA_OFFSET=0
+export SA_TITLE='DeepSeek BrowseComp-Plus 轨迹检查'
+```
+
+然后在 Linux 环境运行：
+
+```bash
+bash scripts/tools/sh/80_dataset_report.sh
+```
+
+| 参数 | 意义 |
+|---|---|
+| `DATASET_DIR` | 输入目录或单个 JSONL 文件。可以指向采集 `<mode>/<profile>/`、`judgments/<run>/`、`prepared/<profile>/`，或直接填写 trajectories.jsonl、scored.jsonl、verified.jsonl 等文件 |
+| `SPLIT` | 默认 auto；输入为目录时按下表选择。输入为单个文件时直接读取该文件 |
+| `LIMIT` | 正数为 OFFSET 后最多展示的记录数；-1 和 0 都表示全量。原始 API 响应可能很大，建议先用 100，小规模检查后再全量导出 |
+| `OFFSET` | 跳过的非空记录数，至少 0；多文件按下表顺序连续计数 |
+| `TITLE` | HTML 页面标题 |
+
+| 输入目录 | `SPLIT=auto` | `SPLIT=all` | 可显式选择 |
+|---|---|---|---|
+| prepared | 首个存在的 train/validation/test | 合并存在的 train、validation、test | train / validation / test / normalized / rejected |
+| 采集目录 | trajectories；若只有 failures 则读 failures | trajectories + failures | trajectories / failures |
+| 检验目录 | scored；若只有 verified 则读 verified | scored，不重复合并其子集 verified | scored / verified |
+
+只含 normalized 或 rejected 的目录也可自动读取。目录中不存在所选文件时明确报错，不悄悄换到另一阶段。报告不自动寻找“最新检验”；应明确填写需要查看的 `judgments/<run>`，以保留版本身份。
+
+报告输出为输入目录下的 `reports/<run>/dataset.html`；直接输入 JSONL 时输出到其父目录的 `reports/<run>/`。每次报告使用独立目录并归档配置、日志，不覆盖原始数据。HTML 是可直接离线打开的单文件，包含所选记录及已有 manifest、collection、summary、progress 元数据。
+
+页面展示原始问题、参考答案、生成答案、推理、工具调用、工具观测、采集状态、模式、本地答案判定、EM/F1、API 用量与缓存命中。可按关键词、观测情况、正确/错误/未校验或未知筛选，并按角色查看消息。完整原始记录中的 `api_messages`、`api_responses` 等字段全部保留，点击展开后查看，避免在默认元数据面板重复铺开。
+
+`Correct` 只表示最终答案通过本地语义裁判，不表示推理过程和证据引用均已验证。采集阶段未校验的记录及校验失败的未知结果会显示为“未校验 / 判定未知”，不推断其正确性。可以查看校验未完整成功时已有的 scored.jsonl 排查问题，但训练准备仍要求检验 complete=true 且 verified.jsonl 指纹匹配。筛选和统计只针对当前导出的记录，不能当成完整数据集成绩。
+
+报告回归检查：`python -m pytest -q tests/test_render_dataset_html.py`。其中 Node.js 可用时会验证离线页面的筛选、导航、折叠和安全文本展示；无 Node 时仅跳过该项交互检查。

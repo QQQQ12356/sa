@@ -12,8 +12,8 @@ function tree(node) {return [node,...node.children.flatMap(tree)];}
 const markup=fs.readFileSync(process.argv[2],'utf8');
 const scripts=[...markup.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(m=>m[1]);
 const ids={};
-for(const id of ['dataset-data','title','source','manifest','manifestText','stats','search','observation','role','count','list','page','pagePrev','pageNext','prev','next','expand','collapse','position','detail'])ids[id]=new Element(id);
-ids['dataset-data'].textContent=scripts[0];ids.role.value=ids.observation.value='all';
+for(const id of ['dataset-data','title','source','manifest','manifestText','stats','search','observation','correctness','role','count','list','page','pagePrev','pageNext','prev','next','expand','collapse','position','detail'])ids[id]=new Element(id);
+ids['dataset-data'].textContent=scripts[0];ids.role.value=ids.observation.value=ids.correctness.value='all';
 const document={getElementById:id=>ids[id],createElement:tag=>new Element(tag),
   querySelectorAll:selector=>tree(ids.detail).filter(n=>selector==='.'+n.className)};
 const context=vm.createContext({document,setTimeout,clearTimeout});
@@ -25,6 +25,13 @@ assert.equal(tree(ids.detail).filter(n=>n.tag==='script').length,0);
 assert.equal(tree(ids.detail).filter(n=>n.className==='part observation').length,1);
 assert.equal(tree(ids.detail).filter(n=>n.className==='part call').length,1);
 assert.ok(ids.detail.textContent.includes('<answer>quoted text</answer>'));
+assert.ok(ids.detail.textContent.includes('Generated result'));
+assert.ok(ids.detail.textContent.includes('本地答案判定'));
+assert.ok(ids.detail.textContent.includes('prompt_cache_hit_tokens'));
+ids.correctness.value='Correct';ids.correctness.onchange();assert.equal(ids.list.children.length,1);
+ids.correctness.value='Incorrect';ids.correctness.onchange();assert.equal(ids.list.children.length,0);
+ids.correctness.value='unknown';ids.correctness.onchange();assert.ok(ids.detail.textContent.includes('Second question'));
+ids.correctness.value='all';ids.correctness.onchange();ids.prev.onclick();
 const messages=tree(ids.detail).filter(n=>n.className==='message');
 assert.equal(messages[0].open,false);
 ids.collapse.onclick();assert.ok(messages.every(n=>!n.open));

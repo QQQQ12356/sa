@@ -17,9 +17,12 @@ if __name__ == "__main__":
     from search_comp.experiments.shell_config import load_settings
     globals().update(load_settings(__file__, SCHEMA))
     from search_comp.experiments.runtime import configure, job, path, stamp
-    from search_comp.workflows.render_dataset_html import render_report
+    from search_comp.workflows.render_dataset_html import render_report, resolve_sources
     configure(ENVIRONMENT)
     dataset = path(DATASET_DIR)
-    with job(dataset / "reports" / stamp("html"), "dataset_report",
-             dict(dataset_dir=dataset, split=SPLIT, limit=LIMIT, offset=OFFSET)) as output:
-        render_report(dataset, output / "dataset.html", split=SPLIT, limit=LIMIT, offset=OFFSET, title=TITLE)
+    sources = resolve_sources(dataset, SPLIT)
+    report_root = dataset if dataset.is_dir() else dataset.parent
+    with job(report_root / "reports" / stamp("html"), "dataset_report",
+             dict(dataset_dir=dataset, sources=sources, split=SPLIT, limit=LIMIT, offset=OFFSET)) as output:
+        count = render_report(dataset, output / "dataset.html", split=SPLIT, limit=LIMIT, offset=OFFSET, title=TITLE)
+        print(f'HTML: {output / "dataset.html"} (records={count})', flush=True)

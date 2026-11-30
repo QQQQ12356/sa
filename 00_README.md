@@ -20,7 +20,7 @@ Plain/Beacon 的 BrowseComp-Plus 浏览器实验使用 46，官方任务对齐�
 |---|---|---|
 | 安装 | [10 环境](docs/10_environment.md) | cu126、Java、独立 vLLM 环境及依赖 |
 | 数据 | [20 数据准备](docs/20_data.md) · [21 BrowseComp-Plus SFT](docs/21_browsecomp_sft.md) · [35 检索索引](docs/35_browsecomp_plus_dense.md) | 模型、训练集、题集、BM25 和向量索引 |
-| 教师轨迹 | [22 DeepSeek 采集与本地校验](docs/22_trajectory_collection.md) | 五种模式的独立采集脚本、并行去重续收、本地判定、训练接入及评测题隔离 |
+| 教师轨迹 | [22 DeepSeek 采集与本地校验](docs/22_trajectory_collection.md) | 五种模式的采集、并行去重续收、本地判定、HTML 轨迹报告、训练接入及评测题隔离 |
 | 训练 | [30 Plain](docs/30_plain.md) · [31 Beacon](docs/31_beacon.md) | 训练计划、配置和压缩参数 |
 | 评测 | [32 BrowseComp-Plus](docs/32_browsecomp_plus_vllm.md) · [37 HotpotQA](docs/37_hotpotqa_vllm.md) | 三方法的生成、评分与公平对照 |
 | 评测维护 | [33 检查点](docs/33_checkpoint_evaluation.md) · [34 训练轨迹评测](docs/34_training_data_evaluation.md) · [36 续测与恢复](docs/36_browsecomp_plus_resume.md) | 周期权重、训练诊断和扩充题数 |

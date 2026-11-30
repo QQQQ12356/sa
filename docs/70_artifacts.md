@@ -2,6 +2,8 @@
 
 教师采集使用独立来源 `artifacts/datasets/browsecomp-plus-deepseek-trajectories/`：`collections/<mode>/<profile>/` 保存可恢复状态，每次检验位于其 `judgments/<run>/`，训练数据位于 `prepared/<profile>/`。训练仍按 `artifacts/experiments/<method>/browsecomp-plus-deepseek-trajectories/<run>/` 隔离。文件内容及恢复规则集中见 [22 核心产物](22_trajectory_collection.md#7-核心产物与检查)。
 
+`80_dataset_report.sh` 的 HTML 统一保存在输入目录或 JSONL 父目录的 `reports/<run>/dataset.html`，同目录归档报告脚本、参数和日志，不改写数据文件；用法见 [22 HTML 轨迹报告](22_trajectory_collection.md#8-html-轨迹报告)。
+
 ## 1. 总体规则
 
 所有新产物位于项目根目录 `artifacts/`，被版本控制忽略。相对路径以项目根解析；Linux 本地模型和已有数据可用绝对路径作为输入。原始外部输入只读取。

@@ -107,13 +107,7 @@ bash scripts/data/sh/24_mix_datasets.sh
 
 ## 6. 可选：检查数据
 
-编辑 `scripts/tools/sh/80_dataset_report.sh` 的 `SA_DATASET_DIR`、`SPLIT`、`LIMIT` 后运行：
-
-```bash
-bash scripts/tools/sh/80_dataset_report.sh
-```
-
-HTML 保存在该数据版本的 `reports/` 下。全量计长分布和筛选计数位于原 `manifest.json`；HTML 展示数量由 `LIMIT` 决定。
+使用 `scripts/tools/sh/80_dataset_report.sh` 浏览 prepared、DeepSeek 采集/检验目录或单个 JSONL，默认 `SPLIT=auto`。报告用法和参数集中见 [22 HTML 轨迹报告](22_trajectory_collection.md#8-html-轨迹报告)，输出位于输入目录或文件父目录的 `reports/`。HTML 只展示选取的数据，不重新判分或分词；完整计长分布和筛选计数仍以原 manifest.json 为准。
 
 ## 7. 准备 BrowseComp
 
