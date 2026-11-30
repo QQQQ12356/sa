@@ -18,9 +18,11 @@ from urllib.parse import urlsplit
 from search_comp.data.collected import SOURCE
 from search_comp.data.openseeker import VERSION, parse_calls, question_key, validate
 from search_comp.evaluation.em_f1 import compute_em, compute_f1
+from .collection_progress import CollectionProgress, UsageCounter
 from .runtime import ROOT, configure, digest, job, path, read_json, slug, stamp, write_json
 
 MODES = ('original', 'original-read', 'official', 'official-read', 'openseeker')
+API_HISTORY_VERSION = 'deepseek-text-history-v2-original-messages'
 
 
 def positive(value, name):
@@ -49,9 +51,11 @@ class TeacherClient:
 
     def __call__(self, messages, budget):
         body = dict(self.options, messages=messages, max_tokens=min(budget, self.options['max_tokens']))
+        # Freeze one request body for all transport retries; never rewrite its prefix.
+        payload = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8')
         for attempt in range(self.attempts):
             request = urllib.request.Request(self.url + '/chat/completions',
-                data=json.dumps(body, ensure_ascii=False).encode('utf-8'),
+                data=payload,
                 headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + self.key})
             try:
                 with urllib.request.urlopen(request, timeout=self.timeout) as response:
@@ -134,36 +138,53 @@ class CollectionStore:
         self.db.close()
 
 
-def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_tokens, max_history_chars):
+def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_tokens, max_history_chars,
+                progress=None):
     from search_comp.evaluation.tool_agent import extract_response
     from search_comp.offline.browsecomp_plus import extract_exact_answer
     from search_comp.workflows.offline_benchmark import evaluation_messages
     messages = evaluation_messages(args, system, row['query'])
+    api_messages = [dict(message) for message in messages]
+    usage = UsageCounter()
+
+    def report(event, **fields):
+        if progress is not None:
+            progress(event, **fields)
+
     protocol = 'research-original' if args.prompt_profile in ('original', 'official') else 'openseeker'
     result = dict(id=str(row['id']), benchmark_question_id=str(row['id']), source=SOURCE,
                   protocol=VERSION, question=row['query'], query=row['query'],
                   question_id=question_key(row['query']), original_question=row['query'],
                   answer=row['answer'], messages=messages, call_protocol=protocol,
                   system_prompt_mode=args.collection_mode, status='failed', final_response='',
-                  prediction='', correctness=None, api_responses=[], generated_tokens=0)
+                  prediction='', correctness=None, api_messages=api_messages,
+                  api_history_version=API_HISTORY_VERSION, api_responses=[], generated_tokens=0)
     try:
-        for _ in range(max_turns):
+        for turn in range(1, max_turns + 1):
             remaining = max_total_tokens - result['generated_tokens']
             if remaining <= 0:
                 raise ValueError('generation_token_limit')
-            if sum(len(m['content']) for m in messages) > max_history_chars:
+            if sum(len(m.get('content') or '') + len(m.get('reasoning_content') or '')
+                   for m in api_messages) > max_history_chars:
                 raise ValueError('history_character_limit')
-            response = teacher(messages, remaining)
+            report('api', turn=turn)
+            response = teacher(api_messages, remaining)
             result['api_responses'].append(response)
+            usage.add(response.get('usage'))
+            report('response', turn=turn, usage=response.get('usage'))
             choice = response['choices'][0]
             message = choice['message']
             content = message.get('content') or ''
             reasoning = message.get('reasoning_content') or ''
             if not isinstance(content, str) or not isinstance(reasoning, str) or message.get('tool_calls'):
                 raise ValueError('expected_text_tool_protocol')
-            # Preserve separate API reasoning in the training/history text as well.
+            # Training text is independent of the exact append-only API transcript.
             text = ('<think>' + reasoning + '</think>\n' if reasoning else '') + content
             messages.append(dict(role='assistant', content=text))
+            api_reply = dict(role='assistant', content=message.get('content'))
+            if 'reasoning_content' in message:
+                api_reply['reasoning_content'] = message['reasoning_content']
+            api_messages.append(api_reply)
             tokens = response['usage']['completion_tokens']
             if type(tokens) is not int or tokens < 0:
                 raise ValueError('invalid_token_usage')
@@ -174,7 +195,11 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
             if calls:
                 if args.prompt_profile == 'official' and len(calls) != 1:
                     raise ValueError('official_requires_one_call')
-                messages.extend(tools.execute(calls))
+                report('tools', turn=turn)
+                observations = tools.execute(calls)
+                messages.extend(observations)
+                api_messages.extend(dict(observation) for observation in observations)
+                report('tools_done', turn=turn)
                 continue
             final = extract_response(content)
             if args.prompt_profile == 'official' and not all(
@@ -193,7 +218,7 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
         # Persist partial trajectories; avoid transport exception strings containing secrets.
         result.update(status='failed', error_type=type(error).__name__,
                       error=str(error) if type(error) is ValueError and str(error).replace('_', '').isalnum() else 'collection_error')
-    result.update(retrieved_docids=sorted(tools.retrieved), visited_docids=sorted(tools.visited),
+    result.update(usage=usage.snapshot(), retrieved_docids=sorted(tools.retrieved), visited_docids=sorted(tools.visited),
                   tool_call_counts=dict(tools.counts), retrieval_trace=tools.trace)
     return result
 
@@ -201,13 +226,15 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
 def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippet_tokenizer_path,
             target_count, workers, retry_failed, teacher_url, teacher_model, thinking, effort,
             temperature, top_p, max_tokens, max_total_tokens, max_turns, max_history_chars,
-            timeout, attempts, topk, snippet_tokens, read_tokens, tool_count, environment):
+            timeout, attempts, topk, snippet_tokens, read_tokens, tool_count, environment,
+            progress_interval=10):
     configure(environment)
     if mode not in MODES:
         raise ValueError('unknown collection mode')
     for name, value in dict(target_count=target_count, workers=workers, max_total_tokens=max_total_tokens,
                             max_turns=max_turns, max_history_chars=max_history_chars, topk=topk,
-                            snippet_tokens=snippet_tokens, read_tokens=read_tokens, tool_count=tool_count).items():
+                            snippet_tokens=snippet_tokens, read_tokens=read_tokens, tool_count=tool_count,
+                            progress_interval=progress_interval).items():
         positive(value, name)
     from .benchmarks import offline_options
     from search_comp.workflows.offline_benchmark import (agent_prompt, prepared_questions, verify_index,
@@ -236,6 +263,7 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
     tokenizer = load_snippet_tokenizer(path(tokenizer_path))
     directory = ROOT / 'artifacts/datasets' / SOURCE / 'collections' / slug(mode) / slug(profile)
     identity = dict(source=SOURCE, mode=mode, system=system, prompt_source=prompt_source,
+        api_history_version=API_HISTORY_VERSION,
         prompt_data_sha256=digest(path(prompt_data)) if prompt_data else None,
         benchmark_dir=str(args.root), benchmark_manifest=manifest, index=index_metadata,
         teacher_url=teacher_url, teacher=teacher.options, max_total_tokens=max_total_tokens,
@@ -253,6 +281,7 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         store.add(rows)
         store.export(directory)
         write_json(directory / 'collection.json', identity)
+        print(f'[collect] opening corpus and retrieval index: {args.root}', flush=True)
         documents = open_documents(stack, args.root, index_metadata, threaded=True)
         retrieval = open_retrieval(stack, args, documents, index_metadata)
         search_lock = threading.Lock()
@@ -268,11 +297,14 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                         return original_search(query)
                 tools.search = locked_search
             return collect_one(row, system, args, teacher, tools, max_turns=max_turns,
-                               max_total_tokens=max_total_tokens, max_history_chars=max_history_chars)
+                               max_total_tokens=max_total_tokens, max_history_chars=max_history_chars,
+                               progress=lambda event, **fields: progress.event(question_key(row['query']), event, **fields))
 
         settings = dict(collection=str(directory), target_count=target_count, workers=workers,
-                        retry_failed=retry_failed, timeout=timeout, attempts=attempts)
-        with job(directory / 'jobs' / stamp('collect'), 'collect_trajectories', settings):
+                        retry_failed=retry_failed, timeout=timeout, attempts=attempts,
+                        progress_interval=progress_interval)
+        with job(directory / 'jobs' / stamp('collect'), 'collect_trajectories', settings) as job_dir:
+            progress = CollectionProgress(directory, target_count, store.count(), progress_interval, archive=job_dir)
             pending_rows = iter(store.candidates(retry_failed))
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 active = {}
@@ -286,10 +318,13 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                                 break
                             key, raw = item
                             store.claim(key)
-                            active[pool.submit(run_one, json.loads(raw))] = key
+                            row = json.loads(raw)
+                            progress.start(key, row['id'])
+                            active[pool.submit(run_one, row)] = key
                         if not active:
                             break
-                        done, _ = wait(active, return_when=FIRST_COMPLETED)
+                        done, _ = wait(active, timeout=min(progress_interval, 1), return_when=FIRST_COMPLETED)
+                        progress.tick()
                         for future in done:
                             key = active.pop(future)
                             try:
@@ -297,11 +332,14 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                             except Exception as error:
                                 result = dict(status='failed', error_type=type(error).__name__)
                             store.finish(key, result)
-                            print(f'[collect] completed={store.count()}/{target_count} status={result["status"]}', flush=True)
+                            progress.finish(key, result)
+                            progress.tick(force=True)
                 finally:
                     store.export(directory)
-            write_json(directory / 'summary.json', dict(completed=store.count(), target=target_count,
-                       target_reached=store.count() >= target_count))
+                    progress.tick(force=True, status='complete' if store.count() >= target_count else 'failed')
+                    write_json(directory / 'summary.json', dict(completed=store.count(), target=target_count,
+                               target_reached=store.count() >= target_count,
+                               usage_this_run=progress.usage.snapshot()))
             if store.count() < target_count:
                 raise ValueError('collection target not reached; inspect failures and retry with same profile')
     return directory

@@ -49,6 +49,83 @@ class CollectionTests(unittest.TestCase):
         self.assertNotIn('answer', teacher.call_args.args[0][0])
         self.assertEqual(result['question_id'], question_key('Capital of France?'))
 
+    def test_api_history_reuses_exact_prefix_without_training_think_wrappers(self):
+        snapshots = []
+        events = []
+        action = '<tool_call>{"name":"search","arguments":{"query":"France"}}</tool_call>'
+        first = response(action, reasoning='Check the capital.\nKeep original reasoning.')
+        first['usage'].update(prompt_tokens=100, prompt_cache_hit_tokens=80, prompt_cache_miss_tokens=20)
+        second = response('Explanation: corpus [d1].\nExact Answer: Paris\nConfidence: 99%')
+        second['usage'].update(prompt_tokens=150, prompt_cache_hit_tokens=100, prompt_cache_miss_tokens=50)
+        responses = iter((first, second))
+
+        def teacher(messages, budget):
+            snapshots.append(json.loads(json.dumps(messages)))
+            return next(responses)
+
+        args = SimpleNamespace(prompt_profile='official', allow_visit=False, collection_mode='official')
+        tools = Mock(retrieved={'d1'}, visited=set(), counts={'search': 1}, trace=[])
+        tools.execute.return_value = [dict(role='user', content='<tool_response>Paris</tool_response>')]
+        result = tc.collect_one(dict(id='q1', query='Capital?', answer='Paris'), 'fixed system', args,
+            teacher, tools, max_turns=3, max_total_tokens=100, max_history_chars=10000,
+            progress=lambda event, **fields: events.append((event, fields)))
+        self.assertEqual(result['status'], 'completed')
+        self.assertEqual(snapshots[1][:len(snapshots[0])], snapshots[0])
+        self.assertEqual(snapshots[1][2]['content'], action)
+        self.assertEqual(snapshots[1][2]['reasoning_content'], first['choices'][0]['message']['reasoning_content'])
+        self.assertNotIn('<think>', snapshots[1][2]['content'])
+        self.assertIn('<think>', result['messages'][2]['content'])
+        self.assertEqual(result['api_messages'][:len(snapshots[1])], snapshots[1])
+        self.assertEqual(result['usage']['prompt_tokens'], 250)
+        self.assertEqual(result['usage']['prompt_cache_hit_tokens'], 180)
+        self.assertEqual(result['usage']['prompt_cache_miss_tokens'], 70)
+        self.assertAlmostEqual(result['usage']['cache_hit_rate'], 180 / 250)
+        self.assertEqual([event for event, _ in events], ['api', 'response', 'tools', 'tools_done', 'api', 'response'])
+
+    def test_progress_heartbeat_while_api_waits_and_reports_resume_baseline(self):
+        from search_comp.experiments.collection_progress import CollectionProgress
+        now = [0.0]
+        lines = []
+        archive = self.directory / 'job'
+        archive.mkdir()
+        progress = CollectionProgress(self.directory, 10, 4, 5, archive=archive,
+                                      clock=lambda: now[0], emit=lines.append)
+        progress.start('key', 'q1')
+        progress.event('key', 'api', turn=1)
+        progress.tick()
+        now[0] = 6
+        report = progress.tick()
+        self.assertEqual(report['completed'], 4)
+        self.assertEqual(report['reused'], 4)
+        self.assertEqual(report['in_flight'], 1)
+        self.assertEqual(report['active'][0]['stage'], 'api')
+        self.assertEqual(report['active'][0]['stage_seconds'], 6)
+        self.assertIsNone(report['eta_seconds'])
+        self.assertIn('cache_rate=unknown', lines[-1])
+        progress.event('key', 'response', turn=1, usage=dict(prompt_tokens=100, completion_tokens=10,
+                       prompt_cache_hit_tokens=80, prompt_cache_miss_tokens=20))
+        progress.tick()
+        progress.finish('key', dict(status='completed'))
+        report = progress.tick(force=True)
+        self.assertEqual(report['completed'], 5)
+        self.assertEqual(report['finished_this_run'], 1)
+        self.assertAlmostEqual(report['usage']['cache_hit_rate'], 0.8)
+        self.assertEqual(report['in_flight'], 0)
+        self.assertEqual(report, json.loads((archive / 'progress.json').read_text()))
+        self.assertEqual(report, json.loads((self.directory / 'progress.json').read_text()))
+
+    def test_missing_cache_usage_is_unknown_not_a_reported_miss(self):
+        from search_comp.experiments.collection_progress import UsageCounter
+        counter = UsageCounter()
+        counter.add(dict(completion_tokens=12))
+        counter.add(dict(prompt_cache_hit_tokens=50))  # incomplete telemetry
+        self.assertIsNone(counter.snapshot()['cache_hit_rate'])
+        self.assertEqual(counter.snapshot()['cache_reported_requests'], 0)
+        counter.add(dict(prompt_tokens=100, prompt_cache_hit_tokens=0, prompt_cache_miss_tokens=100))
+        self.assertEqual(counter.snapshot()['cache_hit_rate'], 0)
+        self.assertEqual(counter.snapshot()['cache_reported_requests'], 1)
+        self.assertEqual(counter.snapshot()['requests'], 3)
+
     def test_length_and_unclosed_answers_never_become_completed(self):
         args = SimpleNamespace(prompt_profile='original', collection_mode='original')
         for reply in (response('Paris', reason='length'), response('<answer>Paris')):
@@ -109,6 +186,13 @@ class CollectionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '^teacher_http_401$'):
                 client([], 15)
         self.assertEqual(send.call_count, 1)
+
+        with patch('urllib.request.urlopen', side_effect=[
+                tc.urllib.error.HTTPError('url', 503, 'retry', {}, None), reply]) as send, \
+                patch.object(tc.time, 'sleep'):
+            client([dict(role='user', content='unchanged prefix')], 15)
+        self.assertEqual(send.call_count, 2)
+        self.assertEqual(send.call_args_list[0].args[0].data, send.call_args_list[1].args[0].data)
 
     def test_only_judge_positive_rows_are_accepted_for_training(self):
         row, _, _ = self.sample()
@@ -219,6 +303,12 @@ class CollectionTests(unittest.TestCase):
         results = [json.loads(line) for line in (directory / 'trajectories.jsonl').read_text().splitlines()]
         self.assertEqual(len(results), 4)
         self.assertEqual(len({r['question_id'] for r in results}), 4)
+        summary = json.loads((directory / 'summary.json').read_text())
+        self.assertTrue(summary['target_reached'])
+        self.assertEqual(summary['usage_this_run']['requests'], 0)  # last run reused all questions
+        progress = json.loads((directory / 'progress.json').read_text())
+        self.assertEqual(progress['status'], 'complete')
+        self.assertEqual(progress['reused'], 4)
 
     def test_prepare_rejects_unknown_or_modified_judgment_exports(self):
         from search_comp.experiments import data as datasets

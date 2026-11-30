@@ -32,6 +32,12 @@ export SA_TARGET_COUNT='100'
 # WORKERS：并发问题数；每题独立工具状态；共享 BM25 查询串行，远端生成并行。
 export SA_WORKERS='8'
 
+# PROGRESS_INTERVAL：进度心跳秒数；API 等待时也显示完成数、在途题目、耗时、ETA 和缓存用量。
+export SA_PROGRESS_INTERVAL='10'
+
+# API 历史逐轮只追加，原始 content/reasoning_content 不改写；DeepSeek 自动复用前缀缓存。
+# 无需缓存开关；命中量以服务端 usage 为准，不能保证每次请求全部命中。
+
 # RETRY_FAILED：本次是否重新尝试历史失败题；每题每次运行最多采集一次。
 export SA_RETRY_FAILED='true'
 

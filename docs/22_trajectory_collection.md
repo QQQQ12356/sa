@@ -20,7 +20,7 @@
 
 `official` 指项目现有的官方任务文字及工具语义适配，不表示运行了外部 Qwen-Agent。`original` 两种模式不改写保存的 system，模式之间只改变本地读工具的可用性；如果模型调用未启用工具，该题记录失败。`PROMPT_DATA` 只提供 system/tools，不把其中的示范答案带入生成。
 
-这些入口保留训练时的文本工具协议，不向 DeepSeek API 额外声明另一套原生 function tools。每轮 API 返回的 `reasoning_content` 会保存到原始响应，并在轨迹及后续请求历史中转为 `<think>...</think>`，与原有 ChatML 训练编码兼容。工具调用按模型生成的 `<tool_call>` 执行，观测保存为 `<tool_response>`。没有伪造模型搜索、推理或最终答案。
+这些入口保留训练时的文本工具协议，不向 DeepSeek API 额外声明另一套原生 function tools。API 请求历史与训练轨迹分别保存：`api_messages` 保留返回消息原始的 `content` 和 `reasoning_content`，下一轮只追加消息和工具观测；训练用的 `messages` 才将推理包装为 `<think>...</think>`，与既有 ChatML 编码兼容。不会把训练包装后的消息重新发给 API。工具调用按模型生成的 `<tool_call>` 执行，观测保存为 `<tool_response>`。没有伪造模型搜索、推理或最终答案。
 
 ## 2. 首次运行
 
@@ -57,6 +57,7 @@
 | `SNIPPET_TOKENIZER_PATH` | official 必填的本地 Qwen3-0.6B tokenizer，用于官方片段语义及身份校验 |
 | `TARGET_COUNT` | **该版本累计完整轨迹目标数**，正整数。包含已完成题，不是本次增量，也不是校验正确数量；不超过规范化去重后的题数 |
 | `WORKERS` | 同时处理的问题数，正整数。每题独立消息和工具状态，远端生成并发；共享索引搜索通过锁串行，避免共享检索器状态冲突 |
+| `PROGRESS_INTERVAL` | 进度心跳秒数，正有限数，默认 10；即使所有题都在等待 API 也定时输出。完成一题时立即更新，可在同一版本续收时调整 |
 | `RETRY_FAILED` | true 时本次重新尝试历史失败题；每题每次执行最多尝试一条完整轨迹。false 时只处理未开始及中断任务 |
 | `TEACHER_URL` / `TEACHER_MODEL` | HTTPS API 基址和模型名，默认 DeepSeek 官方基址及 deepseek-flash |
 | `THINKING` | enabled 或 disabled，显式控制思考模式 |
@@ -81,11 +82,43 @@ DeepSeek 参数语义依据 [官方思考模式文档](https://api-docs.deepseek
 
 采集目录为 `artifacts/datasets/browsecomp-plus-deepseek-trajectories/collections/<模式>/<PROFILE>/`。SQLite 是任务状态的唯一来源；原题按去首尾/重复空白、忽略大小写后的 SHA256 去重，已完成题不再提交。不同模式、不同 PROFILE 具有独立任务集，允许在同题上做协议或参数对照；同一版本不重复保留多条完整轨迹。
 
-重复运行同一 SH 即续收。将 `TARGET_COUNT` 从 100 改为 200，只会补齐到累计 200；调小不会删除既有轨迹。`WORKERS`、目标数、失败重试开关、请求超时与请求重试数可调整；提示词、数据/索引身份、生成预算、模型参数、tokenizer 和 Python 源码指纹变化必须使用新 PROFILE。
+重复运行同一 SH 即续收。将 `TARGET_COUNT` 从 100 改为 200，只会补齐到累计 200；调小不会删除既有轨迹。`WORKERS`、目标数、`PROGRESS_INTERVAL`、失败重试开关、请求超时与请求重试数可调整；提示词、数据/索引身份、生成预算、模型参数、tokenizer 和 Python 源码指纹变化必须使用新 PROFILE。原始 API 历史的格式标记为 `deepseek-text-history-v2-original-messages`；旧版使用训练包装消息的采集不能混入同一版本。
 
 同一版本只允许一个调度进程，内部按 WORKERS 并行。另一个进程会因 `collection.lock` 已存在而停止。正常退出自动清理锁。机器断电或强杀留下锁时，**先确认原采集进程已退出**，再只删除该采集目录中的 collection.lock 后重启；不能删除 state.sqlite。重新打开数据库时，遗留 running 任务转为 interrupted，再次提交。
 
 每题完成后立即提交数据库；本次采集退出及下次启动时从数据库重建 JSONL 导出。失败题保留最后一次的部分消息、原始响应及失败类型。目标未达到时任务以失败状态退出，便于调度发现；已完成记录可继续复用。HTTP 超时重试无法保证服务端只生成一次，但本地不会重复导出已完成问题；中断发生在服务端完成而本地提交之前时，该题可能需要重新请求。
+
+### 4.1 实时进度
+
+采集启动时先显示已有完整轨迹数，此后每隔 `PROGRESS_INTERVAL` 秒及每题写入数据库后输出一行进度。长时间等待模型响应时仍有心跳，不需要等整题完成。主调度线程统一输出，避免多个工作线程相互覆盖日志。
+
+```text
+[collect] completed=12/100 (12.0%) reused=10 finished=3 failed=1 in_flight=8 elapsed=60s eta=2640s requests=25 input_tokens=100000 cache_hit=80000 cache_miss=20000 cache_rate=80.0% cache_reported=25/25 output_tokens=12000 active=42:api/t3/10s status=running
+```
+
+`completed` 是该版本累计完整题数，包含 `reused`；`finished` 与 `failed` 只计本次执行。ETA 依据本次新增成功题的平均速度估算，尚无新增成功题时为 unknown，失败和题目难度变化会影响估算。`active` 最多展示 5 个在途题目的 ID、当前阶段、轮数及阶段等待秒数；全部在途状态见 `progress.json`。`api` 表示正在等待远端响应，`tools` 表示执行本地工具，`queued` 表示已提交工作池。
+
+根目录 `progress.json` 是最近快照，每次采集任务的 `jobs/<run>/progress.json` 和 `console.log` 保存该次进度证据。`summary.json.usage_this_run` 记录本次用量，不把续收前已完成轨迹重复记为本次消耗。再次运行的根目录快照会更新，历史任务目录保留。
+
+### 4.2 输入缓存与用量
+
+DeepSeek 的 [上下文缓存](https://api-docs.deepseek.com/guides/kv_cache/) 默认由服务端启用，按已经持久化的相同输入前缀匹配；客户端没有必须设置的缓存开关或可持久保存的 KV 句柄。程序保持 system、题目、已有 assistant 消息和工具观测的文本及顺序不变，只在末尾追加新内容。单次请求发生传输重试时，复用同一份序列化请求体，避免重写前缀。
+
+此前把独立 `reasoning_content` 转成 `<think>` 后放回请求 `content` 的做法，会改变服务端看到的消息，因此已移除。训练轨迹仍保留完整推理；API 历史另存原始字段。按照 [官方思考模式说明](https://api-docs.deepseek.com/guides/thinking_mode/)，当前不传原生 `tools` 的文本协议下，服务端会忽略历史的独立 `reasoning_content`；保存该字段用于追溯，并不声称它一定参与下一轮上下文或缓存。
+
+服务端缓存按尽力而为策略运行，写入需要时间，闲置后可能回收，无法保证完全避免重复 prefill。不同题可以共享相同 system 前缀，但不能把一题的工具观测或答案加入另一题来追求命中；程序也不会为预热缓存额外发出付费请求。不要在 system 或已有历史中插入时间戳、进度、动态任务 ID，也不要每轮改写历史工具输出。
+
+每条完整或失败轨迹的 `usage`、实时进度、任务进度归档和根目录汇总保存以下指标，原始 API 响应仍在 `api_responses`：
+
+| 用量字段 | 含义 |
+|---|---|
+| `requests` | 已收到 API 响应的请求数，包含最终因截断或格式失败的响应；不含未收到有效响应的传输重试，不能作为服务端完整账单 |
+| `prompt_tokens` / `completion_tokens` | 服务端报告的输入/输出累计 token 数；`prompt_reported_requests` 表示有输入统计的响应数 |
+| `prompt_cache_hit_tokens` / `prompt_cache_miss_tokens` | 服务端同时返回两个缓存字段时，累计缓存命中/未命中的输入 token 数 |
+| `cache_reported_requests` | 返回完整缓存统计的响应数；终端 `cache_reported=a/b` 可判断缓存统计覆盖率 |
+| `cache_hit_rate` | 已报告缓存统计中的命中 token /（命中 + 未命中 token）；无可用统计时为 null，终端显示 unknown |
+
+缓存命中只减少可复用输入的计算与计费，输出仍需生成。代码不硬编码服务端价格；实际节省应结合用量记录和对应服务的账单核对，特别是无响应的超时请求。
 
 ## 5. 校验与训练准备参数
 
@@ -126,8 +159,8 @@ official 两模式使用 Plain/Beacon 的 48 入口，original 两模式使用 4
 |---|---|
 | `collection.json` / `state.sqlite` | 固定采集身份及持久化任务状态 |
 | `trajectories.jsonl` / `failures.jsonl` | 按题序导出的完整轨迹及最近失败记录 |
-| `summary.json` | 累计完成数量、目标及是否达标 |
-| `jobs/<run>/` | 每次采集的脚本快照、日志、job 状态 |
+| `summary.json` / `progress.json` | 累计完成数量、实时在途状态、ETA、本次输入/输出和缓存用量 |
+| `jobs/<run>/` | 每次采集的脚本快照、日志、job 状态及该次 progress.json |
 | `judgments/<run>/` | 独立校准、判定记录、正确轨迹、文件指纹与汇总 |
 
 CPU 回归检查：
