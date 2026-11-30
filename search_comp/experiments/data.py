@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from search_comp.data.browsecomp_sft import REPO, SHARDS, SOURCE, SYSTEM_PROMPT_MODES
+from search_comp.data.collected import SOURCE as COLLECTED
 from .runtime import ROOT, configure, digest, job, path, read_json, slug, stamp, write_json
 
 
@@ -10,6 +11,7 @@ DATASET_SOURCES = {
     "openseeker": {"polar", "zephyr", "combined"},
     "research": {"research"},
     SOURCE: {SOURCE},
+    COLLECTED: {COLLECTED},
 }
 
 
@@ -49,6 +51,16 @@ def prepare_dataset(*, dataset_name, source, snapshot_dir, inputs, profile, mode
     inputs = [path(p) for p in inputs]
     if not inputs or any(not p.is_file() for p in inputs):
         raise ValueError("请填写下载目录 SNAPSHOT_DIR 或完整的 INPUTS 列表")
+    if source == COLLECTED:
+        modes = set()
+        for filename in inputs:
+            verified = read_json(filename.parent / 'manifest.json')
+            if (filename.name != 'verified.jsonl' or verified.get('source') != COLLECTED
+                    or not verified.get('complete') or digest(filename) != verified.get('verified_sha256')):
+                raise ValueError('collected data requires an unchanged complete local-judge verified.jsonl')
+            modes.add(verified['collection_identity']['mode'])
+        if len(modes) != 1:
+            raise ValueError('prepare each collection mode in a separate profile')
     directory = ROOT / "artifacts/datasets" / dataset_name / "prepared" / slug(profile)
     if directory.exists():
         raise FileExistsError(f"数据版本已存在；修改 PROFILE: {directory}")

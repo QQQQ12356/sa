@@ -1,5 +1,7 @@
 # 60 脚本参数与修改手册
 
+新增 `scripts/data/sh/34`–`40` 的完整参数表统一维护在 [22 轨迹采集与本地校验](22_trajectory_collection.md#3-采集参数)，包含采集、检验及训练准备，避免两处默认值不一致。Plain/Beacon 的 `DATASET_NAME` 另支持 `browsecomp-plus-deepseek-trajectories`，须配套该来源的 prepared 目录。
+
 ## 1. 参数来源与优先级
 
 公共入口是独立 SH 文件。方法名和 benchmark 固定；所有可调参数和环境变量在 SH 顶部修改，PY 仅定义类型和执行逻辑。每次实验保存 SH、PY 副本与最终设置。
@@ -26,7 +28,7 @@ benchmark 评分后的 Excel 导出使用 `scripts/tools/sh/82_benchmark_excel.s
 | HF_HOME / TORCH_HOME / XDG_CACHE_HOME | 共享层默认缓存到 artifacts/cache；服务器已设置时保留。 |
 | RUN_NAME | 一次实验/测试/评分的语义标签；1–96 字符，仅英文字母、数字、下划线、连字符。 |
 | DATASET_DIR | 训练使用的 prepared 数据版本。 |
-| DATASET_NAME | Plain/Beacon 的 Research 训练入口均可选 research、browsecomp-sft 或 mixed，须与 DATASET_DIR 的清单来源一致。 |
+| DATASET_NAME | Plain/Beacon 的 Research 训练入口可选 research、browsecomp-sft、browsecomp-plus-deepseek-trajectories 或 mixed，须与 DATASET_DIR 的清单来源一致。 |
 | MODEL_PATH | 训练基座或 baseline 本地权重；与 tokenizer 计长身份一致。 |
 | MODEL_FAMILY | 训练适配族 qwen3/qwen35；baseline 固定原始 Qwen3.5。 |
 | PLAN_ONLY | True 只校验/归档，不加载模型；False 正式训练且创建新记录。 |

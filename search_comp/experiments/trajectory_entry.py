@@ -1,0 +1,55 @@
+"""Typed settings shared by independent, editable trajectory launchers."""
+
+COLLECT_SCHEMA = {'PROFILE': {'env': 'SA_PROFILE', 'type': 'str'},
+ 'BENCHMARK_DIR': {'env': 'SA_BENCHMARK_DIR', 'type': 'str'},
+ 'PROMPT_DATA': {'env': 'SA_PROMPT_DATA', 'type': 'optional'},
+ 'TOKENIZER_PATH': {'env': 'SA_TOKENIZER_PATH', 'type': 'str'},
+ 'SNIPPET_TOKENIZER_PATH': {'env': 'SA_SNIPPET_TOKENIZER_PATH', 'type': 'optional'},
+ 'TARGET_COUNT': {'env': 'SA_TARGET_COUNT', 'type': 'int'},
+ 'WORKERS': {'env': 'SA_WORKERS', 'type': 'int'},
+ 'RETRY_FAILED': {'env': 'SA_RETRY_FAILED', 'type': 'bool'},
+ 'TEACHER_URL': {'env': 'SA_TEACHER_URL', 'type': 'str'},
+ 'TEACHER_MODEL': {'env': 'SA_TEACHER_MODEL', 'type': 'str'},
+ 'THINKING': {'env': 'SA_THINKING', 'type': 'str'},
+ 'EFFORT': {'env': 'SA_EFFORT', 'type': 'str'},
+ 'TEMPERATURE': {'env': 'SA_TEMPERATURE', 'type': 'float'},
+ 'TOP_P': {'env': 'SA_TOP_P', 'type': 'float'},
+ 'MAX_TOKENS': {'env': 'SA_MAX_TOKENS', 'type': 'int'},
+ 'MAX_TOTAL_TOKENS': {'env': 'SA_MAX_TOTAL_TOKENS', 'type': 'int'},
+ 'MAX_TURNS': {'env': 'SA_MAX_TURNS', 'type': 'int'},
+ 'MAX_HISTORY_CHARS': {'env': 'SA_MAX_HISTORY_CHARS', 'type': 'int'},
+ 'TIMEOUT': {'env': 'SA_TIMEOUT', 'type': 'float'},
+ 'ATTEMPTS': {'env': 'SA_ATTEMPTS', 'type': 'int'},
+ 'TOPK': {'env': 'SA_TOPK', 'type': 'int'},
+ 'SNIPPET_TOKENS': {'env': 'SA_SNIPPET_TOKENS', 'type': 'int'},
+ 'READ_TOKENS': {'env': 'SA_READ_TOKENS', 'type': 'int'},
+ 'TOOL_COUNT': {'env': 'SA_TOOL_COUNT', 'type': 'int'},
+ 'ENVIRONMENT__HF_HUB_OFFLINE': {'env': 'HF_HUB_OFFLINE', 'type': 'str'}}
+
+JUDGE_SCHEMA = {'COLLECTION_DIR': {'env': 'SA_COLLECTION_DIR', 'type': 'str'},
+ 'RUN_NAME': {'env': 'SA_RUN_NAME', 'type': 'str'},
+ 'URLS': {'env': 'SA_URLS', 'type': 'str'},
+ 'MODEL': {'env': 'SA_MODEL', 'type': 'str'},
+ 'WORKERS': {'env': 'SA_WORKERS', 'type': 'int'},
+ 'ATTEMPTS': {'env': 'SA_ATTEMPTS', 'type': 'int'},
+ 'MAX_TOKENS': {'env': 'SA_MAX_TOKENS', 'type': 'int'},
+ 'TIMEOUT': {'env': 'SA_TIMEOUT', 'type': 'float'},
+ 'ENABLE_THINKING': {'env': 'SA_ENABLE_THINKING', 'type': 'bool'},
+ 'ENVIRONMENT__HF_HUB_OFFLINE': {'env': 'HF_HUB_OFFLINE', 'type': 'str'}}
+
+PREPARE_SCHEMA = {'INPUTS': {'env': 'SA_INPUTS', 'type': 'list'},
+ 'PROFILE': {'env': 'SA_PROFILE', 'type': 'str'},
+ 'MODELS': {'env': 'SA_MODELS', 'type': 'list'},
+ 'MIN_LENGTH': {'env': 'SA_MIN_LENGTH', 'type': 'int'},
+ 'MAX_LENGTH': {'env': 'SA_MAX_LENGTH', 'type': 'int'},
+ 'WORKERS': {'env': 'SA_WORKERS', 'type': 'int'},
+ 'SEED': {'env': 'SA_SEED', 'type': 'int'},
+ 'VAL_FRACTION': {'env': 'SA_VAL_FRACTION', 'type': 'float'},
+ 'TEST_FRACTION': {'env': 'SA_TEST_FRACTION', 'type': 'float'},
+ 'ENVIRONMENT__HF_HUB_OFFLINE': {'env': 'HF_HUB_OFFLINE', 'type': 'str'}}
+
+
+def run_entry(filename, schema, operation, **fixed):
+    from .shell_config import load_settings
+    settings = {key.lower(): value for key, value in load_settings(filename, schema).items()}
+    return operation(**fixed, **settings)

@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# 参数只在本文件修改；完整说明：docs/22_trajectory_collection.md。
+set -euo pipefail
+PYTHON_BIN="${PYTHON_BIN:-python}"
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+PROJECT_ROOT=$(cd -- "$SCRIPT_DIR/../../.." && pwd)
+[[ $(uname -s) == Linux ]] || { echo '此入口仅支持 Linux；Windows 可编辑及运行单元检查。' >&2; exit 2; }
+(( $# == 0 )) || { echo '请编辑 SH 参数，不接受命令行附加参数。' >&2; exit 2; }
+cd -- "$PROJECT_ROOT"
+
+# 本地 tokenizer 与索引均预先准备；API 调用不受此开关影响。
+export HF_HUB_OFFLINE=1
+
+# 必改 SA_PROMPT_DATA；保持原始 system 字节和工具名。original 禁用读文档，original-read 开启读取。
+
+# PROFILE：采集版本名；同模式同版本自动续收；修改生成配置必须换名。
+export SA_PROFILE='flash_s42'
+
+# BENCHMARK_DIR：31 脚本准备的题集与本地 BM25 索引根目录。
+export SA_BENCHMARK_DIR='artifacts/benchmarks/browsecomp-plus/v1'
+
+# PROMPT_DATA：original 两模式必填：SYSTEM_PROMPT_MODE=original 预处理后的单一系统 JSONL；仅提取 system/tools。
+export SA_PROMPT_DATA=''
+
+# TOKENIZER_PATH：本地 tokenizer：限制工具观测长度；不是远端 DeepSeek 的精确分词器。
+export SA_TOKENIZER_PATH='/models/Qwen3-0.6B'
+
+# SNIPPET_TOKENIZER_PATH：official 两模式必须使用本地 Qwen3-0.6B tokenizer。
+export SA_SNIPPET_TOKENIZER_PATH='/models/Qwen3-0.6B'
+
+# TARGET_COUNT：累计完整轨迹目标数（非本次新增数、非正确轨迹数）；增大可续收；重复题只计一次。
+export SA_TARGET_COUNT='100'
+
+# WORKERS：并发问题数；每题独立工具状态；共享 BM25 查询串行，远端生成并行。
+export SA_WORKERS='8'
+
+# RETRY_FAILED：本次是否重新尝试历史失败题；每题每次运行最多采集一次。
+export SA_RETRY_FAILED='true'
+
+# TEACHER_URL：HTTPS OpenAI 兼容 API 基址；鉴权读取外部 DEEPSEEK_API_KEY，禁止把密钥写入脚本。
+export SA_TEACHER_URL='https://api.deepseek.com'
+
+# TEACHER_MODEL：远端模型 ID；不将远端模型与本地训练模型混用。
+export SA_TEACHER_MODEL='deepseek-flash'
+
+# THINKING：enabled/disabled；思考模式下温度参数不生效。
+export SA_THINKING='enabled'
+
+# EFFORT：low/high/max；仅思考开启时有效。
+export SA_EFFORT='high'
+
+# TEMPERATURE：0..2；仅非思考模式生效，思考开启时服务端忽略。
+export SA_TEMPERATURE='1.0'
+
+# TOP_P：(0,1]；Flash 思考模式有效范围 0.95..1；非思考固定为 1。
+export SA_TOP_P='1.0'
+
+# MAX_TOKENS：单次 API 输出 token 上限，包含 reasoning；length 输出视为失败。
+export SA_MAX_TOKENS='8192'
+
+# MAX_TOTAL_TOKENS：单题所有 API 输出累计 token 预算；不是输入上下文窗口。
+export SA_MAX_TOTAL_TOKENS='65536'
+
+# MAX_TURNS：单题最大 assistant 生成轮数。
+export SA_MAX_TURNS='100'
+
+# MAX_HISTORY_CHARS：单题请求历史字符上限；触限记失败，不截断；远端仍自行校验真实 token 上下文。
+export SA_MAX_HISTORY_CHARS='1000000'
+
+# TIMEOUT：单次 API 请求超时秒数。
+export SA_TIMEOUT='180'
+
+# ATTEMPTS：单次请求对限流/服务端/网络故障的最多尝试次数；400/401 等立即失败。
+export SA_ATTEMPTS='3'
+
+# TOPK：每次搜索返回文档数；official 固定为 5。
+export SA_TOPK='5'
+
+# SNIPPET_TOKENS：搜索观测 token 上限；official 固定为 512。
+export SA_SNIPPET_TOKENS='512'
+
+# READ_TOKENS：original-read/openseeker 文档读取上限；official-read 按既有官方工具返回全文。
+export SA_READ_TOKENS='4096'
+
+# TOOL_COUNT：单题最多执行工具调用数；超额整批拒绝。
+export SA_TOOL_COUNT='200'
+
+# 内部入口身份，无需修改。
+export SA_ENTRY=data/35_collect_browsecomp_plus_original_read
+export SA_LAUNCHER="$SCRIPT_DIR/35_collect_browsecomp_plus_original_read.sh"
+exec "$PYTHON_BIN" "$PROJECT_ROOT/scripts/data/py/35_collect_browsecomp_plus_original_read.py"

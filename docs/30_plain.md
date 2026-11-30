@@ -1,5 +1,7 @@
 # 30 Plain 完整实验指南
 
+使用新教师轨迹时，在 `scripts/plain/sh/11_train_research.sh` 设置 `SA_DATASET_NAME=browsecomp-plus-deepseek-trajectories`，`SA_DATASET_DIR` 指向 40 脚本产生的 prepared 版本，并使用新 RUN_NAME。采集、检验、模式对齐与强制训练题排除规则见 [22 轨迹采集与校验](22_trajectory_collection.md)。
+
 本文字段名称表示逻辑参数：SH 中普通变量加 `SA_` 前缀，例如 `MODEL_PATH` 对应 `SA_MODEL_PATH`；嵌套键用双下划线，例如 `TRAINING.max_length` 对应 `SA_TRAINING__MAX_LENGTH`。环境变量如 `HF_ENDPOINT` 不加前缀。实际可编辑名称、类型与默认值见 [60 参数](60_parameters.md)。
 
 ## 1. 实验顺序
@@ -15,6 +17,7 @@
 | OpenSeeker | `scripts/plain/sh/10_train_openseeker.sh` | `artifacts/datasets/openseeker/prepared/<PROFILE>` |
 | Research | `scripts/plain/sh/11_train_research.sh` | `artifacts/datasets/research/prepared/<PROFILE>` |
 | [BrowseComp-Plus SFT](21_browsecomp_sft.md) | `scripts/plain/sh/11_train_research.sh`，设 `SA_DATASET_NAME=browsecomp-sft` | `artifacts/datasets/browsecomp-sft/prepared/<PROFILE>` |
+| [DeepSeek 教师轨迹](22_trajectory_collection.md) | `scripts/plain/sh/11_train_research.sh`，设 `SA_DATASET_NAME=browsecomp-plus-deepseek-trajectories` | `artifacts/datasets/browsecomp-plus-deepseek-trajectories/prepared/<PROFILE>` |
 | [混合数据](20_data.md#5-可选混合-openseeker-与-research) | `scripts/plain/sh/11_train_research.sh`，设 `SA_DATASET_NAME=mixed` | `artifacts/datasets/mixed/prepared/<PROFILE>` |
 
 BrowseComp-Plus SFT 支持保留原始 system 与调用协议：预处理设 `SA_SYSTEM_PROMPT_MODE=original`，训练使用新数据版本，49 号原始协议评测使用 `SA_GENERATION__PROMPT_PROFILE=original`。主分片默认按官方任务适配，辅助分片独立处理；46/48/49 分别为浏览器/官方任务/原始协议入口。详见 [原始 system 训练与推理](21_browsecomp_sft.md#保留原始-system-的训练与推理)。

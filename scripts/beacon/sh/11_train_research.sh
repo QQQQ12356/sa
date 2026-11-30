@@ -26,7 +26,8 @@ export NPROC_PER_NODE=1
 # ENVIRONMENT.DISTRIBUTED_BACKEND：多卡后端 ddp/zero2；Plain 另支持 zero3；单卡忽略。
 export DISTRIBUTED_BACKEND=zero2
 
-# DATASET_NAME：research、browsecomp-sft 或 mixed。切换数据身份时请同时修改 DATASET_DIR。
+# DATASET_NAME：research、browsecomp-sft、browsecomp-plus-deepseek-trajectories 或 mixed；同时修改 DATASET_DIR。
+# 新教师轨迹示例：artifacts/datasets/browsecomp-plus-deepseek-trajectories/prepared/official_flash_qwen35_L16384_s42
 export SA_DATASET_NAME=research
 # BrowseComp-Plus SFT 示例：artifacts/datasets/browsecomp-sft/prepared/browsecomp_sft_planner_qwen35_L16384_s42
 # DATASET_DIR：已预处理数据版本，包含 train/validation/test.jsonl 与 manifest.json

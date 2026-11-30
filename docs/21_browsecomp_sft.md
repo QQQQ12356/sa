@@ -1,4 +1,6 @@
-# BrowseComp-Plus SFT 数据接入
+# 21 BrowseComp-Plus SFT 数据接入
+
+本文说明上游 SFT 数据。以其中的提示词为模板重新调用 DeepSeek 采集 BrowseComp-Plus 测试题轨迹，使用 [22 轨迹采集与校验](22_trajectory_collection.md)；新轨迹的来源身份为 browsecomp-plus-deepseek-trajectories，不写回上游数据目录。
 
 下载和预处理在 Linux 上运行，使用仓库的训练环境和目标模型的本地 tokenizer。预处理使用 CPU。来源固定为 [BrowseComp-Plus SFT 数据集](https://huggingface.co/datasets/AmanPriyanshu/tool-reasoning-sft-RESEARCH-grill-lab-browsecomp-plus-runs-data-cleaned-rectified/tree/1a67da5e15590e15fc962035a75cd427a47070b2)。
 

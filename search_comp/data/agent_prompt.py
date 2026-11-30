@@ -77,7 +77,7 @@ def resolve_original_system_prompt(prompt_data=None, run_dir=None):
         for line in stream:
             if line.strip():
                 row = json.loads(line)
-                if row.get('system_prompt_mode') != 'original' or row.get('call_protocol') != 'research-original':
+                if row.get('system_prompt_mode') not in {'original', 'original-read'} or row.get('call_protocol') != 'research-original':
                     raise ValueError('original profile requires browsecomp-sft prepared with SYSTEM_PROMPT_MODE=original')
     return system, source
 

@@ -1,0 +1,140 @@
+# 22 DeepSeek 轨迹采集与本地校验
+
+本流程使用 `deepseek-flash` 回答已准备好的 BrowseComp-Plus 测试题，执行项目现有的本地语料工具，保存多轮推理、搜索、观测和最终回答。随后使用独立的本地模型检验答案，计算现有 EM/F1，导出校验正确的轨迹，再按训练模型 tokenizer 计长和分组划分。
+
+正式运行使用 Linux；Windows 可修改文件、执行不依赖模型的检查。先按 [10 环境](10_environment.md)、[20 数据](20_data.md)、[35 检索索引](35_browsecomp_plus_dense.md) 准备完整 BrowseComp-Plus 题集、官方 Lucene BM25 索引及本地 tokenizer。新流程复用现有索引校验，不会自动下载语料，也不会启动或调用远程裁判。
+
+## 1. 模式与入口
+
+每个模式都有独立 SH/PY 入口。只修改 SH 中的参数，然后用 `bash 路径` 执行，不追加命令行参数。
+
+| 模式 | Bash 入口（位于 `scripts/data/sh/`） | 提示词与工具 |
+|---|---|---|
+| original | `34_collect_browsecomp_plus_original.sh` | 从 `PROMPT_DATA` 读取已保留的原始 SFT system；搜索，禁用文档读取 |
+| original-read | `35_collect_browsecomp_plus_original_read.sh` | 同一原始 system；允许原始协议的文档读取工具 |
+| official | `36_collect_browsecomp_plus_official.sh` | 复用项目官方任务适配：单次 search、5 个 512-token 片段和三字段回答 |
+| official-read | `37_collect_browsecomp_plus_official_read.sh` | 官方任务适配，额外允许 get_document 返回全文 |
+| openseeker | `38_collect_browsecomp_plus_openseeker.sh` | 复用训练提示词的本地语料能力适配，search/visit；可指定单一 `PROMPT_DATA`，留空用内置 Polar system |
+| 本地检验 | `39_judge_browsecomp_plus_trajectories.sh` | 独立模型判定答案语义正确性，保留 EM/F1 |
+| 训练准备 | `40_prepare_browsecomp_plus_trajectories.sh` | 只接受检验完整成功且指纹匹配的 verified.jsonl，计长、筛选、分组划分 |
+
+`official` 指项目现有的官方任务文字及工具语义适配，不表示运行了外部 Qwen-Agent。`original` 两种模式不改写保存的 system，模式之间只改变本地读工具的可用性；如果模型调用未启用工具，该题记录失败。`PROMPT_DATA` 只提供 system/tools，不把其中的示范答案带入生成。
+
+这些入口保留训练时的文本工具协议，不向 DeepSeek API 额外声明另一套原生 function tools。每轮 API 返回的 `reasoning_content` 会保存到原始响应，并在轨迹及后续请求历史中转为 `<think>...</think>`，与原有 ChatML 训练编码兼容。工具调用按模型生成的 `<tool_call>` 执行，观测保存为 `<tool_response>`。没有伪造模型搜索、推理或最终答案。
+
+## 2. 首次运行
+
+1. 修改选定采集 SH：填写题集目录、本地 tokenizer、目标数量和版本名。original 两模式必须填写由 `25_prepare_browsecomp_sft.sh` 以 `SYSTEM_PROMPT_MODE=original` 产生的、仅含单一 system 的 JSONL。official 两模式必须准备 Qwen3-0.6B tokenizer。
+2. 在外部终端设置 `DEEPSEEK_API_KEY`。密钥不写入脚本或归档。确认数据和预算后运行采集入口，例如：
+
+   ```bash
+   export DEEPSEEK_API_KEY='在当前终端设置实际密钥'
+   bash scripts/data/sh/36_collect_browsecomp_plus_official.sh
+   ```
+
+3. 在独立环境启动本地 OpenAI 兼容裁判模型服务。以 vLLM 为例，模型名称必须与检验脚本 `MODEL` 一致：
+
+   ```bash
+   CUDA_VISIBLE_DEVICES=0 vllm serve /models/your-local-judge \
+     --host 127.0.0.1 --port 8010 --served-model-name sa-trajectory-judge
+   ```
+
+   多 GPU 副本可以分别监听 8010、8011 等端口；每个端口使用相同模型和名称。端点必须为 `http://127.0.0.1:端口/v1` 或 `http://localhost:端口/v1`，多个端点以逗号分隔。若服务开启鉴权，在调用终端设置 `SA_VLLM_API_KEY`。
+4. 修改 39 的 `COLLECTION_DIR`、`URLS`、`MODEL` 和并发参数，运行检验。每个本地端口均先通过正例/反例校准；任一端口未通过则停止。检查输出的 `manifest.json`，只有 `complete=true` 的检验任务可进入下一步。
+5. 将该检验目录的 `verified.jsonl` 填入 40 的 `INPUTS`，填写与后续训练完全相同的模型 tokenizer 路径和新 `PROFILE`，运行训练准备。空 verified 文件不能形成可训练数据；超长轨迹会过滤，并保留拒绝记录。
+6. 在 Plain 或 Beacon 的 `11_train_research.sh` 中设置 `SA_DATASET_NAME=browsecomp-plus-deepseek-trajectories`，将 `SA_DATASET_DIR` 指向新 prepared 版本。其余训练参数沿用 [30 Plain](30_plain.md) 或 [31 Beacon](31_beacon.md)。
+
+## 3. 采集参数
+
+下表字段均对应 SH 中的 `SA_` 导出变量；实际默认值以各 SH 为准。
+
+| 参数 | 意义与约束 |
+|---|---|
+| `PROFILE` | 同一模式下的采集版本名。只允许字母、数字、下划线、连字符；已有版本会核对采集身份后续收 |
+| `BENCHMARK_DIR` | 已准备的 benchmark 根目录，含 prepared/questions.jsonl、清单、语料和索引 |
+| `PROMPT_DATA` | 单一训练 system 的 prepared JSONL；original 必填，openseeker 可选；official 不使用此覆盖 |
+| `TOKENIZER_PATH` | 本地工具观测裁剪 tokenizer；不声称与远端 DeepSeek 分词完全一致 |
+| `SNIPPET_TOKENIZER_PATH` | official 必填的本地 Qwen3-0.6B tokenizer，用于官方片段语义及身份校验 |
+| `TARGET_COUNT` | **该版本累计完整轨迹目标数**，正整数。包含已完成题，不是本次增量，也不是校验正确数量；不超过规范化去重后的题数 |
+| `WORKERS` | 同时处理的问题数，正整数。每题独立消息和工具状态，远端生成并发；共享索引搜索通过锁串行，避免共享检索器状态冲突 |
+| `RETRY_FAILED` | true 时本次重新尝试历史失败题；每题每次执行最多尝试一条完整轨迹。false 时只处理未开始及中断任务 |
+| `TEACHER_URL` / `TEACHER_MODEL` | HTTPS API 基址和模型名，默认 DeepSeek 官方基址及 deepseek-flash |
+| `THINKING` | enabled 或 disabled，显式控制思考模式 |
+| `EFFORT` | low/high/max，思考强度；仅思考开启时有效 |
+| `TEMPERATURE` | 请求温度 0..2；思考开启时服务端忽略，关闭思考后才控制采样 |
+| `TOP_P` | 请求范围 (0,1]。Flash 思考开启时有效范围为 0.95..1，低于 0.95 按 0.95；关闭思考时固定为 1 |
+| `MAX_TOKENS` | 单次请求输出 token 上限，包含 reasoning；输出因 length 结束记失败，不将残缺回答导出为完整轨迹 |
+| `MAX_TOTAL_TOKENS` | 单题所有轮次 completion_tokens 总预算；每轮实际请求不超过剩余预算。不包含输入 token，也不是模型上下文窗口 |
+| `MAX_TURNS` | 单题最大 assistant 生成轮数；到达上限仍未回答记失败 |
+| `MAX_HISTORY_CHARS` | 单题后续请求历史字符上限，不静默截断。不是精确 token 计数；远端会校验自身上下文限制 |
+| `TIMEOUT` | 单次 HTTP 请求超时秒数，正有限数 |
+| `ATTEMPTS` | 单次 HTTP 请求最多尝试次数。429、指定 5xx 和网络故障指数退避；400/401/403 等立即失败 |
+| `TOPK` | 搜索结果数，official 固定 5 |
+| `SNIPPET_TOKENS` | 搜索片段 token 上限，official 固定 512 |
+| `READ_TOKENS` | original-read/openseeker 读取观测 token 上限；official-read 按现有工具语义返回全文，仍受请求历史及远端上下文限制 |
+| `TOOL_COUNT` | 每题工具调用总上限；超额整批拒绝，不执行半批 |
+| `PYTHON_BIN` | Linux Python 路径，默认当前 python；先激活项目环境 |
+
+DeepSeek 参数语义依据 [官方思考模式文档](https://api-docs.deepseek.com/guides/thinking_mode/) 和 [Chat Completions API](https://api-docs.deepseek.com/api/create-chat-completion/)，核对日期为 2026-11-30。归档保存**实际请求参数**；服务端忽略或映射的参数不能作为独立有效实验变量。脚本不提供不受该接口保证的随机种子。
+
+## 4. 去重、恢复与并行
+
+采集目录为 `artifacts/datasets/browsecomp-plus-deepseek-trajectories/collections/<模式>/<PROFILE>/`。SQLite 是任务状态的唯一来源；原题按去首尾/重复空白、忽略大小写后的 SHA256 去重，已完成题不再提交。不同模式、不同 PROFILE 具有独立任务集，允许在同题上做协议或参数对照；同一版本不重复保留多条完整轨迹。
+
+重复运行同一 SH 即续收。将 `TARGET_COUNT` 从 100 改为 200，只会补齐到累计 200；调小不会删除既有轨迹。`WORKERS`、目标数、失败重试开关、请求超时与请求重试数可调整；提示词、数据/索引身份、生成预算、模型参数、tokenizer 和 Python 源码指纹变化必须使用新 PROFILE。
+
+同一版本只允许一个调度进程，内部按 WORKERS 并行。另一个进程会因 `collection.lock` 已存在而停止。正常退出自动清理锁。机器断电或强杀留下锁时，**先确认原采集进程已退出**，再只删除该采集目录中的 collection.lock 后重启；不能删除 state.sqlite。重新打开数据库时，遗留 running 任务转为 interrupted，再次提交。
+
+每题完成后立即提交数据库；本次采集退出及下次启动时从数据库重建 JSONL 导出。失败题保留最后一次的部分消息、原始响应及失败类型。目标未达到时任务以失败状态退出，便于调度发现；已完成记录可继续复用。HTTP 超时重试无法保证服务端只生成一次，但本地不会重复导出已完成问题；中断发生在服务端完成而本地提交之前时，该题可能需要重新请求。
+
+## 5. 校验与训练准备参数
+
+| 39 检验参数 | 意义 |
+|---|---|
+| `COLLECTION_DIR` / `RUN_NAME` | 源采集目录及检验标签；每次检验生成新时间戳目录，不覆盖旧结果 |
+| `URLS` / `MODEL` | 本地模型端点列表及服务名称；所有端点先校准，再按题序轮转分配 |
+| `WORKERS` | 并发校验请求数；可大于端点数，由模型服务批处理 |
+| `ATTEMPTS` | 网络或格式失败的最多尝试次数；有效 B 判定不重试 |
+| `MAX_TOKENS` / `TIMEOUT` | 单次校验生成预算、超时秒数；截断或超时按未知处理 |
+| `ENABLE_THINKING` | 本地模型模板开关，默认 false；模型须支持 OpenAI 兼容 chat completions 和该模板参数 |
+
+检验使用模型实际生成的最终回答：先去除推理包装和答案标签，再复用 `extract_exact_answer` 提取 Exact Answer/Final Answer 等字段。原题金标准仅用于该阶段，未进入采集模型请求。EM/F1 调用项目现有函数；语义判定独立，允许 EM=0 而本地模型判为正确。
+
+`scored.jsonl` 保存所有完整轨迹及逐题 em/f1、judge_score、原始判定与重试记录；`verified.jsonl` 只保存 judge_score=1 的轨迹。无效输出、服务错误或截断为 null，计入总分母并令 complete=false，退出失败，不能直接用于训练；有效错误为 0。检验汇总的分母是本次采集完整轨迹快照，不包含未采集题或采集失败题，因此**不能当成整套 BrowseComp-Plus 的准确率**。需要重新判定时重跑 39，生成独立新版本；不覆盖原有证据。
+
+| 40 训练准备参数 | 意义 |
+|---|---|
+| `INPUTS` | 一个或多个 verified.jsonl；对应检验必须 complete=true、来源正确、文件哈希匹配，且只包含一个模式 |
+| `PROFILE` | 新 prepared 版本名；已有目录拒绝覆盖 |
+| `MODELS` | 计长 tokenizer 列表，路径身份须与训练 MODEL_PATH 完全一致 |
+| `MIN_LENGTH` / `MAX_LENGTH` | 完整轨迹 token 长度范围；超长拒绝，不静默截断 |
+| `WORKERS` | CPU 分词进程数，独立于采集/检验并发 |
+| `SEED` | 按原始 question_id 哈希分组划分的种子，避免同题跨 split |
+| `VAL_FRACTION` / `TEST_FRACTION` | 验证及轨迹测试比例，均 >=0，和 <1；小样本可能为空，并非精确配额 |
+
+## 6. 训练与独立评测隔离
+
+新数据的来源身份固定为 `browsecomp-plus-deepseek-trajectories`，不同于上游 `browsecomp-sft`、research 和 openseeker。prepared 位于 `artifacts/datasets/browsecomp-plus-deepseek-trajectories/prepared/<PROFILE>/`；Plain/Beacon 的训练产物仍分别位于 `artifacts/experiments/<method>/browsecomp-plus-deepseek-trajectories/<run>/`，每次训练有独立配置、清单、数据指纹和检查点。不同方法可以读取同一个只读 prepared 版本，不能共享可写实验目录。
+
+采集题来自测试集。使用这些题训练后，同题不能继续作为独立泛化评测。新来源的 BrowseComp/BrowseComp-Plus 正式评测强制 `OVERLAP=filter`，沿用现有训练题重合审计，保留 overlap.json 并剔除实际训练题；过滤后没有题会明确报错。验证/轨迹测试划分仅衡量该采集来源的保留示范表现，报告时应注明来源。
+
+official 两模式使用 Plain/Beacon 的 48 入口，original 两模式使用 49；`ALLOW_VISIT` 必须与训练模式一致，程序会检查。openseeker 使用对应训练提示词路径。46 的浏览器协议属于另一种实验协议，若用于跨协议对照，需在结果中标明差异。新来源不提供自动混合入口；保持模式分开准备及训练。
+
+## 7. 核心产物与检查
+
+| 相对采集目录 | 内容 |
+|---|---|
+| `collection.json` / `state.sqlite` | 固定采集身份及持久化任务状态 |
+| `trajectories.jsonl` / `failures.jsonl` | 按题序导出的完整轨迹及最近失败记录 |
+| `summary.json` | 累计完成数量、目标及是否达标 |
+| `jobs/<run>/` | 每次采集的脚本快照、日志、job 状态 |
+| `judgments/<run>/` | 独立校准、判定记录、正确轨迹、文件指纹与汇总 |
+
+CPU 回归检查：
+
+```bash
+python -m pytest -q tests/test_trajectory_collection.py tests/test_experiment_contracts.py \
+  tests/test_shell_config.py tests/test_browsecomp_official_task.py tests/test_original_sft_inference.py
+```
+
+这些检查模拟 HTTP 和本地工具，不产生 API 费用。真实 API、Lucene/Java、tokenizer、vLLM 和多 GPU 吞吐需要在已配置 Linux 环境中用小规模目标数验证，然后扩大 TARGET_COUNT。

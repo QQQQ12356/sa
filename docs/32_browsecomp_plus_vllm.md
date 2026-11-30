@@ -1,5 +1,7 @@
 # 32 BrowseComp-Plus：Baseline、Plain 与 Beacon
 
+若训练来源为 `browsecomp-plus-deepseek-trajectories`，程序强制 `OVERLAP=filter` 排除实际训练题；official/original 的读取能力必须与训练模式匹配。测试题采集后的成绩口径及入口选择见 [22 轨迹采集与校验](22_trajectory_collection.md#6-训练与独立评测隔离)。
+
 HotpotQA 的独立数据准备、生成和评分见 [37 HotpotQA vLLM](37_hotpotqa_vllm.md)。
 
 默认 `qwen-native` 下，三种方法共享 Qwen3.5 的 chat template、search/open/find 工具协议、观测遮蔽和评测格式。Baseline/Plain 客户端在 cu126 环境中加载 tokenizer 并渲染 token ID，请求本机 vLLM 的 `/v1/completions`。Beacon 使用相同 token ID 与浏览器，本地执行 `beacon_generate` 压缩工具正文。每题的浏览器游标、工具计数和轨迹独立保存。检索复用项目的本地 Lucene 或 FAISS 和 SQLite，生成结束后使用 BrowseComp-Plus 官方判分模板分别计算答案和检索指标。[上游运行参数](https://github.com/i-DeepSearch/observation-masking/blob/main/run_agent.sh) · [上游模型客户端](https://github.com/i-DeepSearch/observation-masking/blob/main/utils/openai_generator.py) · [上游遮蔽算法](https://github.com/i-DeepSearch/observation-masking/blob/main/tools/context_management.py)

@@ -82,6 +82,9 @@ def dump(f, obj):
     f.write(json.dumps(obj, ensure_ascii=False) + '\n')
 
 def row_adapter(source, system_prompt_mode='normalized'):
+    from search_comp.data.collected import SOURCE as COLLECTED, normalize_collected
+    if source == COLLECTED:
+        return normalize_collected
     if source == SOURCE:
         if isinstance(system_prompt_mode, dict):
             return partial(normalize_browsecomp_sft, **system_prompt_mode)
@@ -238,6 +241,13 @@ def run(args):
                         system_prompt_mode=system_prompt_mode, dataset_id=REPO,
                         sft_shards=dict(sft_shards), prompt_modes=dict(prompt_modes),
                         question_references=reference_digests)
+    from search_comp.data.collected import SOURCE as COLLECTED
+    if args.source == COLLECTED:
+        evidence = [json.loads((file.parent / 'manifest.json').read_text(encoding='utf-8')) for file in args.input]
+        manifest.update(training_only=True, adapter_version='collected-teacher-v1',
+                        prompt_modes=dict(Counter(e['collection_identity']['mode'] for e in evidence)),
+                        collection_evidence=evidence,
+                        note='Collected from benchmark questions; exclude training overlaps in independent evaluation.')
     for path in args.input:
         h = hashlib.sha256()
         with path.open('rb') as f:

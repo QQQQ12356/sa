@@ -6,6 +6,7 @@ import shutil
 from types import SimpleNamespace
 
 from search_comp.data.browsecomp_sft import SOURCE as BROWSECOMP_SFT
+from search_comp.data.collected import SOURCE as COLLECTED
 from search_comp.evaluation.checkpoints import resolve_checkpoint
 from .runtime import ROOT, configure, digest, job, path, read_json, slug, stamp, write_json
 from .training import TRAINING_SOURCES
@@ -141,6 +142,13 @@ def evaluate(*, method, benchmark, benchmark_dir, training_run, model_path, prom
         raise ValueError("训练方法的提示词从 TRAINING_RUN 读取，无需覆盖 PROMPT_DATA")
     if overlap not in {"filter", "off"}:
         raise ValueError("SA_OVERLAP 必须为 filter 或 off")
+    if source == COLLECTED and benchmark in {'browsecomp', 'browsecomp-plus'} and overlap != 'filter':
+        raise ValueError('collected benchmark training requires OVERLAP=filter for independent evaluation')
+    if source == COLLECTED and benchmark == 'browsecomp-plus' and profile in {'original', 'official'}:
+        modes = set(spec.get('dataset_manifest', {}).get('prompt_modes', {}))
+        expected = profile + ('-read' if generation.get('allow_visit') else '')
+        if modes != {expected}:
+            raise ValueError('collected training mode and evaluation tool capabilities must match')
     audit_overlap = overlap == "filter" and training_run is not None and benchmark in {"browsecomp", "browsecomp-plus"}
     base = training_run if training_run else ROOT / "artifacts/experiments/baseline/untrained"
     directory = base / "evaluation" / benchmark / stamp(run_name)

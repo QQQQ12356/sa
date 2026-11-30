@@ -11,7 +11,7 @@ TRAINING_SOURCES = {**DATASET_SOURCES, "mixed": {"mixed"}}
 
 def resolve_training(method, dataset_name, dataset_dir, model_path, model_family, training, beacon):
     if method not in {"plain", "beacon"} or dataset_name not in TRAINING_SOURCES:
-        raise ValueError("baseline 使用原始权重。训练支持 plain/beacon × openseeker/research/browsecomp-sft/mixed")
+        raise ValueError("baseline 使用原始权重。训练支持 plain/beacon × openseeker/research/browsecomp-sft/browsecomp-plus-deepseek-trajectories/mixed")
     if model_family not in {"qwen3", "qwen35"}:
         raise ValueError("model_family 必须为 qwen3 或 qwen35")
     dataset = path(dataset_dir)

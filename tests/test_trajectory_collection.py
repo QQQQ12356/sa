@@ -1,0 +1,264 @@
+"""Collection persistence, real tool execution and independent judgment contracts."""
+from contextlib import ExitStack
+import json
+from pathlib import Path
+import runpy
+import tempfile
+import threading
+import time
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+from search_comp.data.collected import SOURCE, normalize_collected
+from search_comp.data.openseeker import VERSION, question_key
+from search_comp.experiments import trajectory_collection as tc
+from search_comp.experiments.runtime import ROOT, digest, write_json
+from search_comp.experiments.shell_config import launcher_defaults
+
+
+def response(content, *, reason='stop', reasoning='Search evidence.', tokens=12):
+    return dict(choices=[dict(message=dict(content=content, reasoning_content=reasoning), finish_reason=reason)],
+                usage=dict(completion_tokens=tokens))
+
+
+class CollectionTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.directory = Path(self.temporary.name)
+
+    def sample(self):
+        args = SimpleNamespace(prompt_profile='official', allow_visit=False, collection_mode='official')
+        tools = Mock(retrieved={'d1'}, visited=set(), counts={'search': 1}, trace=[])
+        tools.execute.return_value = [dict(role='user', content='<tool_response>Paris</tool_response>')]
+        teacher = Mock(side_effect=[response('<tool_call>{"name":"search","arguments":{"query":"France"}}</tool_call>'),
+                                    response('Explanation: evidence [d1].\nExact Answer: Paris\nConfidence: 99%')])
+        result = tc.collect_one(dict(id='q1', query='Capital of France?', answer='Paris'), 'system', args,
+                                teacher, tools, max_turns=4, max_total_tokens=100, max_history_chars=10000)
+        return result, teacher, tools
+
+    def test_tools_reasoning_and_answer_are_preserved_without_gold_in_request(self):
+        result, teacher, tools = self.sample()
+        self.assertEqual(result['status'], 'completed')
+        self.assertEqual(result['prediction'], 'Paris')
+        self.assertEqual(result['generated_tokens'], 24)
+        self.assertIn('<think>Search evidence.</think>', result['messages'][2]['content'])
+        self.assertEqual(len(result['api_responses']), 2)
+        self.assertEqual(tools.execute.call_args.args[0][0]['name'], 'search')
+        self.assertNotIn('answer', teacher.call_args.args[0][0])
+        self.assertEqual(result['question_id'], question_key('Capital of France?'))
+
+    def test_length_and_unclosed_answers_never_become_completed(self):
+        args = SimpleNamespace(prompt_profile='original', collection_mode='original')
+        for reply in (response('Paris', reason='length'), response('<answer>Paris')):
+            with self.subTest(reply=reply):
+                result = tc.collect_one(dict(id='q', query='Capital?', answer='Paris'), 'system', args,
+                    Mock(return_value=reply), Mock(retrieved=set(), visited=set(), counts={}, trace=[]),
+                    max_turns=2, max_total_tokens=100, max_history_chars=10000)
+                self.assertEqual(result['status'], 'failed')
+                self.assertEqual(result['prediction'], '')
+
+    def test_persistent_dedup_resume_and_identity_conflicts(self):
+        filename = self.directory / 'state.sqlite'
+        store = tc.CollectionStore(filename, dict(mode='official', temperature=1))
+        rows = [dict(id='q1', query='Which city?', answer='Paris'),
+                dict(id='q2', query=' WHICH  CITY? ', answer='Paris')]
+        store.add(rows)
+        self.assertEqual(len(store.candidates(False)), 1)
+        key = store.candidates(False)[0][0]
+        store.claim(key)
+        store.close()
+        store = tc.CollectionStore(filename, dict(mode='official', temperature=1))
+        self.assertEqual(len(store.candidates(False)), 1)
+        store.finish(key, dict(status='failed'))
+        self.assertFalse(store.candidates(False))
+        self.assertEqual(len(store.candidates(True)), 1)
+        store.finish(key, dict(status='completed', id='q1'))
+        store.export(self.directory)
+        self.assertEqual(store.count(), 1)
+        self.assertFalse(store.candidates(True))
+        self.assertEqual(json.loads((self.directory / 'trajectories.jsonl').read_text())['id'], 'q1')
+        store.close()
+        with self.assertRaisesRegex(ValueError, 'identity'):
+            tc.CollectionStore(filename, dict(mode='original'))
+
+    def test_exclusive_lock_does_not_remove_another_owners_lock(self):
+        with tc.collection_lock(self.directory):
+            with self.assertRaises(FileExistsError):
+                with tc.collection_lock(self.directory):
+                    pass
+            self.assertTrue((self.directory / 'collection.lock').exists())
+        self.assertFalse((self.directory / 'collection.lock').exists())
+
+    def test_teacher_body_and_bounded_retry(self):
+        client = tc.TeacherClient('https://api.deepseek.com', 'deepseek-flash', 'secret',
+            thinking='enabled', effort='max', temperature=0.3, top_p=1., max_tokens=20, timeout=1, attempts=2)
+        reply = Mock()
+        reply.__enter__ = Mock(return_value=reply)
+        reply.__exit__ = Mock(return_value=False)
+        reply.read.return_value = json.dumps(response('Paris')).encode()
+        with patch('urllib.request.urlopen', return_value=reply) as send:
+            client([dict(role='user', content='Question')], 15)
+        body = json.loads(send.call_args.args[0].data)
+        self.assertEqual(body['max_tokens'], 15)
+        self.assertEqual(body['reasoning_effort'], 'max')
+        self.assertEqual(body['thinking'], dict(type='enabled'))
+        self.assertNotIn('secret', json.dumps(body))
+        with patch('urllib.request.urlopen', side_effect=tc.urllib.error.HTTPError('url', 401, 'secret', {}, None)) as send:
+            with self.assertRaisesRegex(ValueError, '^teacher_http_401$'):
+                client([], 15)
+        self.assertEqual(send.call_count, 1)
+
+    def test_only_judge_positive_rows_are_accepted_for_training(self):
+        row, _, _ = self.sample()
+        with self.assertRaises(ValueError):
+            normalize_collected(row)
+        row['correctness'] = 'Correct'
+        row['judge_score'] = 1
+        self.assertIs(normalize_collected(row), row)
+        row['source'] = 'browsecomp-sft'
+        with self.assertRaises(ValueError):
+            normalize_collected(row)
+
+    def test_parallel_judge_keeps_em_f1_and_exports_only_positive(self):
+        row, _, _ = self.sample()
+        rows = [dict(row, id=str(i), question_id=str(i), prediction=p)
+                for i, p in enumerate(('Paris', 'Tokyo', 'unknown'))]
+        (self.directory / 'trajectories.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows), encoding='utf-8')
+        write_json(self.directory / 'collection.json', dict(source=SOURCE, mode='official'))
+
+        def judge(messages, endpoint=0):
+            payload = json.loads(messages[0]['content'].split('\n', 1)[1])
+            value = payload['candidate_answer']
+            if value == 'unknown':
+                return 'ambiguous'
+            return 'A' if value == 'Paris' else 'B'
+
+        client = Mock(urls=['http://127.0.0.1:8010/v1'], side_effect=judge)
+        with patch.object(tc, 'configure'), patch('search_comp.evaluation.judging.ChatJudge', return_value=client):
+            with self.assertRaisesRegex(ValueError, 'judge errors'):
+                tc.judge_collection(collection_dir=str(self.directory), run_name='test',
+                    urls='http://127.0.0.1:8010/v1', model='local', workers=3, attempts=1,
+                    max_tokens=100, timeout=1, enable_thinking=False, environment={})
+        output = next((self.directory / 'judgments').iterdir())
+        summary = json.loads((output / 'manifest.json').read_text())
+        self.assertEqual(summary['correct'], 1)
+        self.assertEqual(summary['judge_errors'], 1)
+        self.assertAlmostEqual(summary['em'], 1 / 3)
+        self.assertAlmostEqual(summary['f1'], 1 / 3)
+        verified = [json.loads(line) for line in (output / 'verified.jsonl').read_text().splitlines()]
+        self.assertEqual([r['prediction'] for r in verified], ['Paris'])
+        self.assertEqual(verified[0]['source'], SOURCE)
+        self.assertEqual(verified[0]['judge_source_sha256'], digest(self.directory / 'trajectories.jsonl'))
+
+    def test_launchers_are_independent_and_typed(self):
+        files = sorted((ROOT / 'scripts/data/py').glob('*browsecomp_plus*.py'))
+        new_files = [p for p in files if 34 <= int(p.name[:2]) <= 40]
+        self.assertEqual(len(new_files), 7)
+        for filename in new_files:
+            settings = runpy.run_path(str(filename), run_name='inspect_parameters')
+            launcher = filename.parent.parent / 'sh' / (filename.stem + '.sh')
+            defaults = launcher_defaults(launcher, settings['SCHEMA'])
+            self.assertIn('ENVIRONMENT', defaults)
+            self.assertNotIn(b'\r', launcher.read_bytes())
+
+    def test_parallel_collection_resume_does_not_resubmit_completed_questions(self):
+        from search_comp.workflows import offline_benchmark as backend
+        tokenizer = self.directory / 'tokenizer'
+        tokenizer.mkdir()
+        (tokenizer / 'tokenizer.json').write_text('{}')
+        rows = [dict(id=str(i), query=f'Question {i}?', answer='Paris') for i in range(4)]
+        requested = []
+        lock = threading.Lock()
+        active = peak = 0
+
+        def teacher(messages, budget):
+            nonlocal active, peak
+            question = messages[1]['content']
+            with lock:
+                requested.append(question)
+                active += 1
+                peak = max(peak, active)
+            time.sleep(0.02)
+            with lock:
+                active -= 1
+            if 'Question 0?' in question and requested.count(question) == 1:
+                raise ValueError('temporary_failure')
+            return response('Explanation: evidence.\nExact Answer: Paris\nConfidence: 90%')
+
+        options = dict(mode='official', profile='test', benchmark_dir=str(self.directory),
+            prompt_data=None, tokenizer_path=str(tokenizer), snippet_tokenizer_path=str(tokenizer),
+            target_count=2, workers=2, retry_failed=False, teacher_url='https://api.deepseek.com',
+            teacher_model='deepseek-flash', thinking='enabled', effort='high', temperature=1., top_p=1.,
+            max_tokens=100, max_total_tokens=200, max_turns=4, max_history_chars=10000,
+            timeout=1, attempts=1, topk=5, snippet_tokens=512, read_tokens=512, tool_count=4, environment={})
+        teacher.options = dict(model='deepseek-flash', temperature=1., max_tokens=100)
+        def tools(*args, **kwargs):
+            return Mock(retrieved=set(), visited=set(), counts={}, trace=[])
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(tc, 'configure'))
+            stack.enter_context(patch.object(tc, 'ROOT', self.directory))
+            stack.enter_context(patch.object(tc, 'TeacherClient', return_value=teacher))
+            for name, value in dict(prepared_questions=(rows, {}), agent_prompt=('system', 'fixture'),
+                                    verify_index={}, open_documents=object(), open_retrieval=object(),
+                                    load_snippet_tokenizer=object()).items():
+                stack.enter_context(patch.object(backend, name, return_value=value))
+            stack.enter_context(patch.object(backend, 'make_local_tools', side_effect=tools))
+            directory = tc.collect(**options)
+            self.assertEqual(len(requested), 3)  # one failed, two complete
+            self.assertGreaterEqual(peak, 2)
+            options['target_count'] = 3
+            tc.collect(**options)
+            self.assertEqual(len(requested), 4)
+            options.update(target_count=4, retry_failed=True)
+            tc.collect(**options)
+            self.assertEqual(len(requested), 5)
+            tc.collect(**options)
+            self.assertEqual(len(requested), 5)
+        results = [json.loads(line) for line in (directory / 'trajectories.jsonl').read_text().splitlines()]
+        self.assertEqual(len(results), 4)
+        self.assertEqual(len({r['question_id'] for r in results}), 4)
+
+    def test_prepare_rejects_unknown_or_modified_judgment_exports(self):
+        from search_comp.experiments import data as datasets
+        source = self.directory / 'verified.jsonl'
+        row, _, _ = self.sample()
+        row.update(correctness='Correct', judge_score=1)
+        source.write_text(json.dumps(row) + '\n', encoding='utf-8')
+        evidence = dict(source=SOURCE, complete=False, verified_sha256=digest(source),
+                        collection_identity=dict(mode='official'))
+        write_json(self.directory / 'manifest.json', evidence)
+        options = dict(dataset_name=SOURCE, source=SOURCE, snapshot_dir=None, inputs=[str(source)],
+                       profile='prepared', models=['local'], max_length=100, min_length=1,
+                       correctness='Correct', observations='any', workers=1, seed=42,
+                       val_fraction=0, test_fraction=0, offline=True, environment={})
+        with patch.object(datasets, 'configure'), patch.object(datasets, 'ROOT', self.directory), \
+                patch('search_comp.workflows.prepare_openseeker.run') as prepare:
+            with self.assertRaisesRegex(ValueError, 'verified.jsonl'):
+                datasets.prepare_dataset(**options)
+            evidence['complete'] = True
+            write_json(self.directory / 'manifest.json', evidence)
+            source.write_text('{}\n', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'verified.jsonl'):
+                datasets.prepare_dataset(**options)
+            self.assertFalse(prepare.called)
+
+    def test_collected_evaluation_requires_overlap_filter_and_matching_read_mode(self):
+        from search_comp.experiments import benchmarks
+        spec = dict(dataset_manifest=dict(arguments=dict(source=SOURCE), prompt_modes={'official': 1}))
+        write_json(self.directory / 'experiment.json', spec)
+        options = dict(method='plain', benchmark='browsecomp-plus', benchmark_dir='unused',
+            training_run=str(self.directory), model_path=None, prompt_data=None, run_name='test',
+            generation=dict(prompt_profile='official', allow_visit=False), environment={})
+        with patch.object(benchmarks, 'configure'), patch.object(benchmarks, 'resolve_target',
+                return_value=(SOURCE, self.directory, 'model', 'plain', 'checkpoint')):
+            with self.assertRaisesRegex(ValueError, 'OVERLAP=filter'):
+                benchmarks.evaluate(**options)
+            options['generation']['prompt_profile'] = 'original'
+            with self.assertRaisesRegex(ValueError, 'capabilities must match'):
+                benchmarks.evaluate(**options, overlap='filter')
+
+
+if __name__ == '__main__':
+    unittest.main()

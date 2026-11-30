@@ -1,5 +1,7 @@
 # 20 模型、训练数据与 benchmark 准备
 
+新增教师轨迹来源 `browsecomp-plus-deepseek-trajectories` 的完整流程见 [22 轨迹采集与校验](22_trajectory_collection.md)：34–38 按模式采集，39 本地检验，40 计长和划分。该来源与上游 browsecomp-sft 分开保存，不能互换数据身份。
+
 本文字段名称表示逻辑参数：SH 中普通变量加 `SA_` 前缀，例如 `MODEL_PATH` 对应 `SA_MODEL_PATH`；嵌套键用双下划线，例如 `TRAINING.max_length` 对应 `SA_TRAINING__MAX_LENGTH`。环境变量如 `HF_ENDPOINT` 不加前缀。实际可编辑名称、类型与默认值见 [60 参数](60_parameters.md)。
 
 ## 1. 准备模型

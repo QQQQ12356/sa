@@ -62,5 +62,8 @@ def run(args):
     result=dict(protocol=VERSION,parent=str(args.prepared.resolve()),tokenizers=manifest['tokenizers'],
                 arguments={**options,'max_length':args.max_length},counts=dict(counts),
                 note='Derived selection; normalized full data and length distributions remain in parent.')
+    for key in ('training_only', 'adapter_version', 'prompt_modes', 'collection_evidence'):
+        if key in manifest:
+            result[key] = manifest[key]
     (args.output/'manifest.json').write_text(json.dumps(result,indent=2)+'\n')
     print(json.dumps(result,indent=2))
