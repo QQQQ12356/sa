@@ -3,6 +3,7 @@ from contextlib import ExitStack
 import json
 from pathlib import Path
 import runpy
+import sqlite3
 import tempfile
 import threading
 import time
@@ -160,6 +161,95 @@ class CollectionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'identity'):
             tc.CollectionStore(filename, dict(mode='original'))
 
+    def test_legacy_database_resumes_after_code_and_sampling_changes(self):
+        filename = self.directory / 'legacy.sqlite'
+        original = dict(source=SOURCE, mode='official', system='fixed',
+                        code_sha256={'report.py': 'old'}, teacher={'temperature': 1})
+        question = dict(id='q1', query='Which city?', answer='Paris')
+        key = question_key(question['query'])
+        with sqlite3.connect(filename) as db:
+            db.execute('CREATE TABLE identity(value TEXT NOT NULL)')
+            db.execute('CREATE TABLE questions(key TEXT PRIMARY KEY,question TEXT,status TEXT,result TEXT,attempts INTEGER)')
+            db.execute('INSERT INTO identity VALUES (?)', (json.dumps(original),))
+            db.execute('INSERT INTO questions VALUES (?,?,?,?,?)',
+                       (key, json.dumps(question), 'completed', json.dumps(dict(status='completed', id='q1')), 1))
+        db.close()
+        current = dict(original, code_sha256={'report.py': 'new'}, teacher={'temperature': .8},
+                       api_history_version=tc.API_HISTORY_VERSION)
+        store = tc.CollectionStore(filename, current)
+        self.addCleanup(store.close)
+        self.assertEqual(store.count(), 1)
+        self.assertFalse(store.candidates(True))
+        self.assertEqual(set(store.changed_fields), {'code_sha256', 'teacher', 'api_history_version'})
+        self.assertEqual(len(store.history()), 2)
+        self.assertEqual(store.db.execute('SELECT count(*) FROM question_attempts').fetchone()[0], 1)
+        self.assertFalse(store.claim(key))
+        for changed in (dict(current, system='other'),
+                        dict(current, benchmark_manifest=dict(corpus_sha256='different'))):
+            with self.assertRaisesRegex(ValueError, 'incompatible'):
+                tc.CollectionStore(filename, changed)
+
+    def test_judgments_protect_correct_and_allow_only_rejected_questions_to_retry(self):
+        row, _, _ = self.sample()
+        store = tc.CollectionStore(self.directory / 'state.sqlite', dict(source=SOURCE, mode='official'))
+        self.addCleanup(store.close)
+        rows = [dict(row, id=str(i), question=f'Question {i}?', query=f'Question {i}?',
+                     question_id=question_key(f'Question {i}?')) for i in range(3)]
+        store.add([dict(id=r['id'], query=r['question'], answer=r['answer']) for r in rows])
+        for result in rows:
+            key = result['question_id']
+            store.claim(key)
+            store.finish(key, result)
+        folder = self.directory / 'judgments' / 'old'
+        folder.mkdir(parents=True)
+        judged = [dict(rows[0], correctness='Correct', judge_score=1),
+                  dict(rows[1], correctness='Incorrect', judge_score=0),
+                  dict(rows[2], correctness=None, judge_score=None)]
+        (folder / 'scored.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in judged), encoding='utf-8')
+        write_json(folder / 'manifest.json', dict(source=SOURCE, complete=False,
+                   collection_identity=dict(mode='official')))
+        self.assertEqual(store.sync_judgments(self.directory), 2)
+        self.assertEqual(store.count(), 2)  # one confirmed correct + one unjudged
+        self.assertEqual(store.judgment_counts(), dict(correct=1, incorrect=1, unjudged=1))
+        self.assertFalse(store.candidates(False))
+        self.assertEqual([key for key, _ in store.candidates(True)], [rows[1]['question_id']])
+        self.assertFalse(store.claim(rows[0]['question_id']))
+        store.finish(rows[0]['question_id'], dict(status='failed'))
+        self.assertEqual(store.judgment_counts()['correct'], 1)
+        store.claim(rows[1]['question_id'])
+        replacement = dict(rows[1], prediction='New candidate')
+        store.finish(rows[1]['question_id'], replacement)
+        self.assertEqual(store.sync_judgments(self.directory), 0)  # old verdict belongs to old attempt
+        self.assertEqual(store.judgment_counts(), dict(correct=1, incorrect=0, unjudged=2))
+        self.assertEqual(store.count(), 3)
+        store.export(self.directory)
+        exported = [json.loads(line) for line in (self.directory / 'trajectories.jsonl').read_text().splitlines()]
+        self.assertEqual(exported[0]['judge_score'], 1)
+        self.assertEqual(exported[1]['prediction'], 'New candidate')
+        self.assertEqual(store.db.execute('SELECT count(*) FROM question_attempts').fetchone()[0], 4)
+
+    def test_positive_judgment_is_not_downgraded_and_changed_judgment_file_is_rejected(self):
+        row, _, _ = self.sample()
+        store = tc.CollectionStore(self.directory / 'state.sqlite', dict(source=SOURCE, mode='official'))
+        self.addCleanup(store.close)
+        store.add([dict(id=row['id'], query=row['question'], answer=row['answer'])])
+        store.claim(row['question_id'])
+        store.finish(row['question_id'], row)
+        for number, label in enumerate((1, 0)):
+            folder = self.directory / 'judgments' / str(number)
+            folder.mkdir(parents=True)
+            source = folder / 'scored.jsonl'
+            source.write_text(json.dumps(dict(row, judge_score=label,
+                              correctness='Correct' if label else 'Incorrect')) + '\n', encoding='utf-8')
+            write_json(folder / 'manifest.json', dict(source=SOURCE, collection_identity=dict(mode='official'),
+                                                     scored_sha256=digest(source)))
+        store.sync_judgments(self.directory)
+        self.assertEqual(store.judgment_counts()['correct'], 1)
+        self.assertFalse(store.candidates(True))
+        source.write_text('{}\n')
+        with self.assertRaisesRegex(ValueError, 'judgment file changed'):
+            store.sync_judgments(self.directory)
+
     def test_exclusive_lock_does_not_remove_another_owners_lock(self):
         with tc.collection_lock(self.directory):
             with self.assertRaises(FileExistsError):
@@ -292,6 +382,16 @@ class CollectionTests(unittest.TestCase):
             directory = tc.collect(**options)
             self.assertEqual(len(requested), 3)  # one failed, two complete
             self.assertGreaterEqual(peak, 2)
+            known = json.loads((directory / 'trajectories.jsonl').read_text().splitlines()[0])
+            folder = directory / 'judgments' / 'existing'
+            folder.mkdir(parents=True)
+            (folder / 'scored.jsonl').write_text(json.dumps(dict(known, correctness='Correct', judge_score=1)) + '\n', encoding='utf-8')
+            write_json(folder / 'manifest.json', dict(source=SOURCE, collection_identity=dict(mode='official')))
+            # Unrelated source changes and revised sampling no longer discard the original queue.
+            (self.directory / 'search_comp').mkdir()
+            (self.directory / 'search_comp/report.py').write_text('# reporting change\n')
+            teacher.options['temperature'] = .8
+            options['temperature'] = .8
             options['target_count'] = 3
             tc.collect(**options)
             self.assertEqual(len(requested), 4)
@@ -309,6 +409,8 @@ class CollectionTests(unittest.TestCase):
         progress = json.loads((directory / 'progress.json').read_text())
         self.assertEqual(progress['status'], 'complete')
         self.assertEqual(progress['reused'], 4)
+        self.assertEqual(summary['judgments']['correct'], 1)
+        self.assertEqual(len(json.loads((directory / 'identity_history.json').read_text())), 2)
 
     def test_prepare_rejects_unknown_or_modified_judgment_exports(self):
         from search_comp.experiments import data as datasets

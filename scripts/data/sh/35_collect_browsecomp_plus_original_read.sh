@@ -13,7 +13,7 @@ export HF_HUB_OFFLINE=1
 
 # 必改 SA_PROMPT_DATA；保持原始 system 字节和工具名。original 禁用读文档，original-read 开启读取。
 
-# PROFILE：采集版本名；同模式同版本自动续收；修改生成配置必须换名。
+# PROFILE：采集版本名；原目录自动续收。代码/采样/预算变化只记录历史；模式、system 或题集/语料变化需新版本。
 export SA_PROFILE='flash_s42'
 
 # BENCHMARK_DIR：31 脚本准备的题集与本地 BM25 索引根目录。
@@ -28,7 +28,7 @@ export SA_TOKENIZER_PATH='/models/Qwen3-0.6B'
 # SNIPPET_TOKENIZER_PATH：official 两模式必须使用本地 Qwen3-0.6B tokenizer。
 export SA_SNIPPET_TOKENIZER_PATH='/models/Qwen3-0.6B'
 
-# TARGET_COUNT：累计完整轨迹目标数（非本次新增数、非正确轨迹数）；增大可续收；重复题只计一次。
+# TARGET_COUNT：累计可复用完整轨迹数（已正确 + 未校验，不含已判错）；不是纯正确数；增大可续收。
 export SA_TARGET_COUNT='100'
 
 # WORKERS：并发问题数；每题独立工具状态；共享 BM25 查询串行，远端生成并行。
@@ -40,7 +40,7 @@ export SA_PROGRESS_INTERVAL='10'
 # API 历史逐轮只追加，原始 content/reasoning_content 不改写；DeepSeek 自动复用前缀缓存。
 # 无需缓存开关；命中量以服务端 usage 为准，不能保证每次请求全部命中。
 
-# RETRY_FAILED：本次是否重新尝试历史失败题；每题每次运行最多采集一次。
+# RETRY_FAILED：重试采集失败及本地已判错的题；正确和完整未校验题跳过，每题每次执行最多一次。
 export SA_RETRY_FAILED='true'
 
 # TEACHER_URL：HTTPS OpenAI 兼容 API 基址；鉴权读取外部 DEEPSEEK_API_KEY，禁止把密钥写入脚本。

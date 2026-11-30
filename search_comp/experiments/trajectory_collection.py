@@ -2,13 +2,12 @@
 from __future__ import annotations
 
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack
 import json
 import math
 import os
 from pathlib import Path
 import re
-import sqlite3
 import threading
 import time
 import urllib.error
@@ -19,6 +18,7 @@ from search_comp.data.collected import SOURCE
 from search_comp.data.openseeker import VERSION, parse_calls, question_key, validate
 from search_comp.evaluation.em_f1 import compute_em, compute_f1
 from .collection_progress import CollectionProgress, UsageCounter
+from .collection_store import CollectionStore, collection_lock
 from .runtime import ROOT, configure, digest, job, path, read_json, slug, stamp, write_json
 
 MODES = ('original', 'original-read', 'official', 'official-read', 'openseeker')
@@ -67,75 +67,6 @@ class TeacherClient:
                 if attempt + 1 == self.attempts:
                     raise ValueError('teacher_transport_error') from None
             time.sleep(min(2 ** attempt, 8))
-
-
-@contextmanager
-def collection_lock(directory):
-    """One coordinator owns a collection; threads own only question-local state."""
-    directory.mkdir(parents=True, exist_ok=True)
-    lock = directory / 'collection.lock'
-    with lock.open('x', encoding='utf-8') as stream:
-        stream.write(str(os.getpid()))
-    try:
-        yield
-    finally:
-        lock.unlink()
-
-
-class CollectionStore:
-    def __init__(self, filename, identity):
-        self.db = sqlite3.connect(filename)
-        try:
-            self.db.execute('CREATE TABLE IF NOT EXISTS identity (value TEXT NOT NULL)')
-            self.db.execute('''CREATE TABLE IF NOT EXISTS questions
-                (key TEXT PRIMARY KEY, question TEXT NOT NULL, status TEXT NOT NULL,
-                 result TEXT, attempts INTEGER NOT NULL DEFAULT 0)''')
-            encoded = json.dumps(identity, sort_keys=True, ensure_ascii=False, default=str)
-            previous = self.db.execute('SELECT value FROM identity').fetchone()
-            if previous and previous[0] != encoded:
-                raise ValueError('collection identity changed; choose a new PROFILE')
-            if not previous:
-                self.db.execute('INSERT INTO identity VALUES (?)', (encoded,))
-            # Only reached while holding the exclusive collection lock.
-            self.db.execute("UPDATE questions SET status='interrupted' WHERE status='running'")
-            self.db.commit()
-        except BaseException:
-            self.db.close()
-            raise
-
-    def add(self, rows):
-        self.db.executemany('INSERT OR IGNORE INTO questions(key,question,status) VALUES (?,?,?)',
-            ((question_key(r['query']), json.dumps(r, ensure_ascii=False), 'pending') for r in rows))
-        self.db.commit()
-
-    def count(self):
-        return self.db.execute("SELECT count(*) FROM questions WHERE status='completed'").fetchone()[0]
-
-    def candidates(self, retry_failed):
-        states = ('pending', 'interrupted', 'failed') if retry_failed else ('pending', 'interrupted')
-        return self.db.execute('SELECT key,question FROM questions WHERE status IN (%s) ORDER BY rowid'
-                               % ','.join('?' for _ in states), states).fetchall()
-
-    def claim(self, key):
-        self.db.execute("UPDATE questions SET status='running', attempts=attempts+1 WHERE key=?", (key,))
-        self.db.commit()
-
-    def finish(self, key, result):
-        self.db.execute('UPDATE questions SET status=?,result=? WHERE key=?',
-                        (result['status'], json.dumps(result, ensure_ascii=False), key))
-        self.db.commit()
-
-    def export(self, directory):
-        # Database commit precedes exports; resume can reconstruct a lost export.
-        for name, condition in (('trajectories', "status='completed'"), ('failures', "status='failed'")):
-            temporary = directory / (name + '.jsonl.tmp')
-            with temporary.open('w', encoding='utf-8') as stream:
-                for (result,) in self.db.execute(f'SELECT result FROM questions WHERE {condition} ORDER BY rowid'):
-                    stream.write(result + '\n')
-            temporary.replace(directory / (name + '.jsonl'))
-
-    def close(self):
-        self.db.close()
 
 
 def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_tokens, max_history_chars,
@@ -279,8 +210,14 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         store = CollectionStore(directory / 'state.sqlite', identity)
         stack.callback(store.close)
         store.add(rows)
+        synced = store.sync_judgments(directory)
         store.export(directory)
         write_json(directory / 'collection.json', identity)
+        write_json(directory / 'identity_history.json', store.history())
+        if store.changed_fields:
+            print('[collect resume] recorded configuration changes: ' + ', '.join(store.changed_fields), flush=True)
+        print(f'[collect resume] synced_judgments={synced} reusable={store.count()} '
+              f'judgments={store.judgment_counts()}', flush=True)
         print(f'[collect] opening corpus and retrieval index: {args.root}', flush=True)
         documents = open_documents(stack, args.root, index_metadata, threaded=True)
         retrieval = open_retrieval(stack, args, documents, index_metadata)
@@ -302,7 +239,8 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
 
         settings = dict(collection=str(directory), target_count=target_count, workers=workers,
                         retry_failed=retry_failed, timeout=timeout, attempts=attempts,
-                        progress_interval=progress_interval)
+                        progress_interval=progress_interval, collection_revision=store.revision,
+                        changed_identity_fields=store.changed_fields)
         with job(directory / 'jobs' / stamp('collect'), 'collect_trajectories', settings) as job_dir:
             progress = CollectionProgress(directory, target_count, store.count(), progress_interval, archive=job_dir)
             pending_rows = iter(store.candidates(retry_failed))
@@ -317,7 +255,8 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                                 exhausted = True
                                 break
                             key, raw = item
-                            store.claim(key)
+                            if not store.claim(key):
+                                continue
                             row = json.loads(raw)
                             progress.start(key, row['id'])
                             active[pool.submit(run_one, row)] = key
@@ -339,6 +278,7 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                     progress.tick(force=True, status='complete' if store.count() >= target_count else 'failed')
                     write_json(directory / 'summary.json', dict(completed=store.count(), target=target_count,
                                target_reached=store.count() >= target_count,
+                               judgments=store.judgment_counts(),
                                usage_this_run=progress.usage.snapshot()))
             if store.count() < target_count:
                 raise ValueError('collection target not reached; inspect failures and retry with same profile')
@@ -361,6 +301,8 @@ def judge_collection(*, collection_dir, run_name, urls, model, workers, attempts
     with collection_lock(directory):
         source_digest = digest(directory / 'trajectories.jsonl')
         rows = list(records(directory / 'trajectories.jsonl'))
+        history_file = directory / 'identity_history.json'
+        identity_history = read_json(history_file) if history_file.is_file() else []
     if not rows:
         raise ValueError('no completed trajectories to judge')
     if len({r['question_id'] for r in rows}) != len(rows):
@@ -413,8 +355,10 @@ def judge_collection(*, collection_dir, run_name, urls, model, workers, attempts
                     f1 += row['f1']
                     print(f'[judge] done={number}/{len(rows)} correct={correct} errors={errors}', flush=True)
         write_json(output / 'manifest.json', dict(settings, source=SOURCE, collection_identity=identity,
+            collection_identity_history=identity_history,
             count=len(rows), correct=correct, judge_errors=errors, complete=errors == 0,
             accuracy=correct / len(rows), em=em / len(rows), f1=f1 / len(rows),
+            scored_sha256=digest(output / 'scored.jsonl'),
             verified_sha256=digest(output / 'verified.jsonl')))
         if errors:
             raise ValueError('judge errors remain unknown; inspect scored.jsonl and rerun judging')

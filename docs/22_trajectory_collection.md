@@ -50,15 +50,15 @@
 
 | 参数 | 意义与约束 |
 |---|---|
-| `PROFILE` | 同一模式下的采集版本名。只允许字母、数字、下划线、连字符；已有版本会核对采集身份后续收 |
+| `PROFILE` | 同一模式下的采集版本名。只允许字母、数字、下划线、连字符；沿用原名称即可续收，代码和生成配置变化自动记录历史 |
 | `BENCHMARK_DIR` | 已准备的 benchmark 根目录，含 prepared/questions.jsonl、清单、语料和索引 |
 | `PROMPT_DATA` | 单一训练 system 的 prepared JSONL；original 必填，openseeker 可选；official 不使用此覆盖 |
 | `TOKENIZER_PATH` | 本地工具观测裁剪 tokenizer；不声称与远端 DeepSeek 分词完全一致 |
 | `SNIPPET_TOKENIZER_PATH` | official 必填的本地 Qwen3-0.6B tokenizer，用于官方片段语义及身份校验 |
-| `TARGET_COUNT` | **该版本累计完整轨迹目标数**，正整数。包含已完成题，不是本次增量，也不是校验正确数量；不超过规范化去重后的题数 |
+| `TARGET_COUNT` | **该版本累计可复用完整轨迹目标数**，正整数：包含已正确及完整未校验题，不包含已判错题。不是本次增量或纯正确数量；不超过规范化去重后的题数 |
 | `WORKERS` | 同时处理的问题数，正整数。每题独立消息和工具状态，远端生成并发；共享索引搜索通过锁串行，避免共享检索器状态冲突 |
 | `PROGRESS_INTERVAL` | 进度心跳秒数，正有限数，默认 10；即使所有题都在等待 API 也定时输出。完成一题时立即更新，可在同一版本续收时调整 |
-| `RETRY_FAILED` | true 时本次重新尝试历史失败题；每题每次执行最多尝试一条完整轨迹。false 时只处理未开始及中断任务 |
+| `RETRY_FAILED` | true 时重试采集失败和本地明确判错的题，每题每次执行最多一条新轨迹；false 只处理未开始及中断任务。已正确和完整未校验题始终跳过 |
 | `TEACHER_URL` / `TEACHER_MODEL` | HTTPS API 基址和模型名，默认 DeepSeek 官方基址及 deepseek-flash |
 | `THINKING` | enabled 或 disabled，显式控制思考模式 |
 | `EFFORT` | low/high/max，思考强度；仅思考开启时有效 |
@@ -80,9 +80,15 @@ DeepSeek 参数语义依据 [官方思考模式文档](https://api-docs.deepseek
 
 ## 4. 去重、恢复与并行
 
-采集目录为 `artifacts/datasets/browsecomp-plus-deepseek-trajectories/collections/<模式>/<PROFILE>/`。SQLite 是任务状态的唯一来源；原题按去首尾/重复空白、忽略大小写后的 SHA256 去重，已完成题不再提交。不同模式、不同 PROFILE 具有独立任务集，允许在同题上做协议或参数对照；同一版本不重复保留多条完整轨迹。
+采集目录为 `artifacts/datasets/browsecomp-plus-deepseek-trajectories/collections/<模式>/<PROFILE>/`。SQLite 是任务状态的唯一来源；原题按去首尾/重复空白、忽略大小写后的 SHA256 去重。已正确题不再提交，完整但未校验的题先复用，明确判错的题可按 RETRY_FAILED 重采。同一采集目录按题只导出最新轨迹；历史尝试保存在数据库的 question_attempts 表，不覆盖判分目录中的原记录。不同模式、不同 PROFILE 仍具有独立任务集，可在同题上做对照。
 
-重复运行同一 SH 即续收。将 `TARGET_COUNT` 从 100 改为 200，只会补齐到累计 200；调小不会删除既有轨迹。`WORKERS`、目标数、`PROGRESS_INTERVAL`、失败重试开关、请求超时与请求重试数可调整；提示词、数据/索引身份、生成预算、模型参数、tokenizer 和 Python 源码指纹变化必须使用新 PROFILE。原始 API 历史的格式标记为 `deepseek-text-history-v2-original-messages`；旧版使用训练包装消息的采集不能混入同一版本。
+重复运行同一 SH 即续收。将 `TARGET_COUNT` 从 100 改为 200，只会补齐到累计 200；调小不会删除既有轨迹。源码、API 历史格式、模型、采样、预算、tokenizer 路径等变化不再阻断续收：终端列出变化字段，完整旧/新配置保存在 identity_history.json，新增轨迹携带 collection_revision，任务清单也记录本次 revision。旧状态库自动迁移，无需删除 state.sqlite、修改 identity 或换 PROFILE；旧轨迹按原样保留。
+
+仍检查来源、模式、有效 system 文本，以及 benchmark 清单中的 questions_sha256/corpus_sha256。更换这些身份字段应建立新 PROFILE，避免将不同任务协议或题集混在一起。需要严格控制模型、采样和预算的对照实验，也建议分别使用 PROFILE；允许续收不表示历史样本均由最新配置生成。
+
+每次启动会读取当前采集目录下的 judgments/*/manifest.json 及 scored.jsonl，将有效的本地判定同步到状态库。新判分文件会校验 scored_sha256，旧版未记录该字段的文件仍可使用；只有 verified.jsonl 时检查其已有指纹。判分按原题、参考答案、消息轨迹和生成答案共同匹配，不能把旧尝试的判定应用到同题的新轨迹。未知判定不覆盖已有结论；同一条轨迹已有有效正确判定时保持正确，不因另一次负面判定而重新采集。检验任务中已有的有效 A/B 可用于续收，即使该次任务因其他题未知而 complete=false；训练准备仍要求完整检验成功。
+
+例如已有 5 条完整轨迹，尚未校验时继续目标 100，只需再收集 95 条。如果其中 1 条后来被明确判错，则其余 4 条继续复用；RETRY_FAILED=true 时该错题可重采，成功后作为未校验轨迹等待重新检验。TARGET_COUNT 仍不代表最终有 100 条判定正确的数据。
 
 同一版本只允许一个调度进程，内部按 WORKERS 并行。另一个进程会因 `collection.lock` 已存在而停止。正常退出自动清理锁。机器断电或强杀留下锁时，**先确认原采集进程已退出**，再只删除该采集目录中的 collection.lock 后重启；不能删除 state.sqlite。重新打开数据库时，遗留 running 任务转为 interrupted，再次提交。
 
@@ -96,7 +102,7 @@ DeepSeek 参数语义依据 [官方思考模式文档](https://api-docs.deepseek
 [collect] completed=12/100 (12.0%) reused=10 finished=3 failed=1 in_flight=8 elapsed=60s eta=2640s requests=25 input_tokens=100000 cache_hit=80000 cache_miss=20000 cache_rate=80.0% cache_reported=25/25 output_tokens=12000 active=42:api/t3/10s status=running
 ```
 
-`completed` 是该版本累计完整题数，包含 `reused`；`finished` 与 `failed` 只计本次执行。ETA 依据本次新增成功题的平均速度估算，尚无新增成功题时为 unknown，失败和题目难度变化会影响估算。`active` 最多展示 5 个在途题目的 ID、当前阶段、轮数及阶段等待秒数；全部在途状态见 `progress.json`。`api` 表示正在等待远端响应，`tools` 表示执行本地工具，`queued` 表示已提交工作池。
+`completed` 是该版本可复用完整题数，包含 `reused`，排除已判错题；`finished` 与 `failed` 只计本次执行。启动日志和 summary.json.judgments 分别列出已正确、已判错、未校验数量。ETA 依据本次新增成功题的平均速度估算，尚无新增成功题时为 unknown，失败和题目难度变化会影响估算。`active` 最多展示 5 个在途题目的 ID、当前阶段、轮数及阶段等待秒数；全部在途状态见 `progress.json`。`api` 表示正在等待远端响应，`tools` 表示执行本地工具，`queued` 表示已提交工作池。
 
 根目录 `progress.json` 是最近快照，每次采集任务的 `jobs/<run>/progress.json` 和 `console.log` 保存该次进度证据。`summary.json.usage_this_run` 记录本次用量，不把续收前已完成轨迹重复记为本次消耗。再次运行的根目录快照会更新，历史任务目录保留。
 
@@ -157,7 +163,8 @@ official 两模式使用 Plain/Beacon 的 48 入口，original 两模式使用 4
 
 | 相对采集目录 | 内容 |
 |---|---|
-| `collection.json` / `state.sqlite` | 固定采集身份及持久化任务状态 |
+| `collection.json` / `identity_history.json` | 当前采集身份及所有配置 revision；旧记录可追溯，不因代码变化丢失 |
+| `state.sqlite` | 按题去重、最新轨迹、本地判定及 question_attempts 历史尝试；旧库自动迁移 |
 | `trajectories.jsonl` / `failures.jsonl` | 按题序导出的完整轨迹及最近失败记录 |
 | `summary.json` / `progress.json` | 累计完成数量、实时在途状态、ETA、本次输入/输出和缓存用量 |
 | `jobs/<run>/` | 每次采集的脚本快照、日志、job 状态及该次 progress.json |

@@ -1,0 +1,185 @@
+"""Backward-compatible collection state, revision history and judged-question reuse."""
+from contextlib import contextmanager
+import hashlib
+import json
+import os
+import sqlite3
+
+from search_comp.data.collected import SOURCE
+from search_comp.data.openseeker import question_key
+from .runtime import digest
+
+
+def encoded(value):
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, default=str)
+
+
+def fingerprint(value):
+    return hashlib.sha256(encoded(value).encode('utf-8')).hexdigest()
+
+
+def trajectory_fingerprint(row):
+    return fingerprint({key: row.get(key) for key in ('question', 'answer', 'messages', 'prediction')})
+
+
+@contextmanager
+def collection_lock(directory):
+    directory.mkdir(parents=True, exist_ok=True)
+    lock = directory / 'collection.lock'
+    with lock.open('x', encoding='utf-8') as stream:
+        stream.write(str(os.getpid()))
+    try:
+        yield
+    finally:
+        lock.unlink()
+
+
+class CollectionStore:
+    def __init__(self, filename, identity):
+        self.db = sqlite3.connect(filename)
+        self.changed_fields = []
+        self.mode = identity.get('mode')
+        try:
+            self.db.execute('CREATE TABLE IF NOT EXISTS identity (value TEXT NOT NULL)')
+            self.db.execute('''CREATE TABLE IF NOT EXISTS questions
+                (key TEXT PRIMARY KEY, question TEXT NOT NULL, status TEXT NOT NULL,
+                 result TEXT, attempts INTEGER NOT NULL DEFAULT 0, verdict INTEGER)''')
+            previous = self.db.execute('SELECT value FROM identity').fetchone()
+            if previous:
+                old = json.loads(previous[0])
+                required = ('source', 'mode', 'system')
+                conflicts = [key for key in required if old.get(key) != identity.get(key)]
+                for key in ('questions_sha256', 'corpus_sha256'):
+                    before = old.get('benchmark_manifest', {}).get(key)
+                    after = identity.get('benchmark_manifest', {}).get(key)
+                    if before != after:
+                        conflicts.append('benchmark_manifest.' + key)
+                if conflicts:
+                    raise ValueError('collection identity incompatible: ' + ', '.join(conflicts)
+                                     + '; restore these settings or use a new PROFILE')
+                self.changed_fields = [key for key in sorted(old.keys() | identity.keys())
+                                       if old.get(key) != identity.get(key)]
+            # Schema migration keeps completed rows and question hashes in place.
+            columns = {row[1] for row in self.db.execute('PRAGMA table_info(questions)')}
+            if 'verdict' not in columns:
+                self.db.execute('ALTER TABLE questions ADD COLUMN verdict INTEGER')
+            self.db.execute('CREATE TABLE IF NOT EXISTS identity_history (revision TEXT PRIMARY KEY, value TEXT NOT NULL)')
+            self.db.execute('''CREATE TABLE IF NOT EXISTS question_attempts
+                (key TEXT NOT NULL, attempt INTEGER NOT NULL, result TEXT NOT NULL,
+                 PRIMARY KEY(key, attempt))''')
+            if previous:
+                self.db.execute('INSERT OR IGNORE INTO identity_history VALUES (?,?)',
+                                (fingerprint(old), encoded(old)))
+            self.revision = fingerprint(identity)
+            self.db.execute('INSERT OR IGNORE INTO identity_history VALUES (?,?)', (self.revision, encoded(identity)))
+            self.db.execute('DELETE FROM identity')
+            self.db.execute('INSERT INTO identity VALUES (?)', (encoded(identity),))
+            self.db.execute('''INSERT OR IGNORE INTO question_attempts
+                SELECT key,attempts,result FROM questions WHERE result IS NOT NULL''')
+            # Only reached while holding the exclusive collection lock.
+            self.db.execute("UPDATE questions SET status='interrupted' WHERE status='running'")
+            for key, raw in self.db.execute("SELECT key,result FROM questions WHERE status='completed' AND verdict IS NULL").fetchall():
+                row = json.loads(raw)
+                if row.get('correctness') in ('Correct', 'Incorrect') and type(row.get('judge_score')) is int:
+                    label = row['judge_score']
+                    if label in (0, 1) and row['correctness'] == ('Correct' if label else 'Incorrect'):
+                        self.db.execute('UPDATE questions SET verdict=? WHERE key=?', (label, key))
+            self.db.commit()
+        except BaseException:
+            self.db.rollback()
+            self.db.close()
+            raise
+
+    def history(self):
+        return [dict(revision=revision, identity=json.loads(value)) for revision, value
+                in self.db.execute('SELECT revision,value FROM identity_history ORDER BY rowid')]
+
+    def add(self, rows):
+        self.db.executemany('INSERT OR IGNORE INTO questions(key,question,status) VALUES (?,?,?)',
+            ((question_key(r['query']), json.dumps(r, ensure_ascii=False), 'pending') for r in rows))
+        self.db.commit()
+
+    def count(self):
+        # An unjudged complete trajectory is reused until the local judge rejects it.
+        return self.db.execute("SELECT count(*) FROM questions WHERE status='completed' AND COALESCE(verdict,1)=1").fetchone()[0]
+
+    def judgment_counts(self):
+        counts = dict(self.db.execute("SELECT COALESCE(verdict,-1),count(*) FROM questions WHERE status='completed' GROUP BY verdict"))
+        return dict(correct=counts.get(1, 0), incorrect=counts.get(0, 0), unjudged=counts.get(-1, 0))
+
+    def candidates(self, retry_failed):
+        condition = "status IN ('pending','interrupted')"
+        if retry_failed:
+            condition += " OR status='failed' OR (status='completed' AND verdict=0)"
+        return self.db.execute('SELECT key,question FROM questions WHERE ' + condition + ' ORDER BY rowid').fetchall()
+
+    def claim(self, key):
+        cursor = self.db.execute("""UPDATE questions SET status='running', attempts=attempts+1, verdict=NULL
+            WHERE key=? AND NOT(status='completed' AND COALESCE(verdict,1)=1)""", (key,))
+        self.db.commit()
+        return bool(cursor.rowcount)
+
+    def finish(self, key, result):
+        current = self.db.execute('SELECT status,verdict,attempts FROM questions WHERE key=?', (key,)).fetchone()
+        if current and current[0] == 'completed' and current[1] == 1:
+            return  # Never replace a confirmed-correct trajectory.
+        result = dict(result, collection_revision=self.revision)
+        raw = json.dumps(result, ensure_ascii=False)
+        self.db.execute('UPDATE questions SET status=?,result=?,verdict=NULL WHERE key=?', (result['status'], raw, key))
+        if current:
+            self.db.execute('INSERT OR REPLACE INTO question_attempts VALUES (?,?,?)', (key, current[2], raw))
+        self.db.commit()
+
+    def sync_judgments(self, directory):
+        """Match each judgment to the actual attempt, not just a reused question ID."""
+        changed = 0
+        current = {key: (trajectory_fingerprint(json.loads(raw)), verdict) for key, raw, verdict in self.db.execute(
+            "SELECT key,result,verdict FROM questions WHERE status='completed' AND result IS NOT NULL")}
+        for manifest_path in sorted((directory / 'judgments').glob('*/manifest.json')):
+            manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+            if (manifest.get('source') != SOURCE
+                    or manifest.get('collection_identity', {}).get('mode') != self.mode):
+                continue
+            folder = manifest_path.parent
+            filename = folder / 'scored.jsonl'
+            checksum = manifest.get('scored_sha256')
+            if not filename.is_file():
+                filename = folder / 'verified.jsonl'
+                checksum = manifest.get('verified_sha256')
+            if not filename.is_file():
+                continue
+            if checksum and digest(filename) != checksum:
+                raise ValueError(f'judgment file changed: {filename}')
+            with filename.open(encoding='utf-8') as stream:
+                for line in stream:
+                    if not line.strip():
+                        continue
+                    row = json.loads(line)
+                    label = row.get('judge_score')
+                    if (row.get('source') != SOURCE or row.get('status') != 'completed'
+                            or type(label) is not int or label not in (0, 1)
+                            or row.get('correctness') != ('Correct' if label else 'Incorrect')):
+                        continue
+                    key = question_key(row['question'])
+                    item = current.get(key)
+                    if (item is None or item[1] == 1
+                            or item[0] != trajectory_fingerprint(row)):
+                        continue
+                    if item[1] != label:
+                        self.db.execute('UPDATE questions SET verdict=?,result=? WHERE key=?',
+                                        (label, json.dumps(row, ensure_ascii=False), key))
+                        current[key] = (item[0], label)
+                        changed += 1
+        self.db.commit()
+        return changed
+
+    def export(self, directory):
+        for name, condition in (('trajectories', "status='completed'"), ('failures', "status='failed'")):
+            temporary = directory / (name + '.jsonl.tmp')
+            with temporary.open('w', encoding='utf-8') as stream:
+                for (result,) in self.db.execute(f'SELECT result FROM questions WHERE {condition} ORDER BY rowid'):
+                    stream.write(result + '\n')
+            temporary.replace(directory / (name + '.jsonl'))
+
+    def close(self):
+        self.db.close()
