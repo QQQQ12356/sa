@@ -166,6 +166,23 @@ bash scripts/baseline/sh/90_validate_browsecomp_plus.sh
 
 常见错误：NUM_WORKERS=2 会被 vLLM 校验拒绝；服务端口不在 URL 列表会被拒绝；模型名称或路径不同会被拒绝；缺少 pyarrow 时无法读 Parquet。46 的 Lucene highlighter 类缺失是浏览器依赖问题，应修复对应 Java classpath；不要因此混用协议报告成绩。
 
+如果 48/50 报 `official task profile is limited to trained Plain/Beacon and does not accept PROMPT_DATA`，运行中的后端仍含旧版校验。提交 `c4b8964` 已在 `search_comp/experiments/benchmarks.py` 中允许 baseline official，并在 `search_comp/workflows/offline_benchmark.py` 中移除对 `base-qwen35` 的禁止；非空 `PROMPT_DATA` 仍被拒绝。部署时同步完整代码版本，保留服务器本地模型路径和实验参数，不要仅复制 SH 入口。可在服务器项目根目录用以下命令确认实际导入位置和是否仍含旧校验：
+
+```bash
+python -c 'import inspect; from search_comp.workflows import offline_benchmark as m; print(m.__file__); print("stale_official_guard:", "official task profile is limited to trained Plain/Beacon" in inspect.getsource(m.run))'
+```
+
+应输出当前项目下的模块路径及 `stale_official_guard: False`，然后运行 `python -m pytest tests/test_baseline_protocols.py -q`。无需为 baseline 添加训练目录或 checkpoint；`SA_PROMPT_DATA=''` 可保留。该检查只确认此处旧校验是否存在，实际生成仍需通过模型、tokenizer、索引和服务校验。
+
+评分报 `judge_preflight_failed` 且 `judge_preflight.json` 只显示 `ValueError` 时，将脚本内 `SA_EVALUATION_DIR` 指向包含 `evaluation.json` 的已有评测根目录，仅重新评分，再开启诊断：
+
+```bash
+SA_DEBUG_JUDGE=1 bash scripts/baseline/sh/50_run_browsecomp_plus_official_read.sh \
+  2>&1 | tee judge-debug.log
+```
+
+诊断日志依次显示 tokenizer 加载、模型加载、chat template、输入 token 与预算、生成开始和返回阶段；没有 `model loaded` 表示加载尚未成功完成。捕获的原始异常会打印完整 traceback，并在预检 JSON 的 attempts 中增加 `debug_message`，默认不开启。阶段日志不输出提示词或答案，但开启诊断后的异常消息和 traceback 可能包含路径或底层库输出，分享前检查内容。该开关不改变重试次数、生成参数和评分判定；排查后取消 `SA_DEBUG_JUDGE` 即可。
+
 ### 6.4 实验隔离和公平比较
 
 - Baseline 仍归档到 `artifacts/experiments/baseline/untrained/evaluation/browsecomp-plus/`；Plain/Beacon 仍归档到各自训练目录。共享的只有只读题集和检索索引。

@@ -62,16 +62,30 @@ def test_baseline_cannot_borrow_training_identity():
 
 
 @pytest.mark.parametrize('reading', [False, True])
-def test_base_official_passes_workflow_validation(tmp_path, capsys, reading):
+@pytest.mark.parametrize('prompt_data', [None, ''])
+@pytest.mark.parametrize('vllm_urls', [None, 'http://127.0.0.1:8010/v1'])
+def test_base_official_passes_workflow_validation(tmp_path, capsys, reading, prompt_data, vllm_urls):
     from search_comp.experiments.benchmarks import offline_options
     from search_comp.workflows.offline_benchmark import run
 
     args = offline_options('browsecomp-plus', tmp_path, prompt_profile='official',
         model_origin='base-qwen35', kind='plain', allow_visit=reading,
-        snippet_tokenizer_path=tmp_path, dry_run=True,
-        vllm_urls='http://127.0.0.1:8010/v1', vllm_concurrency=1, vllm_timeout=300)
+        snippet_tokenizer_path=tmp_path, dry_run=True, prompt_data=prompt_data,
+        vllm_urls=vllm_urls, vllm_concurrency=1, vllm_timeout=300)
     run(args)
     assert json.loads(capsys.readouterr().out)['model_origin'] == 'base-qwen35'
+
+
+@pytest.mark.parametrize('reading', [False, True])
+def test_base_official_rejects_prompt_override(tmp_path, reading):
+    from search_comp.experiments.benchmarks import offline_options
+    from search_comp.workflows.offline_benchmark import run
+
+    args = offline_options('browsecomp-plus', tmp_path, prompt_profile='official',
+        model_origin='base-qwen35', kind='plain', allow_visit=reading,
+        snippet_tokenizer_path=tmp_path, prompt_data=tmp_path / 'prompt.jsonl', dry_run=True)
+    with pytest.raises(ValueError, match='official task profile does not accept PROMPT_DATA'):
+        run(args)
 
 
 @pytest.mark.parametrize('reading', [False, True])

@@ -9,7 +9,7 @@ import json
 import re
 from pathlib import Path
 
-from search_comp.evaluation.judging import (POLICY, JudgeError, attempt_judgment, calibration, final_content, parse_ab)
+from search_comp.evaluation.judging import (POLICY, JudgeError, attempt_judgment, calibration, final_content, judge_debug, parse_ab)
 
 from .assets import digest, dump, verify_official
 from .data import load_official_functions, records
@@ -165,9 +165,12 @@ class LocalJudge:
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer, set_seed
         set_seed(seed)
+        judge_debug(f'loading tokenizer: {path}')
         self.tokenizer = AutoTokenizer.from_pretrained(path, local_files_only=True, trust_remote_code=False)
+        judge_debug(f'tokenizer loaded; loading model: {path}')
         self.model = AutoModelForCausalLM.from_pretrained(path, local_files_only=True,
             trust_remote_code=False, torch_dtype=torch.bfloat16, device_map="auto").eval()
+        judge_debug('model loaded')
         self.max_context, self.max_tokens = max_context, max_tokens
         self.enable_thinking = enable_thinking
         self.sampling = dict(do_sample=temperature > 0)
@@ -177,23 +180,29 @@ class LocalJudge:
     def __call__(self, prompt):
         import torch
         # Preserve the upstream user-only prompt; explicitly select thinking behavior.
+        judge_debug(f'applying chat template: enable_thinking={self.enable_thinking}')
         text = self.tokenizer.apply_chat_template([dict(role="user", content=prompt)],
                                                   tokenize=False, add_generation_prompt=True,
                                                   enable_thinking=self.enable_thinking)
         inputs = self.tokenizer(text, return_tensors="pt").to(next(self.model.parameters()).device)
         length = inputs["input_ids"].shape[1]
+        judge_debug(f'input encoded: input_tokens={length}, max_new_tokens={self.max_tokens}, '
+                    f'max_context={self.max_context}, device={inputs["input_ids"].device}')
         if length + self.max_tokens > self.max_context:
             raise ValueError("judge context budget exceeded (no silent truncation)")
+        judge_debug('generating')
         with torch.inference_mode():
             ids = self.model.generate(**inputs, max_new_tokens=self.max_tokens,
                 pad_token_id=(self.tokenizer.pad_token_id if self.tokenizer.pad_token_id is not None
                               else self.tokenizer.eos_token_id), **self.sampling)
+        judge_debug(f'generation returned: output_tokens={ids.shape[1] - length}')
         eos = self.model.generation_config.eos_token_id
         eos = eos if isinstance(eos, list) else [eos]
         if ids.shape[1] - length >= self.max_tokens and ids[0, -1].item() not in eos:
             raise ValueError("judge generation exhausted token budget")
         raw = self.tokenizer.decode(ids[0, length:], skip_special_tokens=True)
         final_content(raw)
+        judge_debug('local judge response ready')
         return raw
 
 

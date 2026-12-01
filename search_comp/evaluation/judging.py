@@ -4,12 +4,21 @@ from __future__ import annotations
 import ast
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 import re
+import sys
 import time
+import traceback
 import urllib.error
 import urllib.request
 
 POLICY = 'stable-judge-v1'
+
+
+def judge_debug(message):
+    """Opt-in stage logging; never log prompts or model responses here."""
+    if os.environ.get('SA_DEBUG_JUDGE') == '1':
+        print('[judge] ' + message, file=sys.stderr, flush=True)
 
 
 class JudgeError(ValueError):
@@ -80,6 +89,10 @@ def attempt_judgment(call, parse, attempts=3, delay=0.5):
             history.append(entry)
             return parsed, history
         except Exception as error:
+            if os.environ.get('SA_DEBUG_JUDGE') == '1':
+                judge_debug(f'attempt {number}/{attempts} failed: {type(error).__name__}')
+                traceback.print_exc()
+                entry['debug_message'] = str(error)
             if isinstance(error, JudgeError):
                 entry.update(error.details)
             entry.update(valid=False, error=str(error) if isinstance(error, JudgeError) else type(error).__name__)
