@@ -1,6 +1,6 @@
 # 60 脚本参数与修改手册
 
-新增 `scripts/data/sh/34`–`40` 的完整参数表统一维护在 [22 轨迹采集与本地校验](22_trajectory_collection.md#3-采集参数)，包含采集、检验及训练准备，避免两处默认值不一致。Plain/Beacon 的 `DATASET_NAME` 另支持 `browsecomp-plus-deepseek-trajectories`，须配套该来源的 prepared 目录。
+新增 `scripts/data/sh/34`–`41` 的完整参数表统一维护在 [22 轨迹采集与本地校验](22_trajectory_collection.md#3-采集参数)，包含六种模式的采集、检验及训练准备。41 固定浏览器协议，额外提供日期和检索配置，不提供旧工具的 tokenizer/片段裁剪参数。Plain/Beacon 的 `DATASET_NAME` 另支持 `browsecomp-plus-deepseek-trajectories`，须配套该来源的 prepared 目录。
 
 ## 1. 参数来源与优先级
 

@@ -16,6 +16,10 @@ _ALIASES = {"search": "browser.search", "web_search": "browser.search",
             "visit": "browser.open", "web_browse": "browser.open"}
 
 
+def has_final_answer(text):
+    return bool(_FINAL.search(text) or ("<answer>" in text and "</answer>" in text))
+
+
 def system_prompt(day):
     return (
         "You are a deep research agent. Alternate reasoning with tool calls to search and browse for evidence. "
@@ -182,7 +186,7 @@ def run_agent(messages, tokenizer, generate, browser, *, max_turns, max_context,
         calls = message.get("tool_calls", [])
         if not calls:
             visible = message["content"]
-            if _FINAL.search(visible) or ("<answer>" in visible and "</answer>" in visible):
+            if has_final_answer(visible):
                 from .tool_agent import extract_response
                 answer = extract_response(visible)
                 status = "completed" if answer else "empty_answer"

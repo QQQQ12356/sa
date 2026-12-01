@@ -12,7 +12,7 @@
 
 Plain/Beacon 的 BrowseComp-Plus 浏览器实验使用 46，官方任务对齐实验使用 48，原始 SFT 协议实验使用 49；入口固定协议。BrowseComp-Plus SFT 主/辅助分片分别处理，见 [数据接入](docs/21_browsecomp_sft.md#主分片的官方任务对齐)。Baseline 对应增加 48 official、49 original、50 official-read、51 original-read 独立入口；配置与检查见 [32](docs/32_browsecomp_plus_vllm.md#6-baseline-独立协议测试)。
 
-已完成 Plain 与 baseline 的同题对照：用 `scripts/tools/sh/86_question_selection.sh` 导出实际选题清单，再在方法脚本设置 `SA_GENERATION__QUESTION_SELECTION`、`LIMIT=-1`。步骤见 [32 固定同题对照](docs/32_browsecomp_plus_vllm.md#7-从-plain-导出固定题目清单对齐-baseline)。
+Plain 与 baseline 的同题对照：用 `scripts/tools/sh/86_question_selection.sh` 导出实际选题清单，再在方法脚本设置 `SA_GENERATION__QUESTION_SELECTION`、`LIMIT=-1`。步骤见 [32 固定同题对照](docs/32_browsecomp_plus_vllm.md#7-从-plain-导出固定题目清单对齐-baseline)。
 
 ## 文档导航
 
@@ -22,7 +22,7 @@ Plain/Beacon 的 BrowseComp-Plus 浏览器实验使用 46，官方任务对齐�
 |---|---|---|
 | 安装 | [10 环境](docs/10_environment.md) | cu126、Java、独立 vLLM 环境及依赖 |
 | 数据 | [20 数据准备](docs/20_data.md) · [21 BrowseComp-Plus SFT](docs/21_browsecomp_sft.md) · [35 检索索引](docs/35_browsecomp_plus_dense.md) | 模型、训练集、题集、BM25 和向量索引 |
-| 教师轨迹 | [22 DeepSeek 采集与本地校验](docs/22_trajectory_collection.md) | 五种模式的采集、并行去重续收、本地判定、HTML 轨迹报告、训练接入及评测题隔离 |
+| 教师轨迹 | [22 DeepSeek 采集与本地校验](docs/22_trajectory_collection.md) | 六种模式；41 采集 search/open/find 浏览器轨迹，39 检验，40 准备训练数据；含参数、续收、报告及评测隔离 |
 | 训练 | [30 Plain](docs/30_plain.md) · [31 Beacon](docs/31_beacon.md) | 训练计划、配置和压缩参数 |
 | 评测 | [32 BrowseComp-Plus](docs/32_browsecomp_plus_vllm.md) · [37 HotpotQA](docs/37_hotpotqa_vllm.md) | 三方法的生成、评分与公平对照 |
 | 评测维护 | [33 检查点](docs/33_checkpoint_evaluation.md) · [34 训练轨迹评测](docs/34_training_data_evaluation.md) · [36 续测与恢复](docs/36_browsecomp_plus_resume.md) | 周期权重、训练诊断和扩充题数 |

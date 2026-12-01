@@ -32,6 +32,16 @@ def json_text(value):
 
 def parse_calls(text, protocol='openseeker'):
     """Reject incomplete or malformed action blocks instead of scoring them as answers."""
+    if protocol == 'qwen-native':
+        from search_comp.evaluation.qwen_native_browser import parse_assistant
+
+        visible = text.split('</think>', 1)[-1]
+        blocks = CALL_RE.findall(visible)
+        if visible.count('<tool_call>') != len(blocks) or visible.count('</tool_call>') != len(blocks):
+            raise ValueError('incomplete tool call')
+        message = parse_assistant(visible, 1)
+        return [dict(name=call['function']['name'], arguments=call['function']['arguments'])
+                for call in message.get('tool_calls', [])]
     if protocol not in {'openseeker', 'research-original'}:
         raise ValueError(f'unsupported call protocol: {protocol}')
     found = CALL_RE.findall(text)

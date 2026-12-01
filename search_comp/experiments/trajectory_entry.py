@@ -28,6 +28,18 @@ COLLECT_SCHEMA = {'PROFILE': {'env': 'SA_PROFILE', 'type': 'str'},
  'TOOL_COUNT': {'env': 'SA_TOOL_COUNT', 'type': 'int'},
  'ENVIRONMENT__HF_HUB_OFFLINE': {'env': 'HF_HUB_OFFLINE', 'type': 'str'}}
 
+BROWSER_COLLECT_SCHEMA = {key: value for key, value in COLLECT_SCHEMA.items()
+                          if key not in {'PROMPT_DATA', 'TOKENIZER_PATH', 'SNIPPET_TOKENIZER_PATH',
+                                         'SNIPPET_TOKENS', 'READ_TOKENS'}}
+BROWSER_COLLECT_SCHEMA.update({
+    'PROMPT_DATE': {'env': 'SA_PROMPT_DATE', 'type': 'optional'},
+    'RETRIEVER': {'env': 'SA_RETRIEVER', 'type': 'str'},
+    'VECTOR_INDEX_DIR': {'env': 'SA_VECTOR_INDEX_DIR', 'type': 'optional'},
+    'EMBEDDING_MODEL_PATH': {'env': 'SA_EMBEDDING_MODEL_PATH', 'type': 'optional'},
+    'EMBEDDING_DEVICE': {'env': 'SA_EMBEDDING_DEVICE', 'type': 'str'},
+    'VERIFY_INDEX': {'env': 'SA_VERIFY_INDEX', 'type': 'bool'},
+})
+
 JUDGE_SCHEMA = {'COLLECTION_DIR': {'env': 'SA_COLLECTION_DIR', 'type': 'str'},
  'RUN_NAME': {'env': 'SA_RUN_NAME', 'type': 'str'},
  'URLS': {'env': 'SA_URLS', 'type': 'str'},

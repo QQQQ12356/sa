@@ -1,5 +1,7 @@
 # 30 Plain 完整实验指南
 
+与 46 浏览器评测对齐的数据使用 41 采集（qwen-native，search/open/find），经 39 检验、40 计长划分后训练；训练后使用 Plain 的 46，设置 `SA_OVERLAP=filter`，排除实际训练题。参数集中见 [22 采集手册](22_trajectory_collection.md)。
+
 使用新教师轨迹时，在 `scripts/plain/sh/11_train_research.sh` 设置 `SA_DATASET_NAME=browsecomp-plus-deepseek-trajectories`，`SA_DATASET_DIR` 指向 40 脚本产生的 prepared 版本，并使用新 RUN_NAME。采集、检验、模式对齐与强制训练题排除规则见 [22 轨迹采集与校验](22_trajectory_collection.md)。
 
 本文字段名称表示逻辑参数：SH 中普通变量加 `SA_` 前缀，例如 `MODEL_PATH` 对应 `SA_MODEL_PATH`；嵌套键用双下划线，例如 `TRAINING.max_length` 对应 `SA_TRAINING__MAX_LENGTH`。环境变量如 `HF_ENDPOINT` 不加前缀。实际可编辑名称、类型与默认值见 [60 参数](60_parameters.md)。

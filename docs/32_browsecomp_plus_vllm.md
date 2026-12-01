@@ -1,5 +1,7 @@
 # 32 BrowseComp-Plus：Baseline、Plain 与 Beacon
 
+DeepSeek 浏览器轨迹使用 `scripts/data/sh/41_collect_browsecomp_plus_browser.sh` 采集，再经 39 检验和 40 准备训练数据。与 46 对照时固定 BENCHMARK_DIR、RETRIEVER、TOPK、PROMPT_DATE 及工具/轮数预算；教师文本 API 与本地 Qwen 模板、上下文处理的差异见 [22 浏览器协议](22_trajectory_collection.md#11-浏览器采集与-46-的对应关系)。
+
 若训练来源为 `browsecomp-plus-deepseek-trajectories`，程序强制 `OVERLAP=filter` 排除实际训练题；official/original 的读取能力必须与训练模式匹配。测试题采集后的成绩口径及入口选择见 [22 轨迹采集与校验](22_trajectory_collection.md#6-训练与独立评测隔离)。
 
 HotpotQA 的独立数据准备、生成和评分见 [37 HotpotQA vLLM](37_hotpotqa_vllm.md)。

@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from collections import Counter, deque
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
+from datetime import date
 import json
 import math
 import os
@@ -22,7 +23,10 @@ from .collection_progress import CollectionProgress, UsageCounter
 from .collection_store import CollectionStore, collection_lock
 from .runtime import ROOT, configure, digest, job, path, read_json, slug, stamp, write_json
 
-MODES = ('original', 'original-read', 'official', 'official-read', 'openseeker')
+PROMPT_PROFILES = {'original': 'original', 'original-read': 'original',
+                   'official': 'official', 'official-read': 'official',
+                   'openseeker': 'training', 'qwen-native': 'qwen-native'}
+MODES = tuple(PROMPT_PROFILES)
 API_HISTORY_VERSION = 'deepseek-text-history-v2-original-messages'
 
 
@@ -83,7 +87,9 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
         if progress is not None:
             progress(event, **fields)
 
-    protocol = 'research-original' if args.prompt_profile in ('original', 'official') else 'openseeker'
+    native = args.prompt_profile == 'qwen-native'
+    protocol = ('qwen-native' if native else
+                'research-original' if args.prompt_profile in ('original', 'official') else 'openseeker')
     result = dict(id=str(row['id']), benchmark_question_id=str(row['id']), source=SOURCE,
                   protocol=VERSION, question=row['query'], query=row['query'],
                   question_id=question_key(row['query']), original_question=row['query'],
@@ -128,12 +134,27 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
                 if args.prompt_profile == 'official' and len(calls) != 1:
                     raise ValueError('official_requires_one_call')
                 report('tools', turn=turn)
-                observations = tools.execute(calls)
+                if native:
+                    if sum(tools.counts.values()) + len(calls) > tools.max_calls:
+                        raise ValueError('tool_budget')
+                    structured = [dict(id=f'{turn}_{i}', type='function', function=call)
+                                  for i, call in enumerate(calls, 1)]
+                    observations = [dict(role='user', content='<tool_response>' + reply + '</tool_response>')
+                                    for reply, _ in tools.execute(structured)]
+                else:
+                    observations = tools.execute(calls)
                 messages.extend(observations)
                 api_messages.extend(dict(observation) for observation in observations)
                 report('tools_done', turn=turn)
                 continue
-            final = extract_response(content)
+            if native:
+                from search_comp.evaluation.qwen_native_browser import has_final_answer, parse_assistant
+                visible = parse_assistant(content, turn)['content']
+                if not has_final_answer(visible):
+                    continue
+                final = extract_response(visible)
+            else:
+                final = extract_response(content)
             if args.prompt_profile == 'official' and not all(
                     re.search(r'^\s*(?:\*\*)?' + field + r'(?:\*\*)?\s*:', final, re.M | re.I)
                     for field in ('Explanation', 'Exact Answer', 'Confidence')):
@@ -159,10 +180,15 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
             target_count, workers, retry_failed, teacher_url, teacher_model, thinking, effort,
             temperature, top_p, max_tokens, max_total_tokens, max_turns, max_history_chars,
             timeout, attempts, topk, snippet_tokens, read_tokens, tool_count, environment,
-            progress_interval=10, question_retries=0):
+            progress_interval=10, question_retries=0, prompt_date=None, retriever='bm25',
+            vector_index_dir=None, embedding_model_path=None, embedding_device='cuda:0', verify_index=True):
     configure(environment)
     if mode not in MODES:
         raise ValueError('unknown collection mode')
+    if retriever not in {'bm25', 'qwen3-embedding-8b'}:
+        raise ValueError('RETRIEVER must be bm25 or qwen3-embedding-8b')
+    if retriever == 'qwen3-embedding-8b' and (not vector_index_dir or not embedding_model_path):
+        raise ValueError('dense retrieval requires VECTOR_INDEX_DIR and EMBEDDING_MODEL_PATH')
     if type(question_retries) is not int or question_retries < 0:
         raise ValueError('QUESTION_RETRIES must be a nonnegative integer')
     for name, value in dict(target_count=target_count, workers=workers, max_total_tokens=max_total_tokens,
@@ -173,13 +199,25 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
     from .benchmarks import offline_options
     from search_comp.workflows.offline_benchmark import (agent_prompt, prepared_questions, verify_index,
         open_documents, open_retrieval, make_local_tools, load_snippet_tokenizer)
+    native = mode == 'qwen-native'
     args = offline_options('browsecomp-plus', benchmark_dir,
-        prompt_profile='original' if mode.startswith('original') else 'official' if mode.startswith('official') else 'training',
+        prompt_profile=PROMPT_PROFILES[mode],
         prompt_data=path(prompt_data) if prompt_data else None,
-        allow_visit=mode.endswith('-read') or mode == 'openseeker', topk=topk,
+        allow_visit=native or mode.endswith('-read') or mode == 'openseeker', topk=topk,
         snippet_tokens=snippet_tokens, read_tokens=read_tokens, tool_count=tool_count,
+        retriever=retriever, vector_index_dir=path(vector_index_dir) if vector_index_dir else None,
+        embedding_model_path=path(embedding_model_path) if embedding_model_path else None,
+        embedding_device=embedding_device, verify_index=verify_index,
         snippet_tokenizer_path=path(snippet_tokenizer_path) if snippet_tokenizer_path else None)
     args.collection_mode = mode
+    if native:
+        if prompt_data:
+            raise ValueError('qwen-native uses the fixed browser prompt; leave PROMPT_DATA empty')
+        args.prompt_date = date.fromisoformat(prompt_date).isoformat() if prompt_date else date.today().isoformat()
+        # An empty date must remain stable when resuming on a later day.
+        saved = ROOT / 'artifacts/datasets' / SOURCE / 'collections' / mode / slug(profile) / 'collection.json'
+        if not prompt_date and saved.is_file():
+            args.prompt_date = read_json(saved)['prompt_date']
     if mode.startswith('official') and (topk != 5 or snippet_tokens != 512 or not snippet_tokenizer_path):
         raise ValueError('official requires TOPK=5, SNIPPET_TOKENS=512 and local snippet tokenizer')
     if mode.startswith('original') and not prompt_data:
@@ -190,11 +228,20 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
     if target_count > len({question_key(row['query']) for row in rows}):
         raise ValueError('target exceeds the number of unique benchmark questions')
     system, prompt_source = agent_prompt(args)
+    if native:
+        from search_comp.offline.native_browser import TOOLS
+
+        # The teacher uses the existing text API, so expose the same schemas explicitly.
+        system += ('\n\n# Tools\n<tools>\n'
+                   + '\n'.join(json.dumps(tool['function'], ensure_ascii=False, sort_keys=True) for tool in TOOLS)
+                   + '\n</tools>\nEmit calls as <tool_call>{"name":"browser.search",'
+                   '"arguments":{"query":"..."}}</tool_call>. Use browser.open and browser.find '
+                   'with the schemas above. Observations arrive in <tool_response>...</tool_response>.')
     index_metadata = verify_index(args, manifest)
     teacher = TeacherClient(teacher_url, teacher_model, os.environ.get('DEEPSEEK_API_KEY', ''),
         thinking=thinking, effort=effort, temperature=temperature, top_p=top_p,
         max_tokens=max_tokens, timeout=timeout, attempts=attempts)
-    tokenizer = load_snippet_tokenizer(path(tokenizer_path))
+    tokenizer = None if native else load_snippet_tokenizer(path(tokenizer_path))
     directory = ROOT / 'artifacts/datasets' / SOURCE / 'collections' / slug(mode) / slug(profile)
     identity = dict(source=SOURCE, mode=mode, system=system, prompt_source=prompt_source,
         api_history_version=API_HISTORY_VERSION,
@@ -203,12 +250,17 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         teacher_url=teacher_url, teacher=teacher.options, max_total_tokens=max_total_tokens,
         max_turns=max_turns, max_history_chars=max_history_chars, topk=topk,
         snippet_tokens=snippet_tokens, read_tokens=read_tokens, tool_count=tool_count,
-        tokenizer_path=str(path(tokenizer_path)),
-        tokenizer_sha256={p.name: digest(p) for p in sorted(path(tokenizer_path).glob('*'))
+        tokenizer_path=str(path(tokenizer_path)) if tokenizer_path else None,
+        tokenizer_sha256={p.name: digest(p) for p in (sorted(path(tokenizer_path).glob('*')) if tokenizer_path else [])
                           if p.is_file() and (p.name in {'tokenizer.json', 'tokenizer_config.json',
                               'config.json', 'special_tokens_map.json', 'added_tokens.json',
                               'vocab.json', 'merges.txt'} or p.suffix == '.model')},
         code_sha256={str(p.relative_to(ROOT)): digest(p) for p in sorted((ROOT / 'search_comp').rglob('*.py'))})
+    if native:
+        identity.update(prompt_date=args.prompt_date, browser_tools=list(TOOLS),
+                        retriever=retriever, vector_index_dir=str(args.vector_index_dir) if args.vector_index_dir else None,
+                        embedding_model_path=str(args.embedding_model_path) if args.embedding_model_path else None,
+                        embedding_device=embedding_device, verify_index=verify_index)
     with collection_lock(directory), ExitStack() as stack:
         store = CollectionStore(directory / 'state.sqlite', identity)
         stack.callback(store.close)
@@ -224,9 +276,17 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         print(f'[collect] opening corpus and retrieval index: {args.root}', flush=True)
         documents = open_documents(stack, args.root, index_metadata, threaded=True)
         retrieval = open_retrieval(stack, args, documents, index_metadata)
+        if native:
+            from search_comp.offline.native_browser import NativeBrowser, load_highlighter
+
+            highlight = load_highlighter(args.root)
         search_lock = threading.Lock()
 
         def run_one(row):
+            if native:
+                with closing(NativeBrowser(retrieval, documents, highlight, args.topk, args.tool_count,
+                                           search_lock=search_lock)) as tools:
+                    return rollout(row, tools)
             tools = make_local_tools(args, retrieval, tokenizer, search_lock=search_lock)
             # LocalTools has no lock; its retrieval also shares the same serialized ranker.
             if mode == 'openseeker':
@@ -236,6 +296,9 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                     with search_lock:
                         return original_search(query)
                 tools.search = locked_search
+            return rollout(row, tools)
+
+        def rollout(row, tools):
             return collect_one(row, system, args, teacher, tools, max_turns=max_turns,
                                max_total_tokens=max_total_tokens, max_history_chars=max_history_chars,
                                progress=lambda event, **fields: progress.event(question_key(row['query']), event, **fields))

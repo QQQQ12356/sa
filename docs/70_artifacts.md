@@ -1,5 +1,7 @@
 # 70 产物目录、命名与归档规范
 
+41 的默认目录为 `collections/qwen-native/flash_browser/`；归档保存提示词日期、浏览器 schema、检索配置和高亮资源指纹。39/40 与其他模式共用。完整字段见 [22 采集手册](22_trajectory_collection.md)。
+
 教师采集使用独立来源 `artifacts/datasets/browsecomp-plus-deepseek-trajectories/`：`collections/<mode>/<profile>/` 保存可恢复状态，每次检验位于其 `judgments/<run>/`，训练数据位于 `prepared/<profile>/`。训练仍按 `artifacts/experiments/<method>/browsecomp-plus-deepseek-trajectories/<run>/` 隔离。文件内容及恢复规则集中见 [22 核心产物](22_trajectory_collection.md#7-核心产物与检查)。
 
 采集续收允许代码与生成配置更新，identity_history.json 归档配置 revision，state.sqlite 保留旧尝试和正确性状态；已正确题不重复采集。来源、模式、system 及题集/语料身份仍需一致，详见 [22 续收规则](22_trajectory_collection.md#4-去重恢复与并行)。
