@@ -1,6 +1,6 @@
 # 31 Beacon 完整实验指南
 
-与 46 浏览器评测对齐的数据使用 41 采集（qwen-native，search/open/find），经 39 检验、40 计长划分后训练；训练后使用 Beacon 的 46，设置 `SA_OVERLAP=filter`。工具观测继续由现有 ChatML 编码标注压缩区域。参数集中见 [22 采集手册](22_trajectory_collection.md)。
+与 46 浏览器评测对齐的数据使用 41 采集（qwen-native，DeepSeek 原生工具调用接入 search/open/find），经 39 检验、40 计长划分后训练；40 默认版本名为 `qwen_native_flash_qwen35_L16384_s42`。训练后使用 Beacon 的 46，设置 `SA_OVERLAP=filter`。工具观测继续由现有 ChatML 编码标注压缩区域。API 原始历史与训练文本的转换、模板差异和证据检查见 [22 采集手册](22_trajectory_collection.md)。
 
 使用新教师轨迹时，在 `scripts/beacon/sh/11_train_research.sh` 设置 `SA_DATASET_NAME=browsecomp-plus-deepseek-trajectories`，`SA_DATASET_DIR` 指向 40 脚本产生的 prepared 版本。与 Plain 可共享只读 prepared 文件，训练目录和检查点保持独立。采集、检验和评测隔离规则见 [22 轨迹采集与校验](22_trajectory_collection.md)。
 

@@ -1,6 +1,6 @@
 # 60 脚本参数与修改手册
 
-新增 `scripts/data/sh/34`–`41` 的完整参数表统一维护在 [22 轨迹采集与本地校验](22_trajectory_collection.md#3-采集参数)，包含六种模式的采集、检验及训练准备。41 固定浏览器协议，额外提供日期和检索配置，不提供旧工具的 tokenizer/片段裁剪参数。Plain/Beacon 的 `DATASET_NAME` 另支持 `browsecomp-plus-deepseek-trajectories`，须配套该来源的 prepared 目录。
+新增 `scripts/data/sh/34`–`41` 的完整参数表统一维护在 [22 轨迹采集与本地校验](22_trajectory_collection.md#3-采集参数)，包含六种模式的采集、检验及训练准备。41 使用固定 baseline 浏览器提示词和 DeepSeek 原生 function calling，额外提供日期和检索配置，不提供旧工具的 tokenizer/片段裁剪参数；默认 PROFILE 为 flash_browser_tools，39/40 示例与之配套。缓存自动复用稳定的 system/tools 和追加历史，用量见 [22 缓存统计](22_trajectory_collection.md#42-输入缓存与用量)。Plain/Beacon 的 `DATASET_NAME` 另支持 `browsecomp-plus-deepseek-trajectories`，须配套该来源的 prepared 目录。
 
 ## 1. 参数来源与优先级
 

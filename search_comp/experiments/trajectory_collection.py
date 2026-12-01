@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
-from search_comp.data.collected import SOURCE
+from search_comp.data.collected import SOURCE, validate_browser_evidence
 from search_comp.data.openseeker import VERSION, parse_calls, question_key, validate
 from search_comp.evaluation.em_f1 import compute_em, compute_f1
 from .collection_progress import CollectionProgress, UsageCounter
@@ -36,9 +36,9 @@ def positive(value, name):
 
 
 class TeacherClient:
-    """Text tool protocol: retain the training prompt instead of adding native API tools."""
+    """Stable request bodies; browser collection supplies native function schemas."""
     def __init__(self, url, model, key, *, thinking, effort, temperature, top_p,
-                 max_tokens, timeout, attempts):
+                 max_tokens, timeout, attempts, tools=None):
         parsed = urlsplit(url)
         if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
             raise ValueError('teacher URL must be an HTTPS API base without credentials/query')
@@ -53,6 +53,8 @@ class TeacherClient:
         self.url, self.key, self.timeout, self.attempts = url.rstrip('/'), key, timeout, attempts
         self.options = dict(model=model, thinking=dict(type=thinking), reasoning_effort=effort,
                             temperature=temperature, top_p=top_p, max_tokens=max_tokens, stream=False)
+        if tools is not None:
+            self.options.update(tools=tools, tool_choice='auto')
 
     def __call__(self, messages, budget):
         body = dict(self.options, messages=messages, max_tokens=min(budget, self.options['max_tokens']))
@@ -88,6 +90,11 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
             progress(event, **fields)
 
     native = args.prompt_profile == 'qwen-native'
+    if native:
+        from .browser_teacher import API_HISTORY_VERSION as browser_history_version
+        from .browser_teacher import browser_calls, training_reply, training_system
+
+        messages[0] = dict(messages[0], content=training_system(system))
     protocol = ('qwen-native' if native else
                 'research-original' if args.prompt_profile in ('original', 'official') else 'openseeker')
     result = dict(id=str(row['id']), benchmark_question_id=str(row['id']), source=SOURCE,
@@ -96,14 +103,16 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
                   answer=row['answer'], messages=messages, call_protocol=protocol,
                   system_prompt_mode=args.collection_mode, status='failed', final_response='',
                   prediction='', correctness=None, api_messages=api_messages,
-                  api_history_version=API_HISTORY_VERSION, api_responses=[], generated_tokens=0)
+                  api_history_version=browser_history_version if native else API_HISTORY_VERSION,
+                  api_responses=[], generated_tokens=0)
+    successful_observations = 0
+    call_ids = set()
     try:
         for turn in range(1, max_turns + 1):
             remaining = max_total_tokens - result['generated_tokens']
             if remaining <= 0:
                 raise ValueError('generation_token_limit')
-            if sum(len(m.get('content') or '') + len(m.get('reasoning_content') or '')
-                   for m in api_messages) > max_history_chars:
+            if sum(len(json.dumps(m, ensure_ascii=False)) for m in api_messages) > max_history_chars:
                 raise ValueError('history_character_limit')
             report('api', turn=turn)
             response = teacher(api_messages, remaining)
@@ -114,7 +123,8 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
             message = choice['message']
             content = message.get('content') or ''
             reasoning = message.get('reasoning_content') or ''
-            if not isinstance(content, str) or not isinstance(reasoning, str) or message.get('tool_calls'):
+            if (not isinstance(content, str) or not isinstance(reasoning, str)
+                    or not native and message.get('tool_calls')):
                 raise ValueError('expected_text_tool_protocol')
             # Training text is independent of the exact append-only API transcript.
             text = ('<think>' + reasoning + '</think>\n' if reasoning else '') + content
@@ -122,14 +132,26 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
             api_reply = dict(role='assistant', content=message.get('content'))
             if 'reasoning_content' in message:
                 api_reply['reasoning_content'] = message['reasoning_content']
+            if native and 'tool_calls' in message:
+                api_reply['tool_calls'] = message['tool_calls']
             api_messages.append(api_reply)
             tokens = response['usage']['completion_tokens']
             if type(tokens) is not int or tokens < 0:
                 raise ValueError('invalid_token_usage')
             result['generated_tokens'] += tokens
-            if choice['finish_reason'] != 'stop':
+            if choice['finish_reason'] not in (('stop', 'tool_calls') if native else ('stop',)):
                 raise ValueError('incomplete_generation')
-            calls = parse_calls(content, protocol)
+            if native:
+                structured = browser_calls(message)
+                if choice['finish_reason'] == 'tool_calls' and not structured:
+                    raise ValueError('invalid_browser_calls')
+                if any(call['id'] in call_ids for call in structured):
+                    raise ValueError('duplicate_browser_call_id')
+                call_ids.update(call['id'] for call in structured)
+                messages[-1]['content'] = training_reply(message, structured)
+                calls = [call['function'] for call in structured]
+            else:
+                calls = parse_calls(content, protocol)
             if calls:
                 if args.prompt_profile == 'official' and len(calls) != 1:
                     raise ValueError('official_requires_one_call')
@@ -137,14 +159,17 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
                 if native:
                     if sum(tools.counts.values()) + len(calls) > tools.max_calls:
                         raise ValueError('tool_budget')
-                    structured = [dict(id=f'{turn}_{i}', type='function', function=call)
-                                  for i, call in enumerate(calls, 1)]
+                    replies = tools.execute(structured)
                     observations = [dict(role='user', content='<tool_response>' + reply + '</tool_response>')
-                                    for reply, _ in tools.execute(structured)]
+                                    for reply, _ in replies]
+                    successful_observations += sum(succeeded for _, succeeded in replies)
+                    api_messages.extend(dict(role='tool', tool_call_id=call['id'], content=reply)
+                                        for call, (reply, _) in zip(structured, replies))
                 else:
                     observations = tools.execute(calls)
                 messages.extend(observations)
-                api_messages.extend(dict(observation) for observation in observations)
+                if not native:
+                    api_messages.extend(dict(observation) for observation in observations)
                 report('tools_done', turn=turn)
                 continue
             if native:
@@ -152,6 +177,8 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
                 visible = parse_assistant(content, turn)['content']
                 if not has_final_answer(visible):
                     continue
+                if not successful_observations or not tools.retrieved:
+                    raise ValueError('missing_browser_evidence')
                 final = extract_response(visible)
             else:
                 final = extract_response(content)
@@ -228,23 +255,20 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
     if target_count > len({question_key(row['query']) for row in rows}):
         raise ValueError('target exceeds the number of unique benchmark questions')
     system, prompt_source = agent_prompt(args)
+    teacher_tools = {}
     if native:
         from search_comp.offline.native_browser import TOOLS
+        from .browser_teacher import API_HISTORY_VERSION as browser_history_version, api_tools
 
-        # The teacher uses the existing text API, so expose the same schemas explicitly.
-        system += ('\n\n# Tools\n<tools>\n'
-                   + '\n'.join(json.dumps(tool['function'], ensure_ascii=False, sort_keys=True) for tool in TOOLS)
-                   + '\n</tools>\nEmit calls as <tool_call>{"name":"browser.search",'
-                   '"arguments":{"query":"..."}}</tool_call>. Use browser.open and browser.find '
-                   'with the schemas above. Observations arrive in <tool_response>...</tool_response>.')
+        teacher_tools['tools'] = api_tools()
     index_metadata = verify_index(args, manifest)
     teacher = TeacherClient(teacher_url, teacher_model, os.environ.get('DEEPSEEK_API_KEY', ''),
         thinking=thinking, effort=effort, temperature=temperature, top_p=top_p,
-        max_tokens=max_tokens, timeout=timeout, attempts=attempts)
+        max_tokens=max_tokens, timeout=timeout, attempts=attempts, **teacher_tools)
     tokenizer = None if native else load_snippet_tokenizer(path(tokenizer_path))
     directory = ROOT / 'artifacts/datasets' / SOURCE / 'collections' / slug(mode) / slug(profile)
     identity = dict(source=SOURCE, mode=mode, system=system, prompt_source=prompt_source,
-        api_history_version=API_HISTORY_VERSION,
+        api_history_version=browser_history_version if native else API_HISTORY_VERSION,
         prompt_data_sha256=digest(path(prompt_data)) if prompt_data else None,
         benchmark_dir=str(args.root), benchmark_manifest=manifest, index=index_metadata,
         teacher_url=teacher_url, teacher=teacher.options, max_total_tokens=max_total_tokens,
@@ -379,6 +403,11 @@ def judge_collection(*, collection_dir, run_name, urls, model, workers, attempts
         raise ValueError('no completed trajectories to judge')
     if len({r['question_id'] for r in rows}) != len(rows):
         raise ValueError('duplicate collection questions')
+    for row in rows:
+        if row.get('source') != SOURCE or row.get('status') != 'completed':
+            raise ValueError('foreign/incomplete collection row')
+        validate(row)
+        validate_browser_evidence(row)
     client = ChatJudge(','.join(endpoint_urls(urls)), model, os.environ.get('SA_VLLM_API_KEY', 'EMPTY'),
                        max_tokens, timeout, enable_thinking)
     output = directory / 'judgments' / stamp(slug(run_name))
@@ -392,9 +421,6 @@ def judge_collection(*, collection_dir, run_name, urls, model, workers, attempts
 
     def score(pair):
         index, row = pair
-        if row.get('source') != SOURCE or row.get('status') != 'completed':
-            raise ValueError('foreign/incomplete collection row')
-        validate(row)
         candidate = row['prediction']
         label, history = check(row['question'], candidate, row['answer'], index) if candidate.strip() else (0, [])
         return dict(row, em=compute_em(candidate, row['answer']) if candidate else 0.0,

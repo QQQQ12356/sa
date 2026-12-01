@@ -10,7 +10,7 @@
 
 | 模式 | Bash 入口（位于 `scripts/data/sh/`） | 提示词与工具 |
 |---|---|---|
-| qwen-native（浏览器） | `41_collect_browsecomp_plus_browser.sh` | 与 46 共用 NativeBrowser 和调用解析器，browser.search/browser.open/browser.find，保留游标、行号和引用 |
+| qwen-native（浏览器） | `41_collect_browsecomp_plus_browser.sh` | DeepSeek 原生 function calling，接入 46 的 NativeBrowser，执行 browser.search/browser.open/browser.find，保留游标、行号和引用 |
 | original | `34_collect_browsecomp_plus_original.sh` | 从 `PROMPT_DATA` 读取已保留的原始 SFT system；搜索，禁用文档读取 |
 | original-read | `35_collect_browsecomp_plus_original_read.sh` | 同一原始 system；允许原始协议的文档读取工具 |
 | official | `36_collect_browsecomp_plus_official.sh` | 复用项目官方任务适配：单次 search、5 个 512-token 片段和三字段回答 |
@@ -21,11 +21,11 @@
 
 `official` 指项目现有的官方任务文字及工具语义适配，不表示运行了外部 Qwen-Agent。`original` 两种模式不改写保存的 system，模式之间只改变本地读工具的可用性；如果模型调用未启用工具，该题记录失败。`PROMPT_DATA` 只提供 system/tools，不把其中的示范答案带入生成。
 
-这些入口保留训练时的文本工具协议，不向 DeepSeek API 额外声明另一套原生 function tools。API 请求历史与训练轨迹分别保存：`api_messages` 保留返回消息原始的 `content` 和 `reasoning_content`，下一轮只追加消息和工具观测；训练用的 `messages` 才将推理包装为 `<think>...</think>`，与既有 ChatML 编码兼容。不会把训练包装后的消息重新发给 API。工具调用按模型生成的 `<tool_call>` 执行，观测保存为 `<tool_response>`。没有伪造模型搜索、推理或最终答案。
+41 使用 DeepSeek 原生 `tools/tool_calls`；34–38 保留各自的文本调用协议。两类入口均分开保存 API 历史与训练轨迹：`api_messages` 保留原始 `content`、`reasoning_content`，41 还保留原始 `tool_calls` 和关联调用 ID 的 `role=tool` 结果；下一轮只追加消息。训练用的 `messages` 将推理包装为 `<think>...</think>`，观测包装为 `<tool_response>`，沿用现有 ChatML 编码。训练包装与调用格式转换不发回 API，原始响应另存 `api_responses`。
 
 ### 1.1 浏览器采集与 46 的对应关系
 
-需要训练 `search/open/find` 时使用 **41**；38 的 `search/visit` 是另一套协议。41 固定 `mode=qwen-native`，复用 46 的 system 基础文本、工具 schema、调用解析、检索器、Lucene 高亮及浏览器执行逻辑。工具读取本地 BrowseComp-Plus 语料。
+需要训练 `search/open/find` 时使用 **41**；38 的 `search/visit` 是另一套协议。41 固定 `mode=qwen-native`，API 的 system 与 baseline `scripts/baseline/sh/46_run_browsecomp_plus.sh` 在相同 PROMPT_DATE 下逐字相同，均来自 `qwen_native_browser.system_prompt`。工具参数 schema、检索器、Lucene 高亮及 NativeBrowser 执行逻辑共用；工具读取本地 BrowseComp-Plus 语料，不调用 DeepSeek 内置联网搜索。
 
 | 工具 | 参数 | 行为 |
 |---|---|---|
@@ -35,7 +35,11 @@
 
 每题拥有独立浏览器，结束后关闭；共享检索器通过锁访问。并行工具调用基于批次开始前的游标快照执行，与 46 一致；依赖新游标的操作应放到下一轮。工具错误返回为观测，模型可继续修正；调用总数超限时整批拒绝。无工具调用的中间思考不会作为最终答案；最终回答须含 Exact Answer/Final Answer/Answer 字段或完整 answer 标签。
 
-41 使用与其他采集模式相同的 DeepSeek 文本 API：在基础 system 后显式附上相同工具 schema 和文本调用格式。训练记录保存调用原文、完整观测及推理，`call_protocol=qwen-native`；支持 JSON 和 46 的 function/parameter 调用语法，沿用项目 ChatML 编码、观测压缩区域和长度筛选。46 使用本地 Qwen chat template 渲染结构化消息。工具协议与执行语义一致，API 传输及训练 token 模板存在差异。
+41 在 `/chat/completions` 请求的 `tools` 字段声明固定工具列表，使用 `tool_choice=auto`，接受 `finish_reason=tool_calls`，按 API 返回的调用 ID 逐一回传结果。DeepSeek 的函数名只允许字母、数字、下划线和连字符，因此 API 使用 `browser_search/browser_open/browser_find`，执行及训练时明确映射回 `browser.search/browser.open/browser.find`；参数和执行行为不变。
+
+训练消息保留推理和普通正文，将已解析的结构化调用转换为 `<tool_call>{"name":"browser.search","arguments":{...}}</tool_call>`；训练 system 在基础文本后补充同一组 browser schema 和文本格式说明，`call_protocol=qwen-native`。46 在本地通过 Qwen chat template 注入工具并渲染结构化消息。两者的任务和工具语义对齐，但训练 ChatML 与 Qwen 原生模板的 token 序列仍不同；不声称完整输入逐 token 一致。HTML 的 `messages[0]` 展示训练 system，实际教师 system 请看 `api_messages[0]` 或 `collection.json.system`。
+
+正文中的 DSML、手写 `<tool_call>` 或 `<function=...>` 不作为原生 API 调用猜测执行，而是立即以 `expected_native_browser_calls` 失败并保留原始响应。未知工具、无效 JSON 参数、重复调用 ID、截断输出同样失败。最终回答必须包含答案标记，且此前有成功工具观测并检索到文档，否则报 `missing_browser_evidence`；`completed` 仍不代表答案正确，须经 39 独立判定。39 检验和 40 训练准备也检查浏览器证据，旧 DSML/无观测轨迹不能凭最终答案被放行。
 
 41 保留完整历史，不启用观测遮蔽或 46 的长观测上下文裁剪。对照 46 时设置 `OBSERVATION_WINDOW=0`，固定题集、检索器、TOPK、PROMPT_DATE、轮数和工具预算，并报告教师模型、上下文处理和输出总预算的差异。MAX_TOTAL_TOKENS 和 MAX_HISTORY_CHARS 不等同于 46 的 MAX_CONTEXT。
 
@@ -61,7 +65,9 @@
 5. 将该检验目录的 `verified.jsonl` 填入 40 的 `INPUTS`，填写与后续训练完全相同的模型 tokenizer 路径和新 `PROFILE`，运行训练准备。空 verified 文件不能形成可训练数据；超长轨迹会过滤，并保留拒绝记录。
 6. 在 Plain 或 Beacon 的 `11_train_research.sh` 中设置 `SA_DATASET_NAME=browsecomp-plus-deepseek-trajectories`，将 `SA_DATASET_DIR` 指向新 prepared 版本。其余训练参数沿用 [30 Plain](30_plain.md) 或 [31 Beacon](31_beacon.md)。
 
-浏览器默认采集目录为 `artifacts/datasets/browsecomp-plus-deepseek-trajectories/collections/qwen-native/flash_browser/`。将此目录填入 39 的 COLLECTION_DIR，再将实际 `judgments/<run>/verified.jsonl` 填入 40 的 INPUTS。39/40 的默认示例指向 official，须按实际来源修改。训练后使用 Plain/Beacon 的 46，设置 `OVERLAP=filter`。
+浏览器默认采集目录为 `artifacts/datasets/browsecomp-plus-deepseek-trajectories/collections/qwen-native/flash_browser_tools/`。39 的 COLLECTION_DIR 默认指向此目录；40 的 INPUTS 仍须替换为实际 `judgments/<run>/verified.jsonl`，MODELS 填训练模型 tokenizer 路径。40 默认 prepared PROFILE 为 `qwen_native_flash_qwen35_L16384_s42`。训练后使用 Plain/Beacon 的 46，设置 `OVERLAP=filter`。
+
+旧版 `flash_browser` 使用手工追加工具说明的文本 API，新版改为原生 tools 且 API system 恢复为 baseline 基础文本，二者采集身份不兼容。保留旧目录，新建 `flash_browser_tools` 或自定义新 PROFILE；不要删除旧数据库或修改旧 identity 来强行续收。新版本内重复运行同一 SH 才是续收。
 
 ## 3. 采集参数
 
@@ -92,7 +98,7 @@
 | `MAX_TOKENS` | 单次请求输出 token 上限，包含 reasoning；输出因 length 结束记失败，不将残缺回答导出为完整轨迹 |
 | `MAX_TOTAL_TOKENS` | 单题所有轮次 completion_tokens 总预算；每轮实际请求不超过剩余预算。不包含输入 token，也不是模型上下文窗口 |
 | `MAX_TURNS` | 单题最大 assistant 生成轮数；到达上限仍未回答记失败 |
-| `MAX_HISTORY_CHARS` | 单题后续请求历史字符上限，不静默截断。不是精确 token 计数；远端会校验自身上下文限制 |
+| `MAX_HISTORY_CHARS` | 单题后续请求历史 JSON 字符上限，包含推理、调用参数、ID 和观测，不静默截断。不是精确 token 计数；远端会校验自身上下文限制 |
 | `TIMEOUT` | 单次 HTTP 请求超时秒数，正有限数 |
 | `ATTEMPTS` | 单次 HTTP 请求最多尝试次数。429、指定 5xx 和网络故障指数退避；400/401/403 等立即失败 |
 | `TOPK` | 搜索结果数；official 固定 5，41 默认 15；浏览器显式提供 topn 时使用 topn |
@@ -103,7 +109,7 @@
 
 41 不提供 PROMPT_DATA、TOKENIZER_PATH、SNIPPET_TOKENIZER_PATH、SNIPPET_TOKENS、READ_TOKENS：提示词固定，浏览器控制观测长度。40 仍需填写训练模型的 MODELS tokenizer 完成计长。
 
-DeepSeek 参数语义依据 [官方思考模式文档](https://api-docs.deepseek.com/guides/thinking_mode/) 和 [Chat Completions API](https://api-docs.deepseek.com/api/create-chat-completion/)，核对日期为 2026-11-30。归档保存**实际请求参数**；服务端忽略或映射的参数不能作为独立有效实验变量。脚本不提供不受该接口保证的随机种子。
+DeepSeek 参数语义依据 [官方思考模式文档](https://api-docs.deepseek.com/guides/thinking_mode/)、[工具调用](https://api-docs.deepseek.com/guides/tool_calls/) 和 [Chat Completions API](https://api-docs.deepseek.com/api/create-chat-completion/)，核对日期为 2026-12-02。思考模式下不使用不支持的 `tool_choice=required`。归档保存**实际请求参数**；服务端忽略或映射的参数不能作为独立有效实验变量。脚本不提供不受该接口保证的随机种子。
 
 ## 4. 去重、恢复与并行
 
@@ -139,7 +145,14 @@ QUESTION_RETRIES 是本次启动的额外尝试上限，重新运行脚本会重
 
 ### 4.2 输入缓存与用量
 
-API 历史只追加原始 content、reasoning_content 和观测；训练用 think 包装不发回 API。单次传输重试复用相同请求体。服务端按相同输入前缀处理缓存，客户端没有 KV 句柄或预热请求；缓存效果以响应 usage 为准，不能保证命中。
+41 的缓存复用遵循以下规则：
+
+1. 所有题共享固定 system、工具 schema、顺序和传输名称；问题只放在 user 消息。system 不插入题号、进度、逐轮时间或随机值。PROMPT_DATE 在首次运行后归档，跨日续收不自动改变。
+2. 同题历史只追加，完整保留每轮原始 `content`、`reasoning_content`、`tool_calls` 及调用 ID；工具结果按调用顺序追加为 `role=tool`。即使某轮没有工具调用，也保留其 reasoning。原生 tools 模式要求后续请求回传全部 reasoning，见 [官方说明](https://api-docs.deepseek.com/guides/thinking_mode/#tool-calls)。
+3. 不将训练用 think、规范化后的调用或训练 system 发回 API；不重排、摘要、裁剪或替换旧历史。超出预算记失败，保留部分轨迹。
+4. HTTP 传输重试复用完全相同的序列化请求体；整题重试重新从同一初始前缀开始。没有额外付费预热、KV 句柄或虚构的缓存开关。
+
+服务端缓存默认开启，能否命中取决于已持久化的相同前缀；并发首轮请求、缓存尚未写入或过期都会影响效果。稳定前缀为跨题共享 system/tools 及同题多轮历史提供复用条件，不能保证每次命中或固定命中率。依据 [DeepSeek 缓存规则](https://api-docs.deepseek.com/guides/kv_cache/)，以响应 usage 为准，不用本地字符串相同替代真实命中统计。34–38 同样只追加原始历史，但没有原生 tools 时，服务端不会把旧 reasoning 拼入上下文。
 
 | 用量字段 | 含义 |
 |---|---|
@@ -195,13 +208,14 @@ API 历史只追加原始 content、reasoning_content 和观测；训练用 thin
 | `jobs/<run>/` | 每次采集的脚本快照、日志、job 状态及该次 progress.json |
 | `judgments/<run>/` | 独立校准、判定记录、正确轨迹、文件指纹与汇总 |
 
-浏览器 collection.json 另存 prompt_date、browser_tools、检索配置和高亮资源指纹；逐题 tool_call_counts、retrieval_trace、retrieved_docids、visited_docids 用于核对调用次数与证据读取。
+浏览器 collection.json 保存 baseline 基础 system、prompt_date、browser_tools、检索配置和高亮资源指纹；teacher.tools 为实际 API schema（下划线名称），teacher.tool_choice 为 auto。api_history_version 为 `deepseek-browser-tools-v3-original-messages`。逐题 tool_call_counts、retrieval_trace、retrieved_docids、visited_docids 用于核对调用次数与证据读取；api_messages/api_responses 保留原始传输，messages 为训练格式。
 
 CPU 回归检查：
 
 ```bash
 python -m pytest -q tests/test_browser_collection.py tests/test_trajectory_collection.py tests/test_experiment_contracts.py \
-  tests/test_shell_config.py tests/test_browsecomp_official_task.py tests/test_original_sft_inference.py
+  tests/test_shell_config.py tests/test_browsecomp_official_task.py tests/test_original_sft_inference.py \
+  tests/test_baseline_protocols.py tests/test_render_dataset_html.py
 ```
 
 这些检查模拟 HTTP 和本地工具，不产生 API 费用。真实 API、Lucene/Java、tokenizer、vLLM 和多 GPU 吞吐需要在已配置 Linux 环境中用小规模目标数验证，然后扩大 TARGET_COUNT。
@@ -213,7 +227,7 @@ python -m pytest -q tests/test_browser_collection.py tests/test_trajectory_colle
 例如查看 DS 采集轨迹，先在该 SH 中修改：
 
 ```bash
-export SA_DATASET_DIR='artifacts/datasets/browsecomp-plus-deepseek-trajectories/collections/official/flash_s42'
+export SA_DATASET_DIR='artifacts/datasets/browsecomp-plus-deepseek-trajectories/collections/qwen-native/flash_browser_tools'
 export SA_SPLIT=auto
 export SA_LIMIT=100
 export SA_OFFSET=0

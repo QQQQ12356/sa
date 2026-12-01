@@ -12,7 +12,7 @@ cd -- "$PROJECT_ROOT"
 export HF_HUB_OFFLINE=1
 
 # COLLECTION_DIR：待检验采集目录；必须已有完整轨迹。
-export SA_COLLECTION_DIR='artifacts/datasets/browsecomp-plus-deepseek-trajectories/collections/official/flash_s42'
+export SA_COLLECTION_DIR='artifacts/datasets/browsecomp-plus-deepseek-trajectories/collections/qwen-native/flash_browser_tools'
 
 # RUN_NAME：检验名称；每次生成独立时间戳目录，可重复检验。
 export SA_RUN_NAME='local_judge'

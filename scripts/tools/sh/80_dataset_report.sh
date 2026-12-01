@@ -18,7 +18,7 @@ export HF_ENDPOINT=https://huggingface.co
 export HF_HUB_OFFLINE=1
 
 # DATASET_DIR：prepared、采集、检验目录，或单个 JSONL 文件；报告写入该目录/文件父目录的 reports/。
-# DS 采集示例：artifacts/datasets/browsecomp-plus-deepseek-trajectories/collections/official/flash_s42
+# DS 采集示例：artifacts/datasets/browsecomp-plus-deepseek-trajectories/collections/qwen-native/flash_browser_tools
 # DS 检验示例：上述目录/judgments/<run>；也可直接填写 verified.jsonl 或 scored.jsonl。
 export SA_DATASET_DIR=artifacts/datasets/openseeker/prepared/qwen35_L16384_s42
 

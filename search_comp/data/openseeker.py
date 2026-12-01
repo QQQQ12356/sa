@@ -36,6 +36,8 @@ def parse_calls(text, protocol='openseeker'):
         from search_comp.evaluation.qwen_native_browser import parse_assistant
 
         visible = text.split('</think>', 1)[-1]
+        if '<｜｜DSML｜｜' in visible or '</｜｜DSML｜｜' in visible:
+            raise ValueError('unsupported_tool_protocol')
         blocks = CALL_RE.findall(visible)
         if visible.count('<tool_call>') != len(blocks) or visible.count('</tool_call>') != len(blocks):
             raise ValueError('incomplete tool call')

@@ -14,6 +14,8 @@ Plain/Beacon 的 BrowseComp-Plus 浏览器实验使用 46，官方任务对齐�
 
 Plain 与 baseline 的同题对照：用 `scripts/tools/sh/86_question_selection.sh` 导出实际选题清单，再在方法脚本设置 `SA_GENERATION__QUESTION_SELECTION`、`LIMIT=-1`。步骤见 [32 固定同题对照](docs/32_browsecomp_plus_vllm.md#7-从-plain-导出固定题目清单对齐-baseline)。
 
+DeepSeek 采集 qwen-native BCP 轨迹：编辑 `scripts/data/sh/41_collect_browsecomp_plus_browser.sh`，通过外部环境传入 `DEEPSEEK_API_KEY`，执行 41 → 39 本地检验 → 40 计长划分。41 共用 baseline 46 的基础提示词与 NativeBrowser，使用原生工具调用并保留稳定请求前缀以复用缓存；默认目录为 `collections/qwen-native/flash_browser_tools`。首次用 1–5 题检查工具观测及缓存统计；旧文本采集版本须保留并使用新 PROFILE。详细步骤见 [22 采集手册](docs/22_trajectory_collection.md)。
+
 ## 文档导航
 
 按用途保留以下核心文档，参数含义以参数手册与对应专题为准；每份 Bash 脚本列出该入口的实际默认值。

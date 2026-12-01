@@ -10,7 +10,7 @@ cd -- "$PROJECT_ROOT"
 export HF_HUB_OFFLINE=1
 
 # 版本与题集。沿用 PROFILE 续收；更换题集、语料或 system 时新建 PROFILE。
-export SA_PROFILE='flash_browser'
+export SA_PROFILE='flash_browser_tools'
 export SA_BENCHMARK_DIR='artifacts/benchmarks/browsecomp-plus/v2'
 # 与 46 的 PROMPT_DATE 一致；空值首次取运行日期，续收沿用归档日期。
 export SA_PROMPT_DATE=''
@@ -21,7 +21,8 @@ export SA_PROGRESS_INTERVAL='10'       # 进度心跳秒数。
 export SA_RETRY_FAILED='true'          # 允许重试失败/已判错题；跳过已正确/完整未校验题。
 export SA_QUESTION_RETRIES='0'         # 本次每题失败后的额外完整 rollout 次数。
 
-# 密钥仅从外部 DEEPSEEK_API_KEY 读取。API 历史逐轮追加，原始推理另行保留。
+# 原生 function calling；固定工具定义，逐轮追加原始推理/调用/tool 结果以复用输入缓存。
+# 密钥仅从外部 DEEPSEEK_API_KEY 读取；旧文本采集目录请保留，使用新 PROFILE。
 export SA_TEACHER_URL='https://api.deepseek.com'
 export SA_TEACHER_MODEL='deepseek-flash'
 export SA_THINKING='enabled'
