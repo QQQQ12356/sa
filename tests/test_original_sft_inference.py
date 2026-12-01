@@ -71,8 +71,9 @@ def test_training_diagnostic_reuses_original_system(tmp_path):
     assert samples[0]['call_protocol'] == 'research-original'
 
 
+@pytest.mark.parametrize('origin', ['base-qwen35', 'checkpoint'])
 @pytest.mark.parametrize('profile', ['original', 'official'])
-def test_plain_vllm_original_uses_shared_retriever_and_preserves_stop_tags(tmp_path, monkeypatch, profile):
+def test_vllm_original_uses_shared_retriever_and_preserves_stop_tags(tmp_path, monkeypatch, profile, origin):
     import httpx
     from search_comp.experiments import vllm_serve
     from search_comp.evaluation.vllm_client import served_name
@@ -80,14 +81,14 @@ def test_plain_vllm_original_uses_shared_retriever_and_preserves_stop_tags(tmp_p
 
     args = offline_benchmark.make_parser().parse_args([
         'run', '--benchmark', 'browsecomp-plus', '--prompt-profile', profile,
-        '--kind', 'plain', '--vllm-urls', 'http://127.0.0.1:8020/v1', '--vllm-concurrency', '1',
+        '--kind', 'plain', '--model-origin', origin, '--vllm-urls', 'http://127.0.0.1:8020/v1', '--vllm-concurrency', '1',
     ])
     model = str(tmp_path / 'weights')
     seen = []
 
     def route(request):
         if request.url.path == '/v1/models':
-            return httpx.Response(200, json={'data': [dict(id=served_name('checkpoint'), root=model)]})
+            return httpx.Response(200, json={'data': [dict(id=served_name(origin), root=model)]})
         payload = json.loads(request.content)
         assert payload['include_stop_str_in_output'] is True
         assert '</tool_call>' in payload['stop']
@@ -120,6 +121,7 @@ def test_plain_vllm_original_uses_shared_retriever_and_preserves_stop_tags(tmp_p
     target = offline_benchmark.run_phase(args, tmp_path, [dict(id='1', query='Which building?', answer='Building')],
                                         {}, {}, prompt=prompt)
     row = json.loads(target.read_text(encoding='utf-8'))
+    assert row['generation_config']['model_origin'] == origin
     assert row['prediction'] == 'Building'
     assert row['retrieved_docids'] == ['42']
     assert row['generation_config']['tool_protocol'] == ('research-original' if profile == 'original' else 'official-task')

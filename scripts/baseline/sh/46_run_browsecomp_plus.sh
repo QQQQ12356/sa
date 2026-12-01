@@ -26,6 +26,18 @@ export SA_RESUME_FROM=''  # 从已完成评测扩展题数时填写旧评测根�
 export SA_EVALUATION_DIR=''  # 填已有评测根目录时，仅重新评分。
 export SA_SCORE_AFTER_GENERATION=false  # EVALUATION_DIR 为空时生效。false 仅生成。
 
+# 46 固定浏览器协议；official 使用 48，original 使用 49。
+export SA_GENERATION__PROMPT_PROFILE=qwen-native
+export SA_PROMPT_DATA=''
+export SA_GENERATION__NUM_WORKERS=1
+export SA_GENERATION__SNIPPET_TOKENIZER_PATH=''
+# 非浏览器协议的工具预算；46 的 search/open/find 自行控制返回长度。
+export SA_GENERATION__ALLOW_VISIT=true
+export SA_GENERATION__SNIPPET_TOKENS=512
+export SA_GENERATION__READ_TOKENS=4096
+export SA_GENERATION__MAX_TOOL_TOKENS=32768
+export SA_GENERATION__TOOL_CALL_RETRIES=1
+
 # 推理端口支持逗号分隔的本机副本。每个副本最多同时处理 32 题。
 export SA_GENERATION__VLLM_URLS=http://127.0.0.1:8010/v1
 export SA_GENERATION__VLLM_CONCURRENCY=32
@@ -33,6 +45,8 @@ export SA_GENERATION__VLLM_TIMEOUT=300
 export SA_GENERATION__PROMPT_DATE='' # 可填 YYYY-MM-DD 以固定实验提示词日期。
 
 # LIMIT=-1 全量，首次检查建议 1 至 5 题。
+# 固定同题对照清单；空值沿用原选题规则，非空时 LIMIT 必须为 -1。
+export SA_GENERATION__QUESTION_SELECTION=''
 export SA_GENERATION__LIMIT=-1
 # 0 为 No CM；5 保留最近五个成功工具轮次。对照实验使用独立 RUN_NAME。
 export SA_GENERATION__OBSERVATION_WINDOW=0

@@ -34,6 +34,8 @@ export SA_GENERATION__SNIPPET_TOKENIZER_PATH=''  # 仅 48 官方任务入口使�
 export SA_GENERATION__PROMPT_DATE=''  # 本入口不向 system 追加日期。
 
 # -1 全量；初次运行可改为 5。每个 worker 占用一张可见 GPU 并加载一份模型。
+# 固定同题对照清单；空值沿用原选题规则，非空时 LIMIT 必须为 -1。
+export SA_GENERATION__QUESTION_SELECTION=''
 export SA_GENERATION__LIMIT=-1
 export SA_GENERATION__NUM_WORKERS=1
 # 0 为 No CM；5 保留最近五个成功工具轮次。对照实验使用独立 RUN_NAME。

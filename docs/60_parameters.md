@@ -288,3 +288,9 @@ DISTRIBUTED.zero2 / zero3 分别提供完整 DeepSpeed 字典；脚本不加载�
 - 更换多卡配置：同步 CUDA_VISIBLE_DEVICES、NPROC_PER_NODE、DISTRIBUTED_BACKEND 和对应 DISTRIBUTED。
 - 更换 benchmark 来源或 BM25 权重：新 VERSION → 重新 prepare/index → 修改各测试 BENCHMARK_DIR/标题权重。
 - 更换裁判：只修改 JUDGE/服务器裁判变量，继续指向原 EVALUATION_DIR，生成新的 scores 记录。
+
+
+Baseline 独立评测入口：46 浏览器，48 official，49 original，50 official-read，51 original-read；参数和检验脚本集中说明于 [32](32_browsecomp_plus_vllm.md#6-baseline-独立协议测试)。48/49 固定关闭读取，50/51 固定开启；original 必须显式提供单一 system 的 PROMPT_DATA。
+
+
+固定同题评测参数：`SA_GENERATION__QUESTION_SELECTION` 是从 Plain manifest 导出的有序清单 JSON，空值使用原规则；非空要求 `SA_GENERATION__LIMIT=-1`。通过 `scripts/tools/sh/86_question_selection.sh` 的 `export/compare` 导出与核验，操作和参数集中见 [32 第 7 节](32_browsecomp_plus_vllm.md#7-从-plain-导出固定题目清单对齐-baseline)。

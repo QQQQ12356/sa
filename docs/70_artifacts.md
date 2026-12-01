@@ -113,3 +113,9 @@ Baseline 使用同样的 `evaluation/<benchmark>/...` 结构，直接位于 `bas
 ## 6. Excel 汇总报告
 
 运行 `scripts/tools/sh/82_benchmark_excel.sh`，在 `artifacts/reports/benchmarks/<导出记录>/` 创建 `benchmark_scores.xlsx`、`export_manifest.json` 和标准 job/脚本/日志归档。清单记录纳入与跳过的摘要、逐题源文件 SHA256、工作簿 SHA256、各表行数及文本截断/清理数量。默认只纳入完成的评分，不重新执行评分和预测来源校验。汇总范围、完整参数及字段说明见 [82 Excel 导出](82_benchmark_excel.md)。
+
+
+Baseline 的 official/original 及 read 对照继续使用 baseline/untrained/evaluation/browsecomp-plus 下的独立时间戳目录，协议和读取能力记入 evaluation.json；不写入 Plain/Beacon 的训练目录。入口说明见 [32](32_browsecomp_plus_vllm.md#6-baseline-独立协议测试)。
+
+
+固定同题清单默认导出到 `artifacts/evaluation_sets/browsecomp-plus/<对照名称>/selection.json`，不可覆盖；每个使用它的评测根目录另存 `question_selection.json` 快照，SHA256 写入 evaluation.json 和 results/manifest.json。清单不包含模型或答案，归档与生命周期见 [32 第 7 节](32_browsecomp_plus_vllm.md#7-从-plain-导出固定题目清单对齐-baseline)。

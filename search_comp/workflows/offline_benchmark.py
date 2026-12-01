@@ -641,6 +641,7 @@ def make_parser():
     parser.add_argument("--run-dir", type=Path)
     parser.add_argument("--prompt-data", type=Path,
                         help="training JSONL providing original system/tools; default: RUN_DIR train_data_path or Polar profile")
+    parser.add_argument("--question-selection", type=Path, help="frozen ordered BrowseComp-Plus selection; requires limit=-1")
     parser.add_argument("--prompt-profile", choices=["legacy", "benchmark", "training", "qwen-native", "original", "official"], default="legacy")
     parser.add_argument('--snippet-tokenizer-path', type=Path, help='local Qwen/Qwen3-0.6B tokenizer for official snippets')
     parser.add_argument("--prompt-date", help="fixed ISO date in the Qwen-native system prompt")
@@ -742,6 +743,8 @@ def run(args):
         parser.error("score requires --predictions")
     if args.tool_call_retries < 0:
         parser.error("--tool-call-retries must be nonnegative")
+    if getattr(args, "question_selection", None) and (args.benchmark != "browsecomp-plus" or args.limit != -1):
+        parser.error("QUESTION_SELECTION requires BrowseComp-Plus and LIMIT=-1")
     profile = getattr(args, "prompt_profile", "legacy")
     vllm_urls = getattr(args, "vllm_urls", None)
     if vllm_urls:
@@ -762,8 +765,8 @@ def run(args):
     if profile not in profiles.get(args.benchmark, {"legacy"}):
         parser.error("prompt profile is unsupported for this benchmark")
     if profile == 'official':
-        if args.model_origin == 'base-qwen35' or args.prompt_data:
-            parser.error('official task profile is limited to trained Plain/Beacon and does not accept PROMPT_DATA')
+        if args.prompt_data:
+            parser.error('official task profile does not accept PROMPT_DATA')
         if args.topk != 5 or args.snippet_tokens != 512 or args.observation_window:
             parser.error('official task profile requires TOPK=5, SNIPPET_TOKENS=512 and OBSERVATION_WINDOW=0')
         if not args.snippet_tokenizer_path:
@@ -819,7 +822,9 @@ def run(args):
             return
     from search_comp.evaluation.training_overlap import select_questions
     rows, manifest = prepared_questions(args.root, args.benchmark)
-    rows = select_questions(rows, args.limit, getattr(args, "overlap_report", None))
+    rows = select_questions(rows, args.limit, getattr(args, "overlap_report", None),
+                            question_selection=getattr(args, "question_selection", None),
+                            benchmark=args.benchmark, questions_sha256=manifest["questions_sha256"])
     offset = getattr(args, "question_offset", 0)
     if offset:
         if args.action != "run" or not 0 < offset < len(rows):
@@ -857,6 +862,8 @@ def run(args):
                       ROOT / "search_comp/evaluation/vllm_client.py",
                       ROOT / "search_comp/data/openseeker.py",
                       *sorted((ROOT / "search_comp/offline").glob("*.py"))]}, status="running")
+    if getattr(args, "question_selection", None):
+        run_manifest["question_selection_sha256"] = digest(args.question_selection)
     dump(output / "manifest.json", run_manifest)
     try:
         if getattr(args, "resume_from", None):

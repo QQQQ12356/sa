@@ -143,3 +143,6 @@ bash scripts/plain/sh/46_run_browsecomp_plus.sh
 | `job.json` 仍显示 `running` | 在 Linux 上确认主进程和 worker 都已退出。强制终止可能来不及写回任务状态。 |
 | 当前题集或语料与原测试不一致 | 恢复原测试使用的 benchmark 版本及其 `prepared` 产物和 `overlap.json`。 |
 | 裁判报错或解析失败 | 查看本次 `results/judge.jsonl` 和 `console.log`，修改裁判设置后重跑 85。每次运行会保留独立记录。 |
+
+
+固定 `QUESTION_SELECTION` 对照要求 LIMIT=-1，已完成时没有额外题目可扩展；增加 ID 或调整顺序须新建清单和实验。评分与失败恢复使用评测根目录的清单快照，修改快照将触发指纹错误。流程见 [32 固定同题对照](32_browsecomp_plus_vllm.md#7-从-plain-导出固定题目清单对齐-baseline)。

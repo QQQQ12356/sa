@@ -227,3 +227,6 @@ bash scripts/tools/sh/80_dataset_report.sh
 `Correct` 只表示最终答案通过本地语义裁判，不表示推理过程和证据引用均已验证。采集阶段未校验的记录及校验失败的未知结果会显示为“未校验 / 判定未知”，不推断其正确性。可以查看校验未完整成功时已有的 scored.jsonl 排查问题，但训练准备仍要求检验 complete=true 且 verified.jsonl 指纹匹配。筛选和统计只针对当前导出的记录，不能当成完整数据集成绩。
 
 报告回归检查：`python -m pytest -q tests/test_render_dataset_html.py`。其中 Node.js 可用时会验证离线页面的筛选、导航、折叠和安全文本展示；无 Node 时仅跳过该项交互检查。
+
+
+未训练 baseline 的对照入口为 48 official、49 original、50 official-read、51 original-read，见 [32](32_browsecomp_plus_vllm.md#6-baseline-独立协议测试)。它不读取训练权重，也不自动继承训练题重合过滤；对照前必须核对实际题目 ID。

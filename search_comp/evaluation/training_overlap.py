@@ -35,10 +35,18 @@ def audit_training_overlap(questions_file, train_file, expected_digest, threshol
                 excluded_ids=sorted(matches), matches=matches)
 
 
-def select_questions(rows, limit, overlap_report=None):
+def select_questions(rows, limit, overlap_report=None, *, question_selection=None,
+                     benchmark=None, questions_sha256=None):
+    excluded = set()
     if overlap_report:
         with overlap_report.open(encoding="utf-8") as stream:
             excluded = set(json.load(stream)["excluded_ids"])
+    if question_selection:
+        from .question_selection import select_fixed_questions
+
+        return select_fixed_questions(rows, question_selection, benchmark=benchmark,
+                                      questions_sha256=questions_sha256, limit=limit, excluded=excluded)
+    if overlap_report:
         rows = [row for row in rows if str(row["id"]) not in excluded]
         if not rows:
             raise ValueError("训练重合筛选后无可评测题目；请检查 overlap.json")

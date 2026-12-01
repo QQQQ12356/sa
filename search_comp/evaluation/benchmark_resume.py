@@ -17,6 +17,8 @@ def resume_prefix(directory, rows, current, manifest_sha256, predictions_sha256)
     for key in ("benchmark", "model", "kind", "questions_sha256", "index"):
         if previous.get(key) != current[key]:
             raise ValueError(f"续测与原测试的结果来源不一致: {key}")
+    if previous.get("question_selection_sha256") != current.get("question_selection_sha256"):
+        raise ValueError("续测固定题目清单不一致")
     count = prefix_length(previous["selected_ids"], rows)
     return result_dir / "predictions.jsonl", count
 

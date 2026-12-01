@@ -1,6 +1,8 @@
 """Three benchmarks with explicit method ownership and separate scoring jobs."""
 from __future__ import annotations
 
+import json
+from pathlib import Path
 import re
 import shutil
 from types import SimpleNamespace
@@ -37,7 +39,7 @@ def offline_options(benchmark, benchmark_dir, **values):
                    corpus_revision=None, dev_url=None, wiki_url=None, title_weight=1.0,
                    verify_index=True, run_dir=None, prompt_data=None, model=None,
                    retriever="bm25", vector_index_dir=None, embedding_model_path=None, embedding_device="cuda:0",
-                   observation_window=0, prompt_profile="legacy",
+                   observation_window=0, prompt_profile="legacy", question_selection=None,
                    model_origin="checkpoint", kind=None, output_dir=None, predictions=None,
                    num_workers=1, shard_index=0, shard_count=1, limit=-1, topk=5,
                    snippet_tokens=512, allow_visit=True, tool_call_retries=1, read_tokens=4096,
@@ -123,14 +125,23 @@ def evaluate(*, method, benchmark, benchmark_dir, training_run, model_path, prom
     dataset_name, training_run, model, kind, origin = resolve_target(method, training_run, model_path, checkpoint)
     spec = read_json(training_run / "experiment.json") if training_run else {}
     profile = generation.get("prompt_profile")
-    if profile == 'official' and (method not in {'plain', 'beacon'} or benchmark != 'browsecomp-plus'):
-        raise ValueError('official task profile is limited to Plain/Beacon BrowseComp-Plus')
+    if profile == 'official' and (method not in {'baseline', 'plain', 'beacon'} or benchmark != 'browsecomp-plus'):
+        raise ValueError('official task profile requires BrowseComp-Plus')
     if profile == 'official':
         modes = {mode for mode in spec.get('dataset_manifest', {}).get('prompt_modes', {})
                  if mode.startswith('official')}
         expected_mode = 'official-read' if generation.get('allow_visit') else 'official'
         if len(modes) == 1 and expected_mode not in modes:
             raise ValueError('官方任务训练与评测的 get_document 能力不同，请对齐 ALLOW_VISIT 与主分片模式')
+    if method == 'baseline' and profile == 'original':
+        from search_comp.data.agent_prompt import resolve_original_system_prompt
+
+        _, source = resolve_original_system_prompt(prompt_data)
+        expected = 'original-read' if generation.get('allow_visit') else 'original'
+        with Path(source).open(encoding='utf-8') as stream:
+            modes = {json.loads(line).get('system_prompt_mode') for line in stream if line.strip()}
+        if modes != {expected}:
+            raise ValueError('baseline original PROMPT_DATA mode must match ALLOW_VISIT')
     shared_prompt = (benchmark == "browsecomp-plus" and profile in {"benchmark", "qwen-native", "official"}
                      or benchmark == "hotpotqa" and profile == "benchmark")
     if shared_prompt and prompt_data:
@@ -159,6 +170,15 @@ def evaluate(*, method, benchmark, benchmark_dir, training_run, model_path, prom
                     overlap=overlap, overlap_threshold=overlap_threshold)
     common = dict(run_dir=training_run, model=model, kind=kind, model_origin=origin,
                   prompt_data=path(prompt_data) if prompt_data else None, output_dir=directory / "results")
+    selection = generation.get("question_selection")
+    if selection:
+        from search_comp.evaluation.question_selection import load_selection
+
+        if benchmark != "browsecomp-plus" or generation.get("limit", -1) != -1:
+            raise ValueError("QUESTION_SELECTION requires BrowseComp-Plus and LIMIT=-1")
+        load_selection(path(selection), benchmark,
+                       digest(path(benchmark_dir) / "prepared/questions.jsonl"))
+        settings["question_selection_sha256"] = digest(path(selection))
     previous_dir = None
     if resume_from:
         previous_dir, previous = resolve_evaluation(method, benchmark, resume_from)
@@ -182,10 +202,19 @@ def evaluate(*, method, benchmark, benchmark_dir, training_run, model_path, prom
             if (audit["threshold"] != overlap_threshold
                     or audit["train_sha256"] != spec["data_fingerprints"]["train_data_path"]):
                 raise ValueError("续测的重合筛选阈值或训练数据指纹与原测试不一致")
+        if previous.get("question_selection_sha256") != settings.get("question_selection_sha256"):
+            raise ValueError("续测固定题目清单 SHA256 不一致；请新建实验")
         settings["resume_from"] = str(previous_dir)
         common.update(resume_from=previous_dir, resume_predictions_sha256=previous["predictions_sha256"],
                       resume_manifest_sha256=previous["engine_manifest_sha256"])
     with job(directory, "evaluate", settings):
+        engine_generation = dict(generation)
+        if selection:
+            archived = directory / "question_selection.json"
+            shutil.copyfile(path(selection), archived)
+            if digest(archived) != settings["question_selection_sha256"]:
+                raise ValueError("question selection changed while archiving")
+            engine_generation["question_selection"] = archived
         report_path = None
         if previous_dir and "overlap_report_sha256" in previous:
             report_path = directory / "overlap.json"
@@ -217,7 +246,7 @@ def evaluate(*, method, benchmark, benchmark_dir, training_run, model_path, prom
             predictions = directory / "results" / f"result_tool{generation['tool_count']}.jsonl"
         else:
             from search_comp.workflows.offline_benchmark import run
-            run(offline_options(benchmark, benchmark_dir, **common, **generation))
+            run(offline_options(benchmark, benchmark_dir, **common, **engine_generation))
             predictions = directory / "results/predictions.jsonl"
         write_json(directory / "evaluation.json", dict(settings, predictions=str(predictions),
                    predictions_sha256=digest(predictions),
@@ -237,6 +266,17 @@ def resolve_evaluation(method, benchmark, evaluation_dir):
         raise ValueError("预测文件已改变，不能与原测试混合归档")
     if digest(directory / "results/manifest.json") != source["engine_manifest_sha256"]:
         raise ValueError("测试 manifest 已改变")
+    if "question_selection_sha256" in source:
+        selection = directory / "question_selection.json"
+        if digest(selection) != source["question_selection_sha256"]:
+            raise ValueError("固定题目清单 SHA256 已改变")
+        from search_comp.evaluation.question_selection import load_selection
+
+        manifest = read_json(directory / "results/manifest.json")
+        fixed = load_selection(selection, benchmark, manifest["questions_sha256"])
+        if ([str(value) for value in manifest["selected_ids"]] != fixed["selected_ids"]
+                or manifest.get("question_selection_sha256") != source["question_selection_sha256"]):
+            raise ValueError("固定题目清单与原测试 manifest 不一致")
     if "overlap_report_sha256" in source:
         report = directory / "overlap.json"
         if digest(report) != source["overlap_report_sha256"]:
@@ -260,6 +300,8 @@ def score(*, method, benchmark, evaluation_dir, run_name, judge, environment):
     with job(output, "score", settings):
         common = dict(predictions=path(source["predictions"]), output_dir=output / "results",
                       limit=source["generation"]["limit"])
+        if "question_selection_sha256" in source:
+            common["question_selection"] = directory / "question_selection.json"
         if "overlap_report_sha256" in source:
             common["overlap_report"] = directory / "overlap.json"
         if benchmark == "browsecomp":

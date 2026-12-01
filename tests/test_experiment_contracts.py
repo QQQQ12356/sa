@@ -318,12 +318,12 @@ class ExperimentContracts(unittest.TestCase):
                              [label for label in labels if mode == "any" or label == mode])
 
     def test_every_method_entry_imports_without_running_or_loading_models(self):
-        for method, count in (("plain", 6), ("beacon", 12), ("baseline", 2)):
+        for method, count in (("plain", 6), ("beacon", 12), ("baseline", 7)):
             scripts = list((ROOT / "scripts" / method / "py").glob("*.py"))
             self.assertEqual(len(scripts), count)
             for script in scripts:
                 namespace = parameters(script)
-                self.assertIn("ENVIRONMENT", namespace)
+                self.assertIn("TEST_PATTERNS" if script.stem.startswith("90_") else "ENVIRONMENT", namespace)
 
     def test_experiment_benchmark_pairs_archive_and_score_at_their_owner(self):
         """Exercise the public orchestration with a tiny in-memory engine adapter."""

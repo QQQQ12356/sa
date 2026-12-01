@@ -8,7 +8,9 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def cpu_qwen35_kernel_fallback():
-    if importlib.util.find_spec('transformers') is None or os.environ.get('BEACON_TEST_DEVICE', 'cpu') != 'cpu':
+    if (importlib.util.find_spec('transformers') is None
+            or importlib.util.find_spec('torch') is None
+            or os.environ.get('BEACON_TEST_DEVICE', 'cpu') != 'cpu'):
         yield
         return
     from transformers.models.qwen3_5 import modeling_qwen3_5

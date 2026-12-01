@@ -23,7 +23,7 @@ bash scripts/beacon/sh/46_run_browsecomp_plus.sh
 
 Plain/Beacon 的 46 固定为 qwen-native 浏览器实验，`PROMPT_DATA` 留空；旧 Beacon 的 42 保留旧实验流程。表中的 vLLM 配置仅适用于 Baseline/Plain，其余浏览器检索与预算默认值适用于三个方法。
 
-Plain/Beacon 的官方任务实验使用独立的 `48_run_browsecomp_plus_official.sh`；原始 SFT 协议使用 `49_run_browsecomp_plus_original.sh`。三个入口禁止切换提示词协议，已有实验须使用原入口评分。主/辅助分片处理、参数及复现边界见 [主分片官方任务对齐](21_browsecomp_sft.md#主分片的官方任务对齐)。Baseline 入口保持原样。
+Plain/Beacon 的官方任务实验使用独立的 `48_run_browsecomp_plus_official.sh`；原始 SFT 协议使用 `49_run_browsecomp_plus_original.sh`。三个入口禁止切换提示词协议，已有实验须使用原入口评分。主/辅助分片处理、参数及复现边界见 [主分片官方任务对齐](21_browsecomp_sft.md#主分片的官方任务对齐)。Baseline 的 46 保持浏览器协议，48/49/50/51 独立对应 official/original/official-read/original-read，见第 6 节。
 
 ## 2. Baseline/Plain 启动服务并生成
 
@@ -55,6 +55,7 @@ bash scripts/plain/sh/46_run_browsecomp_plus.sh
 | `RETRIEVER` | `bm25` | 官方 Lucene BM25。向量检索改 `qwen3-embedding-8b` |
 | `VECTOR_INDEX_DIR`、`EMBEDDING_MODEL_PATH`、`EMBEDDING_DEVICE` | 空、空、`cuda:0` | 向量索引目录、与清单匹配的 embedding 模型 commit、查询编码设备。前两项取自 33 输出。[向量准备](35_browsecomp_plus_dense.md) |
 | `TOPK`、`TITLE_WEIGHT`、`VERIFY_INDEX` | 15、1.0、true | 单次查询默认返回数、旧版 SQLite BM25 的标题权重、索引 SHA256 核验 |
+| `QUESTION_SELECTION` | 空 | 固定同题清单 JSON；非空须 LIMIT=-1，按清单顺序取题，见第 7 节 |
 | `LIMIT`、`PROMPT_DATE` | -1、空 | -1 取全部题，正数取筛选后的前 N 题。日期可填 `YYYY-MM-DD`，留空用运行日期，续测沿用原日期 |
 | `OBSERVATION_WINDOW` | 0 | 0 保留全部轮次。正整数保留最近 N 个含成功工具结果的轮次，较旧观测替换成占位文本，原始轨迹保留 |
 | `MAX_TURNS`、`TOOL_COUNT` | 200、4096 | 单题生成轮数、工具调用次数上限 |
@@ -62,11 +63,11 @@ bash scripts/plain/sh/46_run_browsecomp_plus.sh
 | `DECODING`、`TEMPERATURE`、`TOP_P` | sample、1.0、1.0 | 采样策略、采样温度和累积概率阈值。greedy 使用温度 0 |
 | `REPETITION_PENALTY`、`GENERATION_SEED` | 1.0、42 | 重复惩罚和采样随机种子 |
 
-`SA_VLLM_BIN` 默认 `.venv-vllm/bin/vllm`，`SA_VLLM_GPU_MEMORY` 默认 0.90，`SA_VLLM_TP` 默认 1。以上从服务终端传入。可在两个终端通过环境变量 `SA_VLLM_API_KEY` 设置相同密钥。比较 BM25 和向量检索时保持模型、题集、预算和遮蔽设置一致，分别设置 `SA_RUN_NAME`。Plain 的 `SA_OVERLAP=filter` 根据训练数据移除重合题，`SA_OVERLAP_THRESHOLD` 是匹配阈值，默认 0.30。跨方法比较全题集时保留 `off`。
+`SA_VLLM_BIN` 默认 `.venv-vllm/bin/vllm`，`SA_VLLM_GPU_MEMORY` 默认 0.90，`SA_VLLM_TP` 默认 1。以上从服务终端传入。可在两个终端通过环境变量 `SA_VLLM_API_KEY` 设置相同密钥。比较 BM25 和向量检索时保持模型、题集、预算和遮蔽设置一致，分别设置 `SA_RUN_NAME`。Plain 的 `SA_OVERLAP=filter` 根据训练数据移除重合题，`SA_OVERLAP_THRESHOLD` 是匹配阈值，默认 0.30。非采集训练来源可用 `off` 保留全题集；采集轨迹训练来源强制 `filter`，比较时须核对实际题目 ID。
 
 ## 4. 评分与结果
 
-默认 `SA_SCORE_AFTER_GENERATION=false`，仅生成。将其改为 true 可连续生成与评分。对已有结果评分时将完整评测根目录填入同方法脚本的 `SA_EVALUATION_DIR`，直接运行 46。远程裁判设置 `SA_JUDGE__JUDGE_BACKEND=openai`、`SA_JUDGE__JUDGE_MODEL` 与 `SA_JUDGE__JUDGE_URL`，并从终端传入 `OPENAI_API_KEY`。本地裁判设置 `local` 并将 `SA_JUDGE__JUDGE_MODEL` 改为本地权重路径，可先停止 vLLM 以释放显存。`JUDGE_MAX_TOKENS`、`JUDGE_ATTEMPTS`、`JUDGE_TIMEOUT` 分别限制裁判输出长度、尝试次数和单次请求时间。
+默认 `SA_SCORE_AFTER_GENERATION=false`，仅生成。将其改为 true 可连续生成与评分。对已有结果评分时将完整评测根目录填入同方法脚本的 `SA_EVALUATION_DIR`，直接运行与原结果协议、读取能力匹配的入口。远程裁判设置 `SA_JUDGE__JUDGE_BACKEND=openai`、`SA_JUDGE__JUDGE_MODEL` 与 `SA_JUDGE__JUDGE_URL`，并从终端传入 `OPENAI_API_KEY`。本地裁判设置 `local` 并将 `SA_JUDGE__JUDGE_MODEL` 改为本地权重路径，可先停止 vLLM 以释放显存。`JUDGE_MAX_TOKENS`、`JUDGE_ATTEMPTS`、`JUDGE_TIMEOUT` 分别限制裁判输出长度、尝试次数和单次请求时间。
 
 Baseline 的结果位于 `artifacts/experiments/baseline/untrained/evaluation/browsecomp-plus/`。Plain/Beacon 的结果位于所属训练目录下的 `evaluation/browsecomp-plus/`。每个任务都有独立目录，`results/predictions.jsonl` 存逐题结果和完整轨迹，`results/manifest.json` 记录实际模型、题目和索引，`scores/*/results/summary.metrics.json` 存评分。扩充题目数和中断恢复见 [36 续测](36_browsecomp_plus_resume.md)。
 
@@ -91,4 +92,152 @@ export SA_GENERATION__EMBEDDING_DEVICE=cuda:0
 
 对照时固定 `BENCHMARK_DIR`、`LIMIT`、`PROMPT_DATE`、`TOPK`、全部生成预算、解码参数、`OBSERVATION_WINDOW` 与裁判。`RUN_NAME` 分别标记方法和检索器，如 `beacon_bm25`、`beacon_dense`。`OVERLAP=off` 保留完整题集；若筛选训练重合，必须核对各方法实际 selected IDs，题集不同的结果不能直接比较。相同 seed 在不同推理后端不保证逐 token 相同。
 
-Beacon 的原生浏览器与 Baseline/Plain 一样，每条工具结果最多保留 12000 字符的推理可见文本，完整结果保存在轨迹。`MAX_TOOL_TOKENS`、`TOOL_CALL_RETRIES`、`SNIPPET_TOKENS`、`READ_TOKENS`、`ALLOW_VISIT` 在 Plain/Beacon 的 original 和 Beacon 旧 benchmark/training 协议生效；原生协议按 browser 的 search/open/find 参数控制读取。`MAX_CONTEXT` 按压缩前的输入 token 数和输出预算检查，三种方法口径相同。
+Beacon 的原生浏览器与 Baseline/Plain 一样，每条工具结果最多保留 12000 字符的推理可见文本，完整结果保存在轨迹。`MAX_TOOL_TOKENS`、`TOOL_CALL_RETRIES`、`SNIPPET_TOKENS`、`READ_TOKENS`、`ALLOW_VISIT` 在三方法的 official/original 和 Beacon 旧 benchmark/training 协议生效；原生协议按 browser 的 search/open/find 参数控制读取。`MAX_CONTEXT` 按压缩前的输入 token 数和输出预算检查，三种方法口径相同。
+
+
+## 6. Baseline 独立协议测试
+
+Baseline 始终加载未训练的本地 Qwen3.5-4B；不接受 `TRAINING_RUN` 或 `CHECKPOINT`。每个模式有一个 SH 和同名 PY，修改 SH 中的参数即可。不要通过更改 `RUN_NAME` 或 `PROMPT_PROFILE` 将 46 当成其他模式。
+
+| 模式 | `scripts/baseline/sh/` 下的脚本 | 固定 profile | 固定 ALLOW_VISIT | 工具 |
+|---|---|---|---|---|
+| 浏览器 | `46_run_browsecomp_plus.sh` | qwen-native | 浏览器自行控制 | search/open/find |
+| 官方仅搜索 | `48_run_browsecomp_plus_official.sh` | official | false | search |
+| 原始仅搜索 | `49_run_browsecomp_plus_original.sh` | original | false | 由原始 system 定义 |
+| 官方搜索与阅读 | `50_run_browsecomp_plus_official_read.sh` | official | true | search/get_document |
+| 原始搜索与阅读 | `51_run_browsecomp_plus_original_read.sh` | original | true | 由原始 system 定义 |
+
+Plain/Beacon 继续使用原有 48/49，通过 `ALLOW_VISIT` 区分是否开放读取，并与训练 manifest 中的模式匹配。Baseline 将四种模式拆为四个入口，不改变训练方法的身份或目录。
+
+### 6.1 先修改参数
+
+| 参数（脚本中的完整名称） | 意义与约束 |
+|---|---|
+| `PYTHON_BIN` | cu126 客户端解释器，建议 Python 3.11；不使用 Windows 默认 Python 3.8 |
+| `SA_MODEL_PATH` | 未训练 Qwen3.5-4B 本地权重目录；服务与评测必须一致 |
+| `SA_BENCHMARK_DIR` | 31 准备的共享题集和官方完整语料目录；不要为 baseline 修改共享题集内容 |
+| `SA_RUN_NAME` | 运行名称；包含方法、模式、检索器与预算，生成时自动创建独立时间戳目录 |
+| `SA_GENERATION__PROMPT_PROFILE` | 入口固定协议，不允许在脚本之间切换 |
+| `SA_GENERATION__ALLOW_VISIT` | 是否开放读取；baseline 48/49=false，50/51=true |
+| `SA_GENERATION__NUM_WORKERS` | vLLM 客户端流程要求 1；并发由 VLLM_CONCURRENCY 控制，不等于 GPU 数或服务数 |
+| `SA_GENERATION__SNIPPET_TOKENIZER_PATH` | official 两模式必填，本地 Qwen3-0.6B tokenizer；不是推理模型 |
+| `SA_PROMPT_DATA` | official 和浏览器必须留空；original 必填单一 system 的 prepared JSONL，模式须为 original 或 original-read，协议须为 research-original；仅读取提示词，不加载该数据对应的模型 |
+| `SA_GENERATION__TOPK` | 每次搜索返回数；official 固定 5 |
+| `SA_GENERATION__SNIPPET_TOKENS` | 搜索片段预算；official 固定 512，以官方片段 tokenizer 计长 |
+| `SA_GENERATION__READ_TOKENS` | 通用读取工具预算。official get_document 返回保留原始头部的完整文档，不按此值截断；不要把 4096 当作官方全文上限 |
+| `SA_GENERATION__MAX_TOOL_TOKENS` | 单条工具响应的 token 上限，含序列化包装；official 全文也受此检查，超限以 tool_budget 结束，不静默截断 |
+| `SA_GENERATION__TOOL_CALL_RETRIES` | 工具调用失败的重试预算 |
+| `SA_GENERATION__OBSERVATION_WINDOW` | official 固定 0，保留历史观测；与浏览器遮蔽实验分开 |
+| `SA_GENERATION__LIMIT` | 筛选后的前 N 题；-1 全量。相同 LIMIT 不保证跨方法 ID 相同 |
+| `SA_GENERATION__MAX_CONTEXT` | 每轮输入与输出总预算，服务 max_model_len 必须覆盖；不是整个实验累计 token 数 |
+| `SA_GENERATION__MAX_NEW_TOKENS` | 单轮输出预算；不是整题所有轮次生成 token 之和 |
+| `SA_GENERATION__MAX_TURNS`、`SA_GENERATION__TOOL_COUNT` | 单题轮次与工具调用上限 |
+| `SA_GENERATION__VLLM_URLS` | 本机副本列表；serve PORT 的端口必须包含在列表中，每个副本加载相同权重 |
+| `SA_GENERATION__VLLM_CONCURRENCY` | 每个副本的并发题数；首次检查建议 1 |
+| `SA_GENERATION__VLLM_TIMEOUT` | 单次 HTTP 请求超时秒数 |
+| `SA_GENERATION__PROMPT_DATE` | official/original 不追加日期，留空 |
+| `SA_EVALUATION_DIR` | 已有评测根目录，非空只评分；必须匹配方法、协议与读取能力 |
+| `SA_RESUME_FROM` | 续测来源评测根目录；模型、协议、读取能力、题集与预算等继续接受原有一致性检查 |
+| `SA_SCORE_AFTER_GENERATION` | true 生成后评分；false 仅生成。裁判参数及本地裁判显存安排见第 4 节 |
+
+解码、检索器、向量路径、设备、索引验证参数见第 3 节，不重复维护另一套定义。原始 system 必须与读取能力一致；不要用 official 教师轨迹冒充 original 提示词。
+
+### 6.2 official-read 启动示例
+
+编辑 `50_run_browsecomp_plus_official_read.sh`：设置基础模型、Qwen3-0.6B tokenizer 的本地路径，初次设置 LIMIT=1、VLLM_CONCURRENCY=1。服务终端与评测终端均使用同一份配置。
+
+```bash
+# 服务终端；前台运行，等待启动完成。
+CUDA_VISIBLE_DEVICES=0 bash scripts/baseline/sh/50_run_browsecomp_plus_official_read.sh serve 8010
+
+# 另一终端；生成结果。
+bash scripts/baseline/sh/50_run_browsecomp_plus_official_read.sh
+```
+
+增加副本时先在脚本填写 8010、8011 两个 URL，再分别指定 GPU 启动两个服务。客户端核验模型名 `sa-baseline-qwen35-4b`、模型路径及上下文长度。不要连接加载 Plain checkpoint 的 8020 服务。其他模式使用表中对应 SH，同样支持 `serve PORT` 和无参数评测。
+
+### 6.3 正确性检查与运行边界
+
+```bash
+bash scripts/baseline/sh/90_validate_browsecomp_plus.sh
+```
+
+该脚本可编辑 `PYTHON_BIN` 和 `SA_TEST_PATTERNS`。需 pytest、json5、httpx、transformers；检查入口路由、读取能力隔离、模型身份、官方工具、答案提取与续测，不加载 GPU 模型、Java 或正式语料。它不替代 Linux 上 LIMIT=1 的真实端到端验证。
+
+常见错误：NUM_WORKERS=2 会被 vLLM 校验拒绝；服务端口不在 URL 列表会被拒绝；模型名称或路径不同会被拒绝；缺少 pyarrow 时无法读 Parquet。46 的 Lucene highlighter 类缺失是浏览器依赖问题，应修复对应 Java classpath；不要因此混用协议报告成绩。
+
+### 6.4 实验隔离和公平比较
+
+- Baseline 仍归档到 `artifacts/experiments/baseline/untrained/evaluation/browsecomp-plus/`；Plain/Beacon 仍归档到各自训练目录。共享的只有只读题集和检索索引。
+- 新轨迹来源 `browsecomp-plus-deepseek-trajectories` 的训练后评测继续强制 `OVERLAP=filter`，不因开放 baseline 而放宽；official/original 的读取能力仍与训练 manifest 对齐。
+- baseline 没有训练集，因此不会自动继承某个 Plain/Beacon 的重合过滤。同为 LIMIT=10 仍可能选出不同题；比较前核对 selected IDs。需要固定共同题集时，使用第 7 节的 QUESTION_SELECTION；无需复制或覆盖共享 benchmark。
+- 同题对比须统一 profile、读取能力、检索器、TOPK、片段 tokenizer、上下文、输出和轮次预算、采样参数与裁判。official-read 与 qwen-native 属于不同协议实验。
+- 评分入口检查 profile 与 ALLOW_VISIT；跨方法评分继续由原有 method 检查拒绝。续测继续检查原始生成配置与模型身份。每次生成保留独立 evaluation.json、manifest 与预测轨迹，不复制其他方法的实验记录来绕过校验。
+
+
+## 7. 从 Plain 导出固定题目清单，对齐 baseline
+
+同一个 `LIMIT=10` 不保证同题：Plain 的训练重合过滤在 LIMIT 截取之前执行。使用固定清单可复现已完成 Plain 的实际选题，并保留 baseline 的基础模型身份和独立归档。此功能适用于三方法的 BrowseComp-Plus 46/48/49 及 baseline 50/51；不改变 HotpotQA 或在线 BrowseComp。
+
+### 7.1 第一步：导出原 Plain 的实际选题
+
+编辑 `scripts/tools/sh/86_question_selection.sh`：
+
+```bash
+export SA_ACTION=export
+export SA_SOURCE_EVALUATION_DIR='/原Plain评测根目录'
+export SA_OUTPUT_FILE=artifacts/evaluation_sets/browsecomp-plus/plain-official-read-10/selection.json
+export SA_TARGET_EVALUATION_DIR=''
+```
+
+```bash
+bash scripts/tools/sh/86_question_selection.sh
+```
+
+| 参数 | 意义 |
+|---|---|
+| `PYTHON_BIN` | 执行配置检查和 JSON 处理的解释器，不需要 GPU、模型或 Java |
+| `SA_ACTION` | `export` 导出；`compare` 检查两个已完成评测是否同题同序 |
+| `SA_SOURCE_EVALUATION_DIR` | 已完成 Plain 的评测根目录；包含 job.json、evaluation.json、results/manifest.json 和 predictions.jsonl。不是训练根目录、HTML 或 scores 目录 |
+| `SA_OUTPUT_FILE` | export 输出文件；已存在时拒绝覆盖，改变题集须使用新的路径。compare 忽略此参数 |
+| `SA_TARGET_EVALUATION_DIR` | compare 时必填，指向 baseline 或其他方法已完成的评测根目录；export 忽略此参数 |
+
+导出时校验原方法为 Plain、运行完成、预测及 manifest 指纹、预测 ID 与 selected_ids 的数量和顺序。空回答或生成失败记录仍是有效的选题成员，不依据正确率筛题。若原测试没有完整结束，先完成正式测试；恢复评分中的部分题集不作为完整对照清单。
+
+输出只有版本、benchmark、来源评测路径、来源 manifest 的 SHA256、原始题集 SHA256 和有序 selected_ids；不复制模型、问题答案或预测轨迹。来源路径用于追溯，运行 baseline 时不要求它仍挂载，清单可随实验迁移。
+
+### 7.2 第二步：baseline 按清单运行
+
+编辑 `scripts/baseline/sh/50_run_browsecomp_plus_official_read.sh` 中新增的字段：
+
+```bash
+export SA_GENERATION__QUESTION_SELECTION=artifacts/evaluation_sets/browsecomp-plus/plain-official-read-10/selection.json
+export SA_GENERATION__LIMIT=-1
+export SA_RUN_NAME=baseline-bcp4b-official-read-plain10-aligned
+```
+
+`QUESTION_SELECTION` 留空沿用旧规则：训练重合过滤后取前 LIMIT 题。非空时 LIMIT 必须为 -1，表示运行清单里的全部题，而非整个 benchmark；例如清单 10 个 ID 就运行 10 题。程序按 ID 清单顺序取题，不按 benchmark 原始顺序，也不按数值排序。并发执行时完成顺序可以不同，最终预测仍按选题顺序归档。
+
+模型路径、官方片段 tokenizer、服务地址按第 6 节配置，服务就绪后执行同一 50 入口。其他模式使用各自脚本设置同一清单。固定清单只对齐题目，不自动改写协议或生成参数；与 Plain 对照仍需统一 official-read、检索器及索引、TOPK、工具预算、上下文、轮次、解码参数和裁判。
+
+运行前检查 benchmark 和题集 SHA256、清单版本、ID 唯一性与存在性。Plain/Beacon 继续进行自己的训练重合检查；清单与排除题发生冲突时直接报错并列出 ID，不静默删题、不放宽新轨迹来源的 `OVERLAP=filter`。若比较多个训练方法，先确定共同不重合的题集，再建立新的 Plain 源评测和清单，不按某个方法的成绩挑题。
+
+### 7.3 第三步：检查完成的两次评测
+
+仍编辑同一个 86 工具：
+
+```bash
+export SA_ACTION=compare
+export SA_SOURCE_EVALUATION_DIR='/原Plain评测根目录'
+export SA_TARGET_EVALUATION_DIR='/新baseline评测根目录'
+```
+
+重新执行 86。成功时输出 `aligned: true`、题数及有序 selected_ids。检查双方已完成状态、预测和 manifest 指纹、所有题都有且只有一条记录、题目顺序及完整题集 SHA256；任一不一致则非零退出。该检查不表示答案正确，也不保证生成预算相同，不能替代配置核对。
+
+### 7.4 归档、评分和续测
+
+每次使用清单的实验在评测根目录保存 `question_selection.json` 快照；`evaluation.json` 和 `results/manifest.json` 记录 `question_selection_sha256`。外部清单在生成前复制并校验，实际引擎读取归档快照。baseline 继续写入 baseline/untrained，Plain/Beacon 写入各自训练根目录，互不复用模型或结果。
+
+只评分时无需重新填写原清单，程序读取已归档快照；快照被修改会拒绝评分。失败恢复 85 同样使用归档清单重新确定计划题集，不改变原来的部分恢复计分口径。续测同时检查清单配置、SHA256 和原有模型/提示词/题集约束。固定清单配 LIMIT=-1 已包含全部计划题，完成后没有新增题可续；增加 ID、换题或改顺序均须新建清单和独立实验，不借 RESUME_FROM 扩展旧固定清单。
+
+配置与回归验证已纳入 `scripts/baseline/sh/90_validate_browsecomp_plus.sh`，核心用例在 `tests/test_question_selection.py`，不需要真实模型。

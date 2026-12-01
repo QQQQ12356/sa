@@ -100,7 +100,7 @@ def test_official_results_use_raw_prefix_and_distinct_snippet_tokenizer():
     assert reading.get_document('42')['text'] == doc['raw_text']
 
 
-@pytest.mark.parametrize('method', ['plain', 'beacon'])
+@pytest.mark.parametrize('method', ['baseline', 'plain', 'beacon'])
 def test_separate_launchers_have_explicit_profiles_and_official_defaults(method):
     root = Path(__file__).resolve().parents[1]
     schema = launcher_schema(method)
@@ -129,12 +129,13 @@ def test_main_mode_reaches_preparation_worker(monkeypatch):
     assert facts['tools']['get_document'] == 1
 
 
+@pytest.mark.parametrize('method', ['baseline', 'plain', 'beacon'])
 @pytest.mark.parametrize('number,wrong', [('46', 'official'), ('48', 'qwen-native'), ('49', 'official')])
-def test_entry_cannot_switch_experiment_protocol(monkeypatch, number, wrong):
+def test_entry_cannot_switch_experiment_protocol(monkeypatch, number, wrong, method):
     from search_comp.experiments import offline_entry
     monkeypatch.setattr(offline_entry, 'load_settings', lambda *a: {'GENERATION': {'prompt_profile': wrong}})
     with pytest.raises(ValueError, match='入口固定'):
-        offline_entry.launch('beacon', f'{number}_run.py', {})
+        offline_entry.launch(method, f'{number}_run.py', {})
 
 
 def test_scoring_cannot_cross_experiment_entries(tmp_path, monkeypatch):

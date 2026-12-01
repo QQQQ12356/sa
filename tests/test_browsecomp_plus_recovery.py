@@ -11,7 +11,8 @@ def write_predictions(path, *rows, tail=b""):
     path.write_bytes(b"".join((json.dumps(row) + "\n").encode() for row in rows) + tail)
 
 
-def test_recovery_scores_only_recovered_questions_and_reports_original_coverage(tmp_path, monkeypatch):
+@pytest.mark.parametrize('fixed_selection', [False, True])
+def test_recovery_scores_only_recovered_questions_and_reports_original_coverage(tmp_path, monkeypatch, fixed_selection):
     benchmark = tmp_path / "benchmark"
     prepared = benchmark / "prepared"
     prepared.mkdir(parents=True)
@@ -31,6 +32,19 @@ def test_recovery_scores_only_recovered_questions_and_reports_original_coverage(
     write_json(evaluation / "overlap.json", {"excluded_ids": ["1"]})
     write_json(results / "manifest.json", dict(benchmark="browsecomp-plus", selected_ids=["0", "2", "3"],
                questions_sha256=dataset["questions_sha256"], prepared_manifest=dataset, arguments={}))
+    if fixed_selection:
+        from search_comp.evaluation.question_selection import VERSION
+
+        selection = evaluation / 'question_selection.json'
+        write_json(selection, dict(version=VERSION, benchmark='browsecomp-plus',
+            source_evaluation_dir='/plain/source', source_manifest_sha256='a' * 64,
+            questions_sha256=dataset['questions_sha256'], selected_ids=['0', '2', '3']))
+        record = read_json(evaluation / 'job.json')
+        record['settings']['generation']['limit'] = -1
+        record['settings']['question_selection_sha256'] = digest(selection)
+        write_json(evaluation / 'job.json', record)
+        write_json(results / 'manifest.json', dict(read_json(results / 'manifest.json'),
+                   question_selection_sha256=digest(selection)))
     for worker, position in enumerate((0, 2)):
         prediction = dict(id=str(position), query=rows[position]["query"], status="completed",
                           prediction="Answer", retrieved_docids=["doc"])

@@ -111,7 +111,12 @@ def recover_browsecomp_plus(*, evaluation_dir, run_name, retrieval_only, judge, 
         report_sha256 = settings.get("overlap_report_sha256")
         if report_sha256 and digest(overlap) != report_sha256:
             raise ValueError("原测试重合筛选报告 SHA256 已改变")
-    rows = select_questions(rows, args.limit, overlap)
+    selection = evaluation / "question_selection.json" if settings.get("question_selection_sha256") else None
+    if selection and (digest(selection) != settings["question_selection_sha256"]
+                      or manifest.get("question_selection_sha256") != settings["question_selection_sha256"]):
+        raise ValueError("恢复评分的固定题目清单 SHA256 已改变")
+    rows = select_questions(rows, args.limit, overlap, question_selection=selection,
+                            benchmark=args.benchmark, questions_sha256=prepared["questions_sha256"])
     selected_ids = [row["id"] for row in rows]
     if (not selected_ids or manifest.get("benchmark") != args.benchmark
             or manifest["selected_ids"] != selected_ids or manifest["questions_sha256"] != prepared["questions_sha256"]
