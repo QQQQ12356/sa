@@ -42,7 +42,9 @@ bash scripts/plain/sh/47_run_hotpotqa.sh
 
 ## 3. 生成参数
 
-表中的生成字段在 Bash 中使用 `SA_GENERATION__` 前缀。其余顶层参数包括 `SA_BENCHMARK_DIR`（已准备的数据版本）、`SA_RUN_NAME`（新评测的标签）和第 2 节的运行模式。服务侧使用 `SA_VLLM_BIN`（可执行文件）、`SA_VLLM_TP`（单副本 GPU 数，默认 1）、`SA_VLLM_GPU_MEMORY`（显存使用比例，默认 0.90）。如启用 `SA_VLLM_API_KEY`，两终端使用相同值。多副本时一端口一服务，用命令前的 `CUDA_VISIBLE_DEVICES` 分配显卡。
+表中的生成字段在 Bash 中使用 `SA_GENERATION__` 前缀。其余顶层参数包括 `SA_BENCHMARK_DIR`（已准备的数据版本）、`SA_RUN_NAME`（新评测的标签）和第 2 节的运行模式。服务侧使用 `SA_VLLM_BIN`（可执行文件）、`SA_VLLM_TP`（单副本 GPU 数，默认 1）、`VLLM_GPU_MEMORY_UTILIZATION`（显存使用比例，默认 0.90）。如启用 `SA_VLLM_API_KEY`，两终端使用相同值。多副本时一端口一服务，用命令前的 `CUDA_VISIBLE_DEVICES` 分配显卡。
+
+测试脚本通过 `VLLM_GPU_MEMORY_UTILIZATION` 设置服务显存使用比例，默认 `0.90`，可直接编辑脚本或在启动服务时传入，例如 `VLLM_GPU_MEMORY_UTILIZATION=0.70 bash scripts/baseline/sh/47_run_hotpotqa.sh serve 8030`。修改后须重启对应服务。兼容旧变量 `SA_VLLM_GPU_MEMORY`；同时设置时以新变量为准。
 
 | 字段 | 默认 | 含义 |
 |---|---|---|

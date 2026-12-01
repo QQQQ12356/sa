@@ -65,7 +65,9 @@ bash scripts/plain/sh/46_run_browsecomp_plus.sh
 | `DECODING`、`TEMPERATURE`、`TOP_P` | sample、1.0、1.0 | 采样策略、采样温度和累积概率阈值。greedy 使用温度 0 |
 | `REPETITION_PENALTY`、`GENERATION_SEED` | 1.0、42 | 重复惩罚和采样随机种子 |
 
-`SA_VLLM_BIN` 默认 `.venv-vllm/bin/vllm`，`SA_VLLM_GPU_MEMORY` 默认 0.90，`SA_VLLM_TP` 默认 1。以上从服务终端传入。可在两个终端通过环境变量 `SA_VLLM_API_KEY` 设置相同密钥。比较 BM25 和向量检索时保持模型、题集、预算和遮蔽设置一致，分别设置 `SA_RUN_NAME`。Plain 的 `SA_OVERLAP=filter` 根据训练数据移除重合题，`SA_OVERLAP_THRESHOLD` 是匹配阈值，默认 0.30。非采集训练来源可用 `off` 保留全题集；采集轨迹训练来源强制 `filter`，比较时须核对实际题目 ID。
+`SA_VLLM_BIN` 默认 `.venv-vllm/bin/vllm`，`VLLM_GPU_MEMORY_UTILIZATION` 默认 0.90，`SA_VLLM_TP` 默认 1。以上从服务终端传入。可在两个终端通过环境变量 `SA_VLLM_API_KEY` 设置相同密钥。比较 BM25 和向量检索时保持模型、题集、预算和遮蔽设置一致，分别设置 `SA_RUN_NAME`。Plain 的 `SA_OVERLAP=filter` 根据训练数据移除重合题，`SA_OVERLAP_THRESHOLD` 是匹配阈值，默认 0.30。非采集训练来源可用 `off` 保留全题集；采集轨迹训练来源强制 `filter`，比较时须核对实际题目 ID。
+
+测试脚本通过 `VLLM_GPU_MEMORY_UTILIZATION` 设置服务显存使用比例，默认 `0.90`，可直接编辑脚本或在启动服务时传入，例如 `VLLM_GPU_MEMORY_UTILIZATION=0.70 bash scripts/baseline/sh/47_run_hotpotqa.sh serve 8030`。修改后须重启对应服务。兼容旧变量 `SA_VLLM_GPU_MEMORY`；同时设置时以新变量为准。
 
 ## 4. 评分与结果
 

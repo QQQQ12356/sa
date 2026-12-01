@@ -117,7 +117,9 @@ BrowseComp-Plus SFT 默认 `SA_SYSTEM_PROMPT_MODE=by-shard`，`SA_MAIN_PROMPT_MO
 | vllm_concurrency | int；32 | 每副本并发题数，须正数；不同题的浏览器和轨迹隔离 |
 | vllm_timeout | float；300 | 单次请求超时秒数，须正且有限 |
 
-服务端环境变量 `SA_VLLM_BIN`、`SA_VLLM_GPU_MEMORY`、`SA_VLLM_TP` 和端口说明见 [32](32_browsecomp_plus_vllm.md) / [37](37_hotpotqa_vllm.md)。Beacon 本地压缩配置由训练权重读取，不通过上述服务变量配置。在线 BrowseComp 使用上游工具，逐题执行，离线检索参数不适用。
+服务端环境变量 `SA_VLLM_BIN`、`VLLM_GPU_MEMORY_UTILIZATION`、`SA_VLLM_TP` 和端口说明见 [32](32_browsecomp_plus_vllm.md) / [37](37_hotpotqa_vllm.md)。Beacon 本地压缩配置由训练权重读取，不通过上述服务变量配置。在线 BrowseComp 使用上游工具，逐题执行，离线检索参数不适用。
+
+测试脚本通过 `VLLM_GPU_MEMORY_UTILIZATION` 设置服务显存使用比例，默认 `0.90`，可直接编辑脚本或在启动服务时传入，例如 `VLLM_GPU_MEMORY_UTILIZATION=0.70 bash scripts/baseline/sh/47_run_hotpotqa.sh serve 8030`。修改后须重启对应服务。兼容旧变量 `SA_VLLM_GPU_MEMORY`；同时设置时以新变量为准。
 
 ## 5. JUDGE 裁判参数
 

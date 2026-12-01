@@ -27,6 +27,8 @@ export SA_EVALUATION_DIR=''  # 填已完成的同方法测试目录时，仅评�
 export SA_SCORE_AFTER_GENERATION=false
 
 # 逗号分隔的本机端点。修改端口时同步调整 serve PORT 命令。
+# vLLM 显存使用比例；仅 serve 模式生效，修改后需重启服务。
+export VLLM_GPU_MEMORY_UTILIZATION="${VLLM_GPU_MEMORY_UTILIZATION:-${SA_VLLM_GPU_MEMORY:-0.90}}"
 export SA_GENERATION__VLLM_URLS=http://127.0.0.1:8040/v1
 export SA_GENERATION__VLLM_CONCURRENCY=32
 export SA_GENERATION__VLLM_TIMEOUT=300

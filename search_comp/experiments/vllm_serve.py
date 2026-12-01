@@ -51,7 +51,7 @@ def serve(method, settings):
         "--served-model-name", served_name(origin), "--enable-prefix-caching",
         "--generation-config", "vllm", "--max-model-len", str(generation["max_context"]),
         "--tensor-parallel-size", os.environ.get("SA_VLLM_TP", "1"),
-        "--gpu-memory-utilization", os.environ.get("SA_VLLM_GPU_MEMORY", "0.90"),
+        "--gpu-memory-utilization", os.environ.get("VLLM_GPU_MEMORY_UTILIZATION", os.environ.get("SA_VLLM_GPU_MEMORY", "0.90")),
         "--max-num-seqs", str(generation["vllm_concurrency"]),
     ]
     if os.environ.get("SA_VLLM_API_KEY"):

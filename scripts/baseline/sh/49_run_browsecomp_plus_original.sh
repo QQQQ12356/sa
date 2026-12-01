@@ -39,6 +39,8 @@ export SA_GENERATION__TOOL_CALL_RETRIES=1
 export SA_GENERATION__ALLOW_VISIT=false  # 此入口固定读取能力；48/49 仅搜索，50/51 可阅读全文。
 
 # 推理端口支持逗号分隔的本机副本。每个副本最多同时处理 32 题。
+# vLLM 显存使用比例；仅 serve 模式生效，修改后需重启服务。
+export VLLM_GPU_MEMORY_UTILIZATION="${VLLM_GPU_MEMORY_UTILIZATION:-${SA_VLLM_GPU_MEMORY:-0.90}}"
 export SA_GENERATION__VLLM_URLS=http://127.0.0.1:8010/v1
 export SA_GENERATION__VLLM_CONCURRENCY=32
 export SA_GENERATION__VLLM_TIMEOUT=300
