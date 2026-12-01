@@ -56,6 +56,7 @@ export SA_GENERATION__GENERATION_SEED=42
 export SA_GENERATION__RETRIEVER=bm25
 export SA_GENERATION__VECTOR_INDEX_DIR=''  # 本地向量模式填 33 的输出目录。
 export SA_GENERATION__EMBEDDING_MODEL_PATH=''  # 本地向量模式填匹配的 Qwen3-Embedding-8B。
+# 进程内逻辑编号：CUDA_VISIBLE_DEVICES=3 时仍填 cuda:0；多 worker 也用 cuda:0。
 export SA_GENERATION__EMBEDDING_DEVICE=cuda:0
 export SA_GENERATION__VERIFY_INDEX=true
 export SA_GENERATION__TITLE_WEIGHT=1.0  # 仅旧版或自定义语料的 SQLite BM25 使用。

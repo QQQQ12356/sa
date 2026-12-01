@@ -1,5 +1,6 @@
 """Qwen3-Embedding-8B query encoding and exact vector search over BrowseComp-Plus."""
 import json
+import os
 from pathlib import Path
 import pickle
 
@@ -52,15 +53,40 @@ def model_identity(directory):
     return dict(repo_id=MODEL_REPO, revision=manifest["revision"], manifest_sha256=digest(metadata))
 
 
+
+def validate_embedding_device(device):
+    """Validate process-local CUDA ordinals before loading embedding weights."""
+    import torch
+
+    try:
+        selected = torch.device(device)
+    except (RuntimeError, ValueError) as error:
+        raise ValueError("EMBEDDING_DEVICE must be cpu or cuda[:ordinal]") from error
+    if selected.type not in {"cpu", "cuda"}:
+        raise ValueError("EMBEDDING_DEVICE must be cpu or cuda[:ordinal]")
+    if selected.type == "cuda":
+        count = torch.cuda.device_count()
+        ordinal = selected.index
+        if count == 0 or ordinal is not None and ordinal >= count:
+            visible = os.environ.get("CUDA_VISIBLE_DEVICES", "<unset>")
+            raise ValueError(
+                f"Invalid EMBEDDING_DEVICE={device!r}: this process sees {count} CUDA devices "
+                f"(CUDA_VISIBLE_DEVICES={visible!r}). CUDA ordinals are process-local, not physical GPU IDs. "
+                "For example, CUDA_VISIBLE_DEVICES=3 exposes physical GPU 3 as cuda:0. "
+                "Each evaluation worker sees one GPU: use SA_GENERATION__EMBEDDING_DEVICE=cuda:0; "
+                "use cpu for CPU query encoding. Check the scheduler GPU allocation if no CUDA device is visible."
+            )
+    return selected
+
+
 class Encoder:
     def __init__(self, directory, device):
         import torch
-        from transformers import AutoModel, AutoTokenizer
 
         self.torch = torch
-        self.device = torch.device(device)
-        if self.device.type not in {"cpu", "cuda"}:
-            raise ValueError("embedding device must be cpu or cuda[:ordinal]")
+        self.device = validate_embedding_device(device)
+        from transformers import AutoModel, AutoTokenizer
+
         self.tokenizer = AutoTokenizer.from_pretrained(directory, local_files_only=True, padding_side="left")
         dtype = torch.float16 if self.device.type == "cuda" else torch.float32
         self.model = AutoModel.from_pretrained(directory, local_files_only=True, torch_dtype=dtype)

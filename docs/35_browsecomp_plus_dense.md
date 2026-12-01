@@ -89,3 +89,28 @@ export SA_GENERATION__EMBEDDING_DEVICE=cuda:0
 - 遇到语料摘要或文档 ID 不匹配，检查 31 和 33 的 `SA_VERSION`、评测 `SA_BENCHMARK_DIR` 以及向量目录。自定义语料使用 `encode` 生成自身的向量索引。
 - 模型快照不匹配时，恢复构建向量用的模型目录或使用新 profile 重新准备。评测中的 `SA_MODEL_PATH` 或 `SA_TRAINING_RUN` 仍负责选择作答模型。
 - GPU 显存不足时，先降准备阶段的 `SA_BATCH_SIZE`。评测阶段可让查询编码使用 CPU，或使用能同时容纳 Agent 与 embedding 模型的 GPU。
+
+### CUDA 设备编号越界
+
+若调用栈位于 `Encoder` 的 `self.model.to(self.device)`，并提示 `invalid device ordinal`，检查查询编码器的逻辑 GPU 编号。`CUDA_VISIBLE_DEVICES` 会重新编号：
+
+```bash
+# 仅让进程看到物理 GPU 3，进程中的它是 cuda:0。
+export CUDA_VISIBLE_DEVICES=3
+export SA_GENERATION__EMBEDDING_DEVICE=cuda:0
+
+# 多副本：各 worker 单独看到一张卡，各自仍使用 cuda:0。
+export CUDA_VISIBLE_DEVICES=3,5
+export SA_GENERATION__NUM_WORKERS=2
+export SA_GENERATION__EMBEDDING_DEVICE=cuda:0
+```
+
+将配置写入对应 SH 再运行。单 worker 同时可见多张卡时，可用逻辑 `cuda:1` 选择列表中的第二张卡；多 worker 会收窄每个子进程的可见卡列表，不支持这种跨卡指定。`cpu` 始终表示 CPU 查询编码。单卡同时加载 Beacon 与 8B embedding 可能需要较大显存，设备编号校验通过并不代表显存一定够用。
+
+在同一 GPU 作业和环境中，可检查：
+
+```bash
+python -c 'import os, torch; print("visible:", os.getenv("CUDA_VISIBLE_DEVICES")); print("count:", torch.cuda.device_count())'
+```
+
+若可见设备数为 0，请先检查调度器 GPU 分配及当前 CUDA 环境。加载器现会在读取 embedding 权重前明确报告可见卡数量、可见列表和逻辑编号规则。

@@ -392,6 +392,15 @@ def run_vllm_phase(args, output, rows, manifest, index_metadata=None, prompt=Non
 
 def worker_command(args, output, rank, count):
     """Children only generate: preparation, merging and scoring belong to the parent."""
+    # Each subprocess is restricted to one GPU and therefore only has cuda:0.
+    # Do not silently reinterpret a requested shared/dedicated embedding GPU.
+    if ((count > 1 or args.num_workers > 1) and getattr(args, "retriever", "bm25") == DENSE_BACKEND
+            and args.embedding_device not in {"cpu", "cuda", "cuda:0"}):
+        raise ValueError(
+            "Multi-worker dense retrieval exposes one GPU per worker. "
+            "Set SA_GENERATION__EMBEDDING_DEVICE=cuda:0 (or cpu), "
+            "and select physical GPUs with CUDA_VISIBLE_DEVICES."
+        )
     model, kind = resolve_checkpoint(args.run_dir, args.model, args.kind)
     command = [sys.executable, "-m", "search_comp.workflows.offline_benchmark", "run"]
     excluded = {"action", "output_dir", "num_workers", "shard_index", "shard_count",
