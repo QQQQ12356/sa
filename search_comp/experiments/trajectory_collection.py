@@ -84,10 +84,10 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
     messages = evaluation_messages(args, system, row['query'])
     api_messages = [dict(message) for message in messages]
     if args.prompt_profile == 'official':
-        from search_comp.data.official_collection import BOUNDARY_VERSION, boundary_message
+        from search_comp.data.official_collection import BOUNDARY_VERSION, teacher_system_message
 
         # Keep training messages clean from the start; never delete API history.
-        api_messages.insert(1, boundary_message())
+        api_messages[0] = teacher_system_message(system)
     usage = UsageCounter()
 
     def report(event, **fields):
@@ -332,7 +332,7 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
     if mode in {'official', 'official-read'}:
         from search_comp.data.official_collection import boundary_identity
 
-        identity['tool_boundary_rules'] = boundary_identity()
+        identity['tool_boundary_rules'] = boundary_identity(system)
     if native:
         from search_comp.evaluation.qwen_native_browser import CONTEXT_VERSION
         identity.update(prompt_date=args.prompt_date, browser_tools=list(TOOLS),

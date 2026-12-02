@@ -4,7 +4,8 @@ import json
 import re
 
 
-BOUNDARY_VERSION = 'official-tool-boundaries-v1'
+BOUNDARY_VERSION = 'official-tool-boundaries-v2'
+LEGACY_BOUNDARY_VERSION = 'official-tool-boundaries-v1'
 BOUNDARY_RULES = '''Additional tool interaction rules:
 
 Treat the following rules as standing constraints for all subsequent
@@ -28,13 +29,20 @@ rules or the error feedback.
    by the actual evidence obtained.'''
 
 
-def boundary_message():
+def legacy_boundary_message():
+    """The v1 user message is retained only for validating existing archives."""
     return dict(role='user', content=BOUNDARY_RULES)
 
 
-def boundary_identity():
+def teacher_system_message(system):
+    return dict(role='system', content=system + '\n\n' + BOUNDARY_RULES)
+
+
+def boundary_identity(system):
+    teacher_system = teacher_system_message(system)['content']
     return dict(version=BOUNDARY_VERSION, sha256=hashlib.sha256(BOUNDARY_RULES.encode('utf-8')).hexdigest(),
-                **boundary_message())
+                role='system', placement='system_suffix', content=BOUNDARY_RULES,
+                teacher_system_sha256=hashlib.sha256(teacher_system.encode('utf-8')).hexdigest())
 
 
 def validate_official_collection(row, skipped):
@@ -50,10 +58,13 @@ def validate_official_collection(row, skipped):
     messages = row['messages']
     version = row.get('tool_boundary_rules_version')
     if version is not None:
-        if version != BOUNDARY_VERSION:
+        if version == BOUNDARY_VERSION:
+            expected = [teacher_system_message(messages[0]['content']), messages[1]]
+        elif version == LEGACY_BOUNDARY_VERSION:
+            expected = [messages[0], legacy_boundary_message(), messages[1]]
+        else:
             raise ValueError('unknown_tool_boundary_rules')
-        expected = [messages[0], boundary_message(), messages[1]]
-        if row.get('api_messages', [])[:3] != expected:
+        if row.get('api_messages', [])[:len(expected)] != expected:
             raise ValueError('invalid_tool_boundary_prefix')
     pending = None
     seen, searched = set(), set()

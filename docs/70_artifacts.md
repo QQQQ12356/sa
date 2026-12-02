@@ -2,7 +2,7 @@
 
 official/official-read 的恢复记录仍保存于原采集目录。含错误反馈的消息带 `tool_call_error` 元数据，原始错误输出保留；`recovered_tool_errors` 与 `tool_error_counts` 记录反馈次数，progress.json/summary.json 汇总本次运行。新参数记入 collection.json、identity_history.json 和 job 配置，旧数据库无需迁移。修正后完整轨迹可以判分，但训练准备在 rejected.jsonl 中记录 `recovered_tool_errors_excluded_from_training` 并过滤这类样本。字段语义和旧数据续收操作见 [22 调用错误恢复](22_trajectory_collection.md#31-official--official-read-的调用错误恢复)。
 
-36/37 的固定边界指引仅保存在 api_messages，训练 messages 从生成时即排除这条专用 user 消息。collection.json、配置历史和 job 归档 tool_boundary_rules 的版本、SHA256 和完整文本，逐题保存 tool_boundary_rules_version。新恢复反馈标记 version=2，索引以干净 messages 为准，旧 v1 反馈可校验。原始 API 历史不会因训练导出清理而删除或重写。39/40 会拒绝旧记录中的无真实检索、未知数字引用或混合协议；不会自动改写旧数据库状态、verdict 或已生成 prepared 文件。详细规则见 [22 固定边界指引](22_trajectory_collection.md#34-固定-user-边界指引api-前缀和训练导出)。
+36/37 新采集使用 official-tool-boundaries-v2：api_messages[0] 为原始 system 加固定规则，messages[0] 为原始 system；不插入额外 user 指引。collection.json、历史和 job 的 tool_boundary_rules 保存规则版本、文本、SHA256、role=system、placement=system_suffix，以及完整教师 system 的 teacher_system_sha256；collection.json.system 仍为基础 system。逐题版本字段用于区分 v2 与旧版 v1 user 指引，不把旧 API 历史转换或重写。恢复反馈自身的 version=2 是独立版本号，索引仍以 messages 为准。39/40 继续检查协议和证据，不自动改写旧状态、verdict 或 prepared 文件。详细规则见 [22 教师 system 边界指引](22_trajectory_collection.md#34-教师-system-边界指引api-前缀和训练导出)。
 
 41 的默认目录为 `collections/qwen-native/flash_browser_tools/`；归档保存 baseline 基础 system、提示词日期、浏览器 schema、实际 API tools、上下文策略、检索配置和高亮资源指纹。`api_messages` 保留 DeepSeek 原生调用历史，`messages` 为 `qwen-native-browser-v1` 结构化轨迹。prepared manifest 另存 native_system、native_encoding、native_environment，Plain/Beacon 训练和 46 据此核对模板及环境。旧 v3 API 记录可转换，但旧文本 prepared 须重建为新版本；默认新名称为 `qwen_native_v1_flash_qwen35_L16384_s42`。完整字段见 [22 采集手册](22_trajectory_collection.md)。
 

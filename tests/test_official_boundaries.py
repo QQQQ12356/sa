@@ -5,7 +5,10 @@ from types import SimpleNamespace
 import pytest
 
 from search_comp.data.collected import normalize_collected
-from search_comp.data.official_collection import BOUNDARY_RULES, BOUNDARY_VERSION, boundary_message
+from search_comp.data.official_collection import (
+    BOUNDARY_RULES, BOUNDARY_VERSION, LEGACY_BOUNDARY_VERSION,
+    legacy_boundary_message, teacher_system_message,
+)
 from search_comp.data.openseeker import validate
 from search_comp.data.tool_recovery import RecoverableToolError, feedback, official_calls
 from search_comp.experiments.trajectory_collection import collect_one
@@ -62,7 +65,7 @@ def test_entire_mixed_turn_is_rejected_then_corrected(bad, code):
     assert row['tool_error_counts'] == {code: 1}
     assert row['messages'][3]['tool_call_error']['version'] == 2
     assert row['messages'][2]['content'] == bad
-    assert snapshots[1][3]['content'] == bad
+    assert snapshots[1][2]['content'] == bad
     validate(row)
     # Disabling recovery still enforces the strict protocol and executes nothing.
     failed, _ = rollout([bad], total=0)
@@ -74,15 +77,17 @@ def test_fixed_prefix_is_append_only_and_absent_from_training_messages():
     row, snapshots = rollout([CALL, FINAL])
     other, other_snapshots = rollout([CALL, FINAL], question='Another question?')
     assert row['status'] == other['status'] == 'completed'
-    assert snapshots[0][:2] == other_snapshots[0][:2]
-    assert snapshots[0][1] == boundary_message()
-    assert snapshots[0][2]['content'] != other_snapshots[0][2]['content']
+    assert snapshots[0][0] == other_snapshots[0][0]
+    assert snapshots[0][0] == teacher_system_message('unchanged system')
+    assert len(snapshots[0]) == 2
+    assert snapshots[0][1]['content'] != other_snapshots[0][1]['content']
     assert snapshots[1][:len(snapshots[0])] == snapshots[0]
     assert row['api_messages'][:len(snapshots[1])] == snapshots[1]
     assert row['tool_boundary_rules_version'] == BOUNDARY_VERSION
-    assert sum(m['content'] == BOUNDARY_RULES for m in row['api_messages']) == 1
-    assert all(m['content'] != BOUNDARY_RULES for m in row['messages'])
-    assert row['messages'][1] == row['api_messages'][2]
+    assert sum(BOUNDARY_RULES in m['content'] for m in row['api_messages']) == 1
+    assert all(BOUNDARY_RULES not in m['content'] for m in row['messages'])
+    assert row['messages'][0] == dict(role='system', content='unchanged system')
+    assert row['messages'][1] == row['api_messages'][1]
     verified = dict(row, correctness='Correct', judge_score=1)
     assert normalize_collected(verified)['messages'] == row['messages']
 
@@ -109,7 +114,7 @@ def test_empty_search_and_unseen_final_citations_fail():
 def test_legacy_clean_records_pass_but_dirty_training_records_are_rejected():
     row, _ = rollout([CALL, FINAL])
     row.pop('tool_boundary_rules_version')
-    row['api_messages'].pop(1)
+    row['api_messages'][0] = dict(row['messages'][0])
     validate(row)
     row.update(correctness='Correct', judge_score=1)
     normalize_collected(row)
@@ -122,14 +127,14 @@ def test_old_feedback_format_remains_verifiable():
     row, _ = rollout(['<tool_call>{bad}</tool_call>', CALL, FINAL])
     row['messages'][3] = feedback('invalid_tool_call', 2, version=1)
     row.pop('tool_boundary_rules_version')
-    row['api_messages'].pop(1)
+    row['api_messages'][0] = dict(row['messages'][0])
     validate(row)
 
 
 def test_modified_boundary_prefix_is_rejected_without_touching_training_indices():
     row, _ = rollout(['<tool_call>{bad}</tool_call>', CALL, FINAL])
     assert row['messages'][3]['tool_call_error']['assistant_index'] == 2
-    row['api_messages'][1]['content'] += '\nchanged'
+    row['api_messages'][0]['content'] += '\nchanged'
     with pytest.raises(ValueError, match='invalid_tool_boundary_prefix'):
         validate(row)
 
@@ -147,3 +152,75 @@ def test_api_reasoning_is_separate_from_executable_content():
     assert len(message_calls(row['messages'][2], 'research-original')) == 1
     assert message_calls(row['messages'][-1], 'research-original') == []
     validate(row)
+
+
+def test_v1_user_boundary_archive_remains_unchanged_and_trainable():
+    row, _ = rollout([CALL, FINAL])
+    row['tool_boundary_rules_version'] = LEGACY_BOUNDARY_VERSION
+    row['api_messages'][0] = dict(row['messages'][0])
+    row['api_messages'].insert(1, legacy_boundary_message())
+    original = copy.deepcopy(row)
+    validate(row)
+    verified = dict(row, correctness='Correct', judge_score=1)
+    normalize_collected(verified)
+    assert row == original
+
+
+@pytest.mark.parametrize('version', [BOUNDARY_VERSION, LEGACY_BOUNDARY_VERSION])
+def test_each_boundary_version_rejects_the_other_layout(version):
+    row, _ = rollout([CALL, FINAL])
+    if version == BOUNDARY_VERSION:
+        row['api_messages'][0] = dict(row['messages'][0])
+        row['api_messages'].insert(1, legacy_boundary_message())
+    else:
+        row['tool_boundary_rules_version'] = LEGACY_BOUNDARY_VERSION
+    with pytest.raises(ValueError, match='invalid_tool_boundary_prefix'):
+        validate(row)
+
+
+def test_training_system_cannot_be_replaced_with_teacher_system():
+    row, _ = rollout([CALL, FINAL])
+    row['messages'][0] = dict(row['api_messages'][0])
+    with pytest.raises(ValueError, match='invalid_tool_boundary_prefix'):
+        validate(row)
+
+
+def test_training_encoding_contains_original_system_without_boundary_rules():
+    from search_comp.data.openseeker import encode
+
+    row, _ = rollout([CALL, FINAL])
+    tokenizer = SimpleNamespace(encode=lambda text, **kwargs: list(map(ord, text)))
+    encoded = encode(row['messages'], tokenizer, call_protocol='research-original')
+    rendered = ''.join(map(chr, encoded['input_ids']))
+    assert 'unchanged system' in rendered
+    assert BOUNDARY_RULES not in rendered
+
+
+def test_v1_state_can_resume_with_v2_without_rewriting_completed_history(tmp_path):
+    import json
+    from search_comp.data.official_collection import boundary_identity
+    from search_comp.experiments.collection_store import CollectionStore
+
+    row, _ = rollout([CALL, FINAL])
+    row['tool_boundary_rules_version'] = LEGACY_BOUNDARY_VERSION
+    row['api_messages'][0] = dict(row['messages'][0])
+    row['api_messages'].insert(1, legacy_boundary_message())
+    identity = dict(source=row['source'], mode='official-read', system=row['messages'][0]['content'],
+                    tool_boundary_rules=dict(version=LEGACY_BOUNDARY_VERSION, **legacy_boundary_message()))
+    filename = tmp_path / 'state.sqlite'
+    store = CollectionStore(filename, identity)
+    store.add([dict(id='q1', query=row['question'], answer='Paris')])
+    key, _ = store.candidates(False)[0]
+    store.claim(key)
+    store.finish(key, row)
+    store.close()
+    store = CollectionStore(filename, dict(identity, tool_boundary_rules=boundary_identity(identity['system'])))
+    try:
+        assert store.count() == 1 and not store.candidates(True)
+        saved = json.loads(store.db.execute('SELECT result FROM questions').fetchone()[0])
+        assert saved['tool_boundary_rules_version'] == LEGACY_BOUNDARY_VERSION
+        assert saved['api_messages'] == row['api_messages']
+        assert len(store.history()) == 2
+        validate(saved)
+    finally:
+        store.close()

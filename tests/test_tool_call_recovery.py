@@ -53,9 +53,9 @@ def test_corrected_call_preserves_history_and_passes_validation(bad):
     assert row['generated_tokens'] == 30
     assert tools.execute.call_count == 1
     assert snapshots[1][:len(snapshots[0])] == snapshots[0]
-    assert snapshots[1][3]['content'] == bad
-    assert 'No tool was executed' in snapshots[1][4]['content']
-    assert set(snapshots[1][4]) == {'role', 'content'}
+    assert snapshots[1][2]['content'] == bad
+    assert 'No tool was executed' in snapshots[1][3]['content']
+    assert set(snapshots[1][3]) == {'role', 'content'}
     validate(row)
     row.update(correctness='Correct', judge_score=1)
     with pytest.raises(ValueError, match='recovered_tool_errors_excluded_from_training'):
