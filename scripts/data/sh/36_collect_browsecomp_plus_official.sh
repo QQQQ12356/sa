@@ -36,8 +36,8 @@ export SA_WORKERS='8'
 export SA_PROGRESS_INTERVAL='10'
 
 # API 历史逐轮只追加，原始 content/reasoning_content 不改写；DeepSeek 自动复用前缀缓存。
-# 教师 API 的 system 自动追加固定边界规则（v2）；训练/评测仍用原始 system。
-# 旧 v1 user 指引历史按版本读取，不重写；对比规则位置请使用新 PROFILE。
+# 教师 system 自动追加固定边界规则（v3），重点禁止 mixed_tool_protocol；训练/评测仍用原始 system。
+# 旧 v1 user/v2 system 指引按版本读取，不重写；对比版本请使用新 PROFILE。
 # 严格拒绝自写工具结果/混合协议；最终须有真实搜索，数字引用须来自工具观测。
 # 无需缓存开关；命中量以服务端 usage 为准，不能保证每次请求全部命中。
 

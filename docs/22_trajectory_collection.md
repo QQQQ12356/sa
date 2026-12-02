@@ -201,6 +201,8 @@ export SA_VERIFY_INDEX='true'
 
 36/37 自动把固定英文边界规则追加到**教师 API 专用的 system**，无需新增 SH 参数；训练与评测共用的原始 system 生成函数保持不变。34/35/38/41 不加入这些规则。指引规定每轮最多一个调用、调用后立即结束、只允许环境返回结果、禁止混合协议、只依据真实证据、收到拒绝后直接修正、最终遵守原回答格式；同时要求将规则作为默认约束静默执行，不确认、复述或在推理/答案中讨论。完整英文文本在 `search_comp/data/official_collection.py` 的 BOUNDARY_RULES 中集中维护。
 
+当前 v3 特别强调 mixed_tool_protocol：给出唯一合法的 JSON 调用示例，明确禁止 DSML、function/parameter、invoke、call 等混合封装；即使 JSON 调用正确，只要后接 DSML 或其他结束标签，整轮仍无效且不会执行。工具调用轮次必须在 `</tool_call>` 处结束，不追加说明、结果或第二个调用。收到该错误后应重新生成整个合法调用，避免继续修补或重复错误协议。只展示一个合法示例和禁止标记，不提供完整的错误交互示范。
+
 API 和训练历史从初始化时就分开：
 
 ```text
@@ -208,19 +210,19 @@ api_messages: 教师 system（原始 system + 两个换行 + 固定边界规则�
 messages:     原始 system → 原始 user 问题 → 后续交互
 ```
 
-原始 system 文本和问题正文不变，只为 API 新建合成后的 system 消息，不在原消息对象上追加规则。规则每题只合成一次，没有题号、时间、计数等动态内容；不再插入单独 user 指引消息。后续请求只追加模型输出、错误反馈和实际工具结果，不修改 system、不重排或摘要旧消息；HTTP 重试仍复用同一序列化请求体。从 v1 user 指引切换到 v2 system 规则会改变首轮前缀，但同版本固定 system 仍保留跨题及后续轮次的前缀复用条件，不能保证命中率不变或协议遵从度一定提高。先用 1–5 题检查实际效果。
+原始 system 文本和问题正文不变，只为 API 新建合成后的 system 消息，不在原消息对象上追加规则。规则每题只合成一次，没有题号、时间、计数等动态内容；不再插入单独 user 指引消息。后续请求只追加模型输出、错误反馈和实际工具结果，不修改 system、不重排或摘要旧消息；HTTP 重试仍复用同一序列化请求体。v1 为 user 指引，v2 为 system 指引，v3 在 system 中强化混合协议约束；版本切换会改变首轮前缀，同版本仍保留前缀复用条件，不能保证命中率不变或遵从度一定提高。先用 1–5 题检查实际效果。
 
 训练 messages 从初始化时就使用原始 system，无需最终删除规则或重算反馈索引。禁止用字符串替换清理整个数据集；问题、文档或模型输出里的相同文字不应被删除。api_messages/api_responses 永久保留教师实际输入输出，教师 system 中的规则不会因训练导出而删除或覆盖。学生训练与原始 official 评测仍使用同一基础 system，教师额外规则属于明确的输入差异。
 
 | 归档字段 | 含义 |
 |---|---|
 | `collection.json.system` | 原始基础 system，仍用于任务身份和训练；不是合成后的教师 system |
-| `collection.json.tool_boundary_rules` | 保存 version、规则文本 content 及其 SHA256；v2 的 role=system、placement=system_suffix，teacher_system_sha256 为完整合成 system 的哈希；历史与 job 设置同样保存 |
-| 逐题 `tool_boundary_rules_version` | 新记录为 official-tool-boundaries-v2；v1 表示旧版独立 user 指引；更早记录可缺失 |
-| `api_messages` | v2 首条为完整教师 system，第二条为原问题；v1 保持旧的 system/user 指引/user 问题布局，校验器按版本检查 |
+| `collection.json.tool_boundary_rules` | 保存 version、规则文本 content 及其 SHA256；v2/v3 的 role=system、placement=system_suffix，teacher_system_sha256 为完整合成 system 的哈希；历史与 job 设置同样保存 |
+| 逐题 `tool_boundary_rules_version` | 新记录为 official-tool-boundaries-v3；v2 表示旧版 system 指引，v1 表示旧版独立 user 指引；更早记录可缺失 |
+| `api_messages` | v2/v3 首条为各版本对应的完整教师 system，第二条为原问题；v1 保持 system/user 指引/user 问题布局，校验器核对版本和原始文本 |
 | `messages` | 始终保留原始 system，不含专用指引；反馈 assistant_index 以此历史编号 |
 
-v1 原始 API 历史不迁移成 v2，不会被导出过程重写；39/40 可以按版本读取，旧版无指引字段的记录也可读取，但都须符合当前协议及证据规则。版本与实际消息布局不符会报 invalid_tool_boundary_prefix。旧状态库可沿用原 PROFILE，新增尝试使用 v2，完整旧记录继续按原规则复用，不自动重采；比较规则位置的效果时应新建 PROFILE，以免混合两种教师输入。含错误恢复的轨迹仍由 40 过滤。
+v1/v2 的原始规则文本与 API 历史均保留，不迁移或重写成 v3；39/40 按版本读取，更早无指引字段的记录也可读取，但均须符合当前协议及证据规则。版本与实际前缀不符会报 invalid_tool_boundary_prefix。旧状态库可沿用原 PROFILE，新增尝试使用 v3，完整旧记录继续复用，不自动重采；比较规则版本效果应新建 PROFILE，避免混合教师输入。含错误恢复的轨迹仍由 40 过滤。
 
 采集、39 判分前和 40 训练准备均重新检查未拒绝 assistant 的完整可执行正文，而不只是抽出一个合法调用。新记录另保留 API reasoning_content 元数据，以便将独立推理字段与正文区分；训练 content 仍使用原来的 think 包装，工具计数只解析真正正文。真实工具观测须为匹配调用的 user/tool_response JSON，搜索文档和读取文档的结构与 docid 对应关系均须合法。此检查不验证最终文字是否在语义上得到文档支持，也不强制最终每句话都带引用。
 

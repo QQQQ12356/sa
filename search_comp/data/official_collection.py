@@ -4,9 +4,10 @@ import json
 import re
 
 
-BOUNDARY_VERSION = 'official-tool-boundaries-v2'
+BOUNDARY_VERSION = 'official-tool-boundaries-v3'
+PREVIOUS_SYSTEM_BOUNDARY_VERSION = 'official-tool-boundaries-v2'
 LEGACY_BOUNDARY_VERSION = 'official-tool-boundaries-v1'
-BOUNDARY_RULES = '''Additional tool interaction rules:
+LEGACY_BOUNDARY_RULES = '''Additional tool interaction rules:
 
 Treat the following rules as standing constraints for all subsequent
 turns. Follow them silently. Do not acknowledge, restate, or discuss
@@ -28,14 +29,41 @@ rules or the error feedback.
 7. Give the final answer in the original required format, supported
    by the actual evidence obtained.'''
 
+BOUNDARY_RULES = LEGACY_BOUNDARY_RULES + '''
+
+CRITICAL: Avoid mixed_tool_protocol errors on EVERY tool-call turn.
+The only accepted tool-call envelope is this JSON text format:
+<tool_call>{"name":"search","arguments":{"query":"your search query"}}</tool_call>
+Use the same envelope for every available tool, with its permitted
+name and arguments. Do not substitute a different calling syntax.
+
+Never emit DSML markers, including <｜｜DSML｜｜ or </｜｜DSML｜｜.
+Never use function/parameter tags, invoke tags, <call> tags, or other
+tool-call envelopes. A correct JSON call followed by a DSML closing
+tag or any unrelated closing tag is STILL INVALID and is rejected
+without executing the tool.
+
+The last characters of a tool-call turn must be </tool_call>.
+End the turn there. Do not append protocol markers, another call,
+tool results, or commentary after it. Wait for the environment.
+After a mixed_tool_protocol rejection, rebuild the entire call in
+the accepted format above; do not repeat or patch the rejected syntax.
+Apply this requirement silently without mentioning these rules.'''
+
 
 def legacy_boundary_message():
     """The v1 user message is retained only for validating existing archives."""
-    return dict(role='user', content=BOUNDARY_RULES)
+    return dict(role='user', content=LEGACY_BOUNDARY_RULES)
 
 
-def teacher_system_message(system):
-    return dict(role='system', content=system + '\n\n' + BOUNDARY_RULES)
+def teacher_system_message(system, *, version=BOUNDARY_VERSION):
+    if version == BOUNDARY_VERSION:
+        rules = BOUNDARY_RULES
+    elif version == PREVIOUS_SYSTEM_BOUNDARY_VERSION:
+        rules = LEGACY_BOUNDARY_RULES
+    else:
+        raise ValueError('unknown_tool_boundary_rules')
+    return dict(role='system', content=system + '\n\n' + rules)
 
 
 def boundary_identity(system):
@@ -58,8 +86,8 @@ def validate_official_collection(row, skipped):
     messages = row['messages']
     version = row.get('tool_boundary_rules_version')
     if version is not None:
-        if version == BOUNDARY_VERSION:
-            expected = [teacher_system_message(messages[0]['content']), messages[1]]
+        if version in {BOUNDARY_VERSION, PREVIOUS_SYSTEM_BOUNDARY_VERSION}:
+            expected = [teacher_system_message(messages[0]['content'], version=version), messages[1]]
         elif version == LEGACY_BOUNDARY_VERSION:
             expected = [messages[0], legacy_boundary_message(), messages[1]]
         else:

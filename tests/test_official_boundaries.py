@@ -6,7 +6,7 @@ import pytest
 
 from search_comp.data.collected import normalize_collected
 from search_comp.data.official_collection import (
-    BOUNDARY_RULES, BOUNDARY_VERSION, LEGACY_BOUNDARY_VERSION,
+    BOUNDARY_RULES, BOUNDARY_VERSION, LEGACY_BOUNDARY_VERSION, PREVIOUS_SYSTEM_BOUNDARY_VERSION,
     legacy_boundary_message, teacher_system_message,
 )
 from search_comp.data.openseeker import validate
@@ -164,6 +164,33 @@ def test_v1_user_boundary_archive_remains_unchanged_and_trainable():
     verified = dict(row, correctness='Correct', judge_score=1)
     normalize_collected(verified)
     assert row == original
+
+
+def test_v2_system_boundary_archive_remains_unchanged_and_trainable():
+    import hashlib
+
+    row, _ = rollout([CALL, FINAL])
+    row['tool_boundary_rules_version'] = PREVIOUS_SYSTEM_BOUNDARY_VERSION
+    row['api_messages'][0] = teacher_system_message(row['messages'][0]['content'],
+                                                   version=PREVIOUS_SYSTEM_BOUNDARY_VERSION)
+    original = copy.deepcopy(row)
+    validate(row)
+    normalize_collected(dict(row, correctness='Correct', judge_score=1))
+    assert row == original
+    assert hashlib.sha256(legacy_boundary_message()['content'].encode()).hexdigest() == (
+        'f09ac3698844d27308397cf101321dc2c861d726afb32565e619cff868f52f9c')
+
+
+def test_v3_emphasizes_the_exact_call_format_and_rejects_v2_prefix():
+    row, _ = rollout([CALL, FINAL])
+    system = row['api_messages'][0]['content']
+    assert 'CRITICAL: Avoid mixed_tool_protocol' in system
+    assert '<tool_call>{"name":"search","arguments":{"query":"your search query"}}</tool_call>' in system
+    assert 'STILL INVALID' in system and 'last characters of a tool-call turn' in system
+    row['api_messages'][0] = teacher_system_message(row['messages'][0]['content'],
+                                                   version=PREVIOUS_SYSTEM_BOUNDARY_VERSION)
+    with pytest.raises(ValueError, match='invalid_tool_boundary_prefix'):
+        validate(row)
 
 
 @pytest.mark.parametrize('version', [BOUNDARY_VERSION, LEGACY_BOUNDARY_VERSION])

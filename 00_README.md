@@ -24,7 +24,7 @@ DeepSeek 采集 qwen-native BCP 轨迹：编辑 `scripts/data/sh/41_collect_brow
 
 ## 文档导航
 
-36/37 的固定边界规则现在追加到教师 API 专用 system（v2），要求静默遵守、单次调用后等待真实结果；训练与评测的原始 system 不变。旧 v1 user 指引历史保持原样兼容读取，严格协议及真实证据检查继续生效。缓存条件、归档和版本切换步骤集中见 [22 教师 system 边界指引](docs/22_trajectory_collection.md#34-教师-system-边界指引api-前缀和训练导出)。
+36/37 的固定边界规则追加到教师 API 专用 system（当前 v3），重点强调 mixed_tool_protocol：唯一合法 JSON 调用、禁止 DSML/其他封装及多余结束标签，调用后立即等待结果；规则静默生效，训练与评测的原始 system 不变。旧 v1 user/v2 system 指引保持原样兼容读取。缓存、归档和切换步骤集中见 [22 教师 system 边界指引](docs/22_trajectory_collection.md#34-教师-system-边界指引api-前缀和训练导出)。
 
 按用途保留以下核心文档，参数含义以参数手册与对应专题为准；每份 Bash 脚本列出该入口的实际默认值。
 
