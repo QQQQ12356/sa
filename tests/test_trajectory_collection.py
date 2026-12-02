@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import runpy
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -256,7 +258,51 @@ class CollectionTests(unittest.TestCase):
                 with tc.collection_lock(self.directory):
                     pass
             self.assertTrue((self.directory / 'collection.lock').exists())
-        self.assertFalse((self.directory / 'collection.lock').exists())
+        # The file remains, but ownership ends when the descriptor is closed.
+        with tc.collection_lock(self.directory):
+            pass
+
+    def test_hard_exit_preserves_jsonl_and_resumes_only_unfinished_questions(self):
+        script = '''
+import os
+import sys
+from pathlib import Path
+from search_comp.experiments.collection_store import CollectionStore, collection_lock
+from search_comp.data.openseeker import question_key
+directory = Path(sys.argv[1])
+with collection_lock(directory):
+    store = CollectionStore(directory / 'state.sqlite', dict(mode='official'))
+    store.add([dict(id=str(i), query=f'Question {i}?', answer='Paris') for i in range(3)])
+    for i in range(2):
+        key = question_key(f'Question {i}?')
+        store.claim(key)
+        store.finish(key, dict(status='completed', id=str(i)), directory=directory)
+    store.claim(question_key('Question 2?'))
+    os._exit(0)
+'''
+        subprocess.run([sys.executable, '-c', script, str(self.directory)],
+                       check=True, timeout=30, cwd=ROOT)
+        filename = self.directory / 'trajectories.jsonl'
+        self.assertEqual([json.loads(line)['id'] for line in filename.read_text().splitlines()], ['0', '1'])
+        # Simulate termination in the middle of appending the next record.
+        with filename.open('ab') as stream:
+            stream.write(b'{"status":')
+        with tc.collection_lock(self.directory):
+            store = tc.CollectionStore(self.directory / 'state.sqlite', dict(mode='official'))
+            try:
+                self.assertEqual(store.count(), 2)
+                self.assertEqual([key for key, _ in store.candidates(False)], [question_key('Question 2?')])
+                store.export(self.directory)
+                self.assertEqual([json.loads(line)['id'] for line in filename.read_text().splitlines()], ['0', '1'])
+                key = question_key('Question 2?')
+                store.claim(key)
+                # Simulate a crash between the SQLite commit and JSONL append.
+                store.finish(key, dict(status='completed', id='2'))
+                store.export(self.directory)
+                self.assertEqual([json.loads(line)['id'] for line in filename.read_text().splitlines()], ['0', '1', '2'])
+                self.assertFalse(store.candidates(False))
+            finally:
+                store.close()
 
     def test_teacher_body_and_bounded_retry(self):
         client = tc.TeacherClient('https://api.deepseek.com', 'deepseek-flash', 'secret',

@@ -366,7 +366,7 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                                 result = future.result()
                             except Exception as error:
                                 result = dict(status='failed', error_type=type(error).__name__)
-                            store.finish(key, result)
+                            store.finish(key, result, directory=directory)
                             progress.finish(key, result)
                             if result['status'] != 'completed' and run_attempts[key] < max_attempts:
                                 pending_rows.appendleft((key, raw))

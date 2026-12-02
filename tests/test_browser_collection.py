@@ -56,7 +56,7 @@ def teacher():
                              reply('Exact Answer: Paris')])
 
 
-def test_search_open_find_rollout_and_training_encoding():
+def test_search_open_find_rollout_and_training_encoding(tmp_path):
     corpus = Corpus()
     model = teacher()
     args = SimpleNamespace(prompt_profile='qwen-native', collection_mode='qwen-native')
@@ -82,6 +82,18 @@ def test_search_open_find_rollout_and_training_encoding():
     assert row['api_messages'][0]['content'] == system_prompt('2026-12-01')
     assert row['messages'][0]['content'] == system_prompt('2026-12-01')
     assert row['protocol'] == NATIVE_VERSION
+    with tc.collection_lock(tmp_path):
+        store = tc.CollectionStore(tmp_path / 'state.sqlite', dict(mode='qwen-native'))
+        try:
+            store.add([dict(id='q1', query=row['question'], answer=row['answer'])])
+            store.claim(row['question_id'])
+            store.finish(row['question_id'], row, directory=tmp_path)
+            saved = json.loads((tmp_path / 'trajectories.jsonl').read_text(encoding='utf-8'))
+            assert saved['protocol'] == NATIVE_VERSION
+            assert saved['api_messages'] == row['api_messages']
+            validate(saved)
+        finally:
+            store.close()
     validate(row)
     normalize_collected(dict(row, correctness='Correct', judge_score=1))
     from test_qwen_native_data import NativeTokenizer

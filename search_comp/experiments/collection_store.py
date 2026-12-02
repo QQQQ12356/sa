@@ -28,12 +28,30 @@ def trajectory_fingerprint(row):
 def collection_lock(directory):
     directory.mkdir(parents=True, exist_ok=True)
     lock = directory / 'collection.lock'
-    with lock.open('x', encoding='utf-8') as stream:
-        stream.write(str(os.getpid()))
-    try:
-        yield
-    finally:
-        lock.unlink()
+    # Keep the inode stable: unlinking an advisory lock can allow two owners.
+    # The OS releases the lock even after SIGKILL/TerminateProcess.
+    with lock.open('a+b') as stream:
+        if stream.seek(0, os.SEEK_END) == 0:
+            stream.write(b'\0')
+            stream.flush()
+        stream.seek(0)
+        if os.name == 'nt':
+            import msvcrt
+            acquire = lambda: msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+            release = lambda: msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            acquire = lambda: fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            release = lambda: fcntl.flock(stream, fcntl.LOCK_UN)
+        try:
+            acquire()
+        except OSError as error:
+            raise FileExistsError(f'collection already locked: {directory}') from error
+        try:
+            yield
+        finally:
+            stream.seek(0)
+            release()
 
 
 class CollectionStore:
@@ -141,7 +159,7 @@ class CollectionStore:
         self.db.commit()
         return bool(cursor.rowcount)
 
-    def finish(self, key, result):
+    def finish(self, key, result, directory=None):
         current = self.db.execute('SELECT status,verdict,attempts FROM questions WHERE key=?', (key,)).fetchone()
         if current and current[0] == 'completed' and current[1] == 1:
             return  # Never replace a confirmed-correct trajectory.
@@ -151,6 +169,24 @@ class CollectionStore:
         if current:
             self.db.execute('INSERT OR REPLACE INTO question_attempts VALUES (?,?,?)', (key, current[2], raw))
         self.db.commit()
+
+        # Commit first so startup export can repair a missing/partial JSONL tail.
+        # Only the coordinator calls finish, while holding collection_lock.
+        if directory is not None:
+            name = 'trajectories' if result['status'] == 'completed' else 'failures'
+            with (directory / (name + '.jsonl')).open('a', encoding='utf-8') as stream:
+                stream.write(self.export_record(raw, name) + '\n')
+                stream.flush()
+                os.fsync(stream.fileno())
+
+    @staticmethod
+    def export_record(raw, name):
+        if name == 'trajectories':
+            row = json.loads(raw)
+            if row.get('call_protocol') == 'qwen-native':
+                from search_comp.data.qwen_native import from_api
+                return json.dumps(from_api(row), ensure_ascii=False)
+        return raw
 
     def sync_judgments(self, directory):
         """Match each judgment to the actual attempt, not just a reused question ID."""
@@ -200,12 +236,9 @@ class CollectionStore:
             temporary = directory / (name + '.jsonl.tmp')
             with temporary.open('w', encoding='utf-8') as stream:
                 for (result,) in self.db.execute(f'SELECT result FROM questions WHERE {condition} ORDER BY rowid'):
-                    if name == 'trajectories':
-                        row = json.loads(result)
-                        if row.get('call_protocol') == 'qwen-native':
-                            from search_comp.data.qwen_native import from_api
-                            result = json.dumps(from_api(row), ensure_ascii=False)
-                    stream.write(result + '\n')
+                    stream.write(self.export_record(result, name) + '\n')
+                stream.flush()
+                os.fsync(stream.fileno())
             temporary.replace(directory / (name + '.jsonl'))
 
     def close(self):
