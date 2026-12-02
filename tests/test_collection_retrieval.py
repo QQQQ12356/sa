@@ -143,6 +143,14 @@ def test_all_launchers_route_search_and_archive_retrieval(tmp_path, mode, retrie
     identity = json.loads((directory / 'collection.json').read_text(encoding='utf-8'))
     assert identity['retriever'] == retriever and identity['index'] == metadata
     assert identity['embedding_device'] == 'cpu' and identity['verify_index'] is False
+    if mode in {'official', 'official-read'}:
+        from search_comp.data.official_collection import boundary_identity, boundary_message
+
+        assert identity['tool_boundary_rules'] == boundary_identity()
+        assert record['api_messages'][1] == boundary_message()
+        assert record['messages'][1] == record['api_messages'][2]
+    else:
+        assert 'tool_boundary_rules' not in identity
     jobs = list((directory / 'jobs').glob('*/job.json'))
     assert len(jobs) == 2
     assert all(json.loads(job.read_text(encoding='utf-8'))['settings']['retriever'] == retriever for job in jobs)

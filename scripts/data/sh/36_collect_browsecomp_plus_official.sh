@@ -36,6 +36,8 @@ export SA_WORKERS='8'
 export SA_PROGRESS_INTERVAL='10'
 
 # API 历史逐轮只追加，原始 content/reasoning_content 不改写；DeepSeek 自动复用前缀缓存。
+# 自动在 system 与问题之间加入固定 user 边界指引；训练 messages 不含该轮。
+# 严格拒绝自写工具结果/混合协议；最终须有真实搜索，数字引用须来自工具观测。
 # 无需缓存开关；命中量以服务端 usage 为准，不能保证每次请求全部命中。
 
 # RETRY_FAILED：是否重试采集失败及已判错题；正确和完整未校验题始终跳过。false 也禁用本轮整题重试。
@@ -45,7 +47,7 @@ export SA_RETRY_FAILED='true'
 # 每次重试从该题初始提示词开始，重新执行工具；与下方单次 HTTP 请求的 ATTEMPTS 独立，会增加 API 消耗。
 export SA_QUESTION_RETRIES='0'
 
-# 单题可恢复调用错误总数；0 保持遇错即失败，建议启用时设为 5。
+# 单题错误反馈总数；0 首次违规即失败，严格协议/证据检查始终生效。
 export SA_MAX_RECOVERABLE_TOOL_ERRORS='5'
 # 连续错误反馈上限；成功执行工具后清零，仅恢复开启时生效。
 export SA_MAX_CONSECUTIVE_TOOL_ERRORS='2'

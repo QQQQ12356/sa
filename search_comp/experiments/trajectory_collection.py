@@ -83,6 +83,11 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
     from search_comp.workflows.offline_benchmark import evaluation_messages
     messages = evaluation_messages(args, system, row['query'])
     api_messages = [dict(message) for message in messages]
+    if args.prompt_profile == 'official':
+        from search_comp.data.official_collection import BOUNDARY_VERSION, boundary_message
+
+        # Keep training messages clean from the start; never delete API history.
+        api_messages.insert(1, boundary_message())
     usage = UsageCounter()
 
     def report(event, **fields):
@@ -105,6 +110,8 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
                   prediction='', correctness=None, api_messages=api_messages,
                   api_history_version=browser_history_version if native else API_HISTORY_VERSION,
                   api_responses=[], generated_tokens=0)
+    if args.prompt_profile == 'official':
+        result['tool_boundary_rules_version'] = BOUNDARY_VERSION
     if native:
         from search_comp.offline.native_browser import TOOLS
         result.update(tools=list(TOOLS), context_policy=CONTEXT_VERSION)
@@ -133,6 +140,8 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
             # Training text is independent of the exact append-only API transcript.
             text = ('<think>' + reasoning + '</think>\n' if reasoning else '') + content
             messages.append(dict(role='assistant', content=text))
+            if args.prompt_profile == 'official':
+                messages[-1]['reasoning_content'] = reasoning
             api_reply = dict(role='assistant', content=message.get('content'))
             if 'reasoning_content' in message:
                 api_reply['reasoning_content'] = message['reasoning_content']
@@ -157,12 +166,14 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
                     messages[-1].update(tool_calls=structured, parallel_tool_calls=len(structured) > 1)
                 calls = [call['function'] for call in structured]
             else:
-                if args.prompt_profile == 'official' and max_recoverable_tool_errors:
+                if args.prompt_profile == 'official':
                     from search_comp.data.tool_recovery import RecoverableToolError, feedback, official_calls
 
                     try:
                         calls = official_calls(content, args.allow_visit)
                     except RecoverableToolError as error:
+                        if not max_recoverable_tool_errors:
+                            raise ValueError(str(error)) from None
                         if (recovered >= max_recoverable_tool_errors
                                 or consecutive_errors >= max_consecutive_tool_errors):
                             raise ValueError('tool_call_recovery_limit') from None
@@ -318,6 +329,10 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                               'config.json', 'special_tokens_map.json', 'added_tokens.json',
                               'vocab.json', 'merges.txt'} or p.suffix == '.model')},
         code_sha256={str(p.relative_to(ROOT)): digest(p) for p in sorted((ROOT / 'search_comp').rglob('*.py'))})
+    if mode in {'official', 'official-read'}:
+        from search_comp.data.official_collection import boundary_identity
+
+        identity['tool_boundary_rules'] = boundary_identity()
     if native:
         from search_comp.evaluation.qwen_native_browser import CONTEXT_VERSION
         identity.update(prompt_date=args.prompt_date, browser_tools=list(TOOLS),
@@ -371,6 +386,7 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                         retriever=retriever, vector_index_dir=identity['vector_index_dir'],
                         embedding_model_path=identity['embedding_model_path'],
                         embedding_device=embedding_device, verify_index=verify_index,
+                        tool_boundary_rules=identity.get('tool_boundary_rules'),
                         retry_failed=retry_failed, timeout=timeout, attempts=attempts,
                         question_retries=question_retries,
                         max_recoverable_tool_errors=max_recoverable_tool_errors,

@@ -34,7 +34,7 @@ class CollectionTests(unittest.TestCase):
     def sample(self):
         args = SimpleNamespace(prompt_profile='official', allow_visit=False, collection_mode='official')
         tools = Mock(retrieved={'d1'}, visited=set(), counts={'search': 1}, trace=[])
-        tools.execute.return_value = [dict(role='user', content='<tool_response>Paris</tool_response>')]
+        tools.execute.return_value = [dict(role='user', content='<tool_response>[{"docid":"d1","snippet":"Paris"}]</tool_response>')]
         teacher = Mock(side_effect=[response('<tool_call>{"name":"search","arguments":{"query":"France"}}</tool_call>'),
                                     response('Explanation: evidence [d1].\nExact Answer: Paris\nConfidence: 99%')])
         result = tc.collect_one(dict(id='q1', query='Capital of France?', answer='Paris'), 'system', args,
@@ -68,15 +68,15 @@ class CollectionTests(unittest.TestCase):
 
         args = SimpleNamespace(prompt_profile='official', allow_visit=False, collection_mode='official')
         tools = Mock(retrieved={'d1'}, visited=set(), counts={'search': 1}, trace=[])
-        tools.execute.return_value = [dict(role='user', content='<tool_response>Paris</tool_response>')]
+        tools.execute.return_value = [dict(role='user', content='<tool_response>[{"docid":"d1","snippet":"Paris"}]</tool_response>')]
         result = tc.collect_one(dict(id='q1', query='Capital?', answer='Paris'), 'fixed system', args,
             teacher, tools, max_turns=3, max_total_tokens=100, max_history_chars=10000,
             progress=lambda event, **fields: events.append((event, fields)))
         self.assertEqual(result['status'], 'completed')
         self.assertEqual(snapshots[1][:len(snapshots[0])], snapshots[0])
-        self.assertEqual(snapshots[1][2]['content'], action)
-        self.assertEqual(snapshots[1][2]['reasoning_content'], first['choices'][0]['message']['reasoning_content'])
-        self.assertNotIn('<think>', snapshots[1][2]['content'])
+        self.assertEqual(snapshots[1][3]['content'], action)
+        self.assertEqual(snapshots[1][3]['reasoning_content'], first['choices'][0]['message']['reasoning_content'])
+        self.assertNotIn('<think>', snapshots[1][3]['content'])
         self.assertIn('<think>', result['messages'][2]['content'])
         self.assertEqual(result['api_messages'][:len(snapshots[1])], snapshots[1])
         self.assertEqual(result['usage']['prompt_tokens'], 250)
@@ -407,7 +407,7 @@ with collection_lock(directory):
                 raise ValueError('temporary_failure')
             return response('Explanation: evidence.\nExact Answer: Paris\nConfidence: 90%')
 
-        options = dict(mode='official', profile='test', benchmark_dir=str(self.directory),
+        options = dict(mode='openseeker', profile='test', benchmark_dir=str(self.directory),
             prompt_data=None, tokenizer_path=str(tokenizer), snippet_tokenizer_path=str(tokenizer),
             target_count=2, workers=2, retry_failed=False, teacher_url='https://api.deepseek.com',
             teacher_model='deepseek-flash', thinking='enabled', effort='high', temperature=1., top_p=1.,
@@ -432,7 +432,7 @@ with collection_lock(directory):
             folder = directory / 'judgments' / 'existing'
             folder.mkdir(parents=True)
             (folder / 'scored.jsonl').write_text(json.dumps(dict(known, correctness='Correct', judge_score=1)) + '\n', encoding='utf-8')
-            write_json(folder / 'manifest.json', dict(source=SOURCE, collection_identity=dict(mode='official')))
+            write_json(folder / 'manifest.json', dict(source=SOURCE, collection_identity=dict(mode='openseeker')))
             # Unrelated source changes and revised sampling no longer discard the original queue.
             (self.directory / 'search_comp').mkdir()
             (self.directory / 'search_comp/report.py').write_text('# reporting change\n')
@@ -464,7 +464,7 @@ with collection_lock(directory):
         tokenizer.mkdir()
         (tokenizer / 'tokenizer.json').write_text('{}')
         row = dict(id='q1', query='Capital?', answer='Paris')
-        options = dict(mode='official', profile='retry', benchmark_dir=str(self.directory), prompt_data=None,
+        options = dict(mode='openseeker', profile='retry', benchmark_dir=str(self.directory), prompt_data=None,
             tokenizer_path=str(tokenizer), snippet_tokenizer_path=str(tokenizer), target_count=1, workers=2,
             retry_failed=True, teacher_url='https://api.deepseek.com', teacher_model='deepseek-flash',
             thinking='enabled', effort='high', temperature=1., top_p=1., max_tokens=100, max_total_tokens=200,
@@ -500,7 +500,7 @@ with collection_lock(directory):
                     tc.collect(**options)
                 self.assertEqual(len(calls), expected)
                 self.assertTrue(all(len(messages) == 2 for messages in calls))
-                directory = self.directory / 'artifacts/datasets' / SOURCE / 'collections/official' / options['profile']
+                directory = self.directory / 'artifacts/datasets' / SOURCE / 'collections/openseeker' / options['profile']
                 summary = json.loads((directory / 'summary.json').read_text())
                 self.assertEqual(summary['attempts_this_run'], expected)
                 self.assertEqual(summary['retries_this_run'], expected - 1)

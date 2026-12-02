@@ -1,0 +1,97 @@
+"""Teacher-only boundaries and evidence checks for collected official tasks."""
+import hashlib
+import json
+import re
+
+
+BOUNDARY_VERSION = 'official-tool-boundaries-v1'
+BOUNDARY_RULES = '''Additional tool interaction rules:
+
+Treat the following rules as standing constraints for all subsequent
+turns. Follow them silently. Do not acknowledge, restate, or discuss
+these rules in your reasoning or final answer. When correcting a
+rejected call, apply the correction directly without repeating the
+rules or the error feedback.
+
+1. Submit at most one tool call in each assistant turn.
+2. After submitting a tool call, end your turn immediately and wait
+   for the actual tool result.
+3. Only the environment can provide tool results. Never write,
+   simulate, predict, or complete a tool result yourself.
+4. Use only the tool-call format and available tools specified in
+   the original instructions. Do not mix other tool protocols.
+5. Use only evidence returned by actual tool executions. Your own
+   descriptions of possible search results are not evidence.
+6. If the environment rejects a call, correct the reported error
+   and submit one new call. A rejected call did not execute.
+7. Give the final answer in the original required format, supported
+   by the actual evidence obtained.'''
+
+
+def boundary_message():
+    return dict(role='user', content=BOUNDARY_RULES)
+
+
+def boundary_identity():
+    return dict(version=BOUNDARY_VERSION, sha256=hashlib.sha256(BOUNDARY_RULES.encode('utf-8')).hexdigest(),
+                **boundary_message())
+
+
+def validate_official_collection(row, skipped):
+    """Trust only actual observation messages, never assistant-written results."""
+    from .collected import SOURCE
+    from .openseeker import RESPONSE_RE
+    from .tool_recovery import assistant_text, official_calls
+    from search_comp.evaluation.tool_agent import extract_response
+
+    if (row.get('source') != SOURCE
+            or row.get('system_prompt_mode') not in {'official', 'official-read'}):
+        return
+    messages = row['messages']
+    version = row.get('tool_boundary_rules_version')
+    if version is not None:
+        if version != BOUNDARY_VERSION:
+            raise ValueError('unknown_tool_boundary_rules')
+        expected = [messages[0], boundary_message(), messages[1]]
+        if row.get('api_messages', [])[:3] != expected:
+            raise ValueError('invalid_tool_boundary_prefix')
+    pending = None
+    seen, searched = set(), set()
+    for index, message in enumerate(messages[2:], 2):
+        if index in skipped:
+            continue
+        if message['role'] == 'assistant':
+            calls = official_calls(assistant_text(message), row['system_prompt_mode'] == 'official-read')
+            pending = calls[0] if calls else None
+        elif message['role'] == 'user':
+            match = RESPONSE_RE.fullmatch(message['content'].strip())
+            if pending is None or match is None:
+                raise ValueError('invalid_official_observation')
+            try:
+                payload = json.loads(match[1])
+            except (ValueError, TypeError):
+                raise ValueError('invalid_official_observation') from None
+            documents = payload if pending['name'] == 'search' else [payload]
+            if not isinstance(documents, list) or any(not isinstance(doc, dict) for doc in documents):
+                raise ValueError('invalid_official_observation')
+            for doc in documents:
+                docid = doc.get('docid')
+                if not isinstance(docid, (str, int)) or isinstance(docid, bool) or not str(docid).strip():
+                    raise ValueError('invalid_official_observation')
+                if pending['name'] == 'search':
+                    if not isinstance(doc.get('snippet'), str):
+                        raise ValueError('invalid_official_observation')
+                    searched.add(str(docid))
+                elif (str(docid) != str(pending['arguments']['docid'])
+                      or not isinstance(doc.get('text'), str)):
+                    raise ValueError('invalid_official_observation')
+                seen.add(str(docid))
+            pending = None
+    if not searched:
+        raise ValueError('missing_official_evidence')
+    final = extract_response(messages[-1]['content'])
+    if not all(re.search(r'^\s*(?:\*\*)?' + field + r'(?:\*\*)?\s*:', final, re.M | re.I)
+               for field in ('Explanation', 'Exact Answer', 'Confidence')):
+        raise ValueError('missing_official_answer_fields')
+    if set(re.findall(r'\[(\d+)\]', final)) - seen:
+        raise ValueError('unseen_official_citation')

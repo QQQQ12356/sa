@@ -73,6 +73,15 @@ def parse_calls(text, protocol='openseeker'):
     return calls
 
 
+def message_calls(message, protocol='openseeker'):
+    text = message['content']
+    if protocol == 'research-original' and 'reasoning_content' in message:
+        from .tool_recovery import assistant_text
+
+        text = assistant_text(message)
+    return parse_calls(text, protocol)
+
+
 def question_key(question):
     return hashlib.sha256(' '.join(question.split()).casefold().encode()).hexdigest()
 
@@ -182,7 +191,7 @@ def validate(row):
         if m['role'] == 'assistant':
             if pending and not observed:
                 raise ValueError('tool call without observation')
-            pending = bool(parse_calls(m['content'], call_protocol))
+            pending = bool(message_calls(m, call_protocol))
             observed = False
         elif m['role'] == 'user':
             if not pending or not RESPONSE_RE.search(m['content']):
@@ -192,10 +201,12 @@ def validate(row):
             observed = True
         else:
             raise ValueError('unexpected role')
-    if messages[-1]['role'] != 'assistant' or parse_calls(messages[-1]['content'], call_protocol):
+    if messages[-1]['role'] != 'assistant' or message_calls(messages[-1], call_protocol):
         raise ValueError('incomplete final answer')
     if not isinstance(row.get('answer'), str) or not row['answer'].strip():
         raise ValueError('expected nonempty string reference answer')
+    from .official_collection import validate_official_collection
+    validate_official_collection(row, skipped)
 
 
 def pieces(messages, generation_prompt=False, *, start=0):
@@ -251,7 +262,7 @@ def encode(messages, tokenizer, generation_prompt=False, loss_segments=None,
     for message in messages:
         if message['role'] == 'assistant':
             try:
-                n_calls += len(parse_calls(message['content'], call_protocol))
+                n_calls += len(message_calls(message, call_protocol))
             except ValueError:
                 if not allow_invalid_calls:
                     raise

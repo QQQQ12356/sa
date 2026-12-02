@@ -103,7 +103,7 @@ prepared manifest 保存 `native_system`、各 tokenizer 的 `native_encoding`�
 | `PROGRESS_INTERVAL` | 进度心跳秒数，正有限数，默认 10；即使所有题都在等待 API 也定时输出。完成一题时立即更新，可在同一版本续收时调整 |
 | `RETRY_FAILED` | true 时可重试历史采集失败和本地明确判错的题，并允许 QUESTION_RETRIES 控制本轮重试；false 只处理未开始及中断任务，且禁用本轮整题重试。已正确和完整未校验题始终跳过 |
 | `QUESTION_RETRIES` | 非负整数，默认 0。本次运行每题首次失败后额外完整执行的次数；2 表示本次最多 3 次尝试，成功即停止。仅 RETRY_FAILED=true 时生效 |
-| `MAX_RECOVERABLE_TOOL_ERRORS` | 单次整题尝试内允许追加的工具调用错误反馈总数，非负整数。36/37 默认 5；0 关闭恢复，保留旧版遇错即失败的路径。仅 official/official-read 支持非零值；与 RETRY_FAILED 无关 |
+| `MAX_RECOVERABLE_TOOL_ERRORS` | 单次整题尝试内允许追加的工具调用错误反馈总数，非负整数。36/37 默认 5；0 不追加恢复反馈，第一次违规即失败，但固定边界指引、严格协议和证据检查仍生效。仅 official/official-read 支持非零值；与 RETRY_FAILED 无关 |
 | `MAX_CONSECUTIVE_TOOL_ERRORS` | 正整数，默认 2。连续允许追加的错误反馈数，成功执行工具后清零；累计总数不清零。仅总数非零时生效，关闭恢复时仍须填写正整数 |
 | `TEACHER_URL` / `TEACHER_MODEL` | HTTPS API 基址和模型名，默认 DeepSeek 官方基址及 deepseek-flash |
 | `THINKING` | enabled 或 disabled，显式控制思考模式 |
@@ -134,6 +134,8 @@ DeepSeek 参数语义依据 [官方思考模式文档](https://api-docs.deepseek
 
 | 错误码 | 条件 | 恢复行为 |
 |---|---|---|
+| `assistant_tool_result` | assistant 自写工具结果、观测标签，包括孤立的 tool_response 结束标签和不完整结果标签 | 说明自写结果无效、不能作为证据，要求重新调用并等待环境返回 |
+| `mixed_tool_protocol` | 混入 DSML、function/parameter、其他调用封装或孤立结束标签 | 提醒只使用原提示词规定的调用格式 |
 | `invalid_tool_call` | 调用标签不完整、JSON 解析失败、缺名称、参数不是对象、调用封装不合法 | 反馈正确的调用结构 |
 | `official_requires_one_call` | 同一 assistant 输出包含多个调用 | 提醒每轮只提交一个调用 |
 | `unknown_tool` | 使用未启用工具，例如 official-read 调用 visit | 提醒使用当前模式允许的工具 |
@@ -151,9 +153,9 @@ DeepSeek 参数语义依据 [官方思考模式文档](https://api-docs.deepseek
 
 **仍直接失败的情况。** 输出截断、非 stop 结束、原生 API tool_calls、HTTP/网络故障重试耗尽、所有预算耗尽、实际工具执行异常、最终回答缺少三字段或答案为空、其他结构异常均不在恢复范围。ATTEMPTS 只控制 HTTP 传输，QUESTION_RETRIES 控制失败后从头执行整题，两个新参数控制当前历史内的错误反馈次数，三者相互独立。
 
-**没有调用的文本。** 没有解析到工具调用的输出仍立即进入最终回答检查，不会仅因启用恢复而继续思考。最终回答必须包含行首的 `Explanation:`、`Exact Answer:`、`Confidence:`，并可提取非空答案。此模式没有浏览器模式的引用和检索证据强制检查；完成不代表答案正确，仍需 39 判定。
+**没有调用的文本。** 没有解析到工具调用的输出仍立即进入最终回答检查，不会仅因启用恢复而继续思考。最终回答必须包含行首的 `Explanation:`、`Exact Answer:`、`Confidence:`，并可提取非空答案。必须已有真实 search 返回非空文档列表，否则 `missing_official_evidence` 失败；最终 `[数字docid]` 引用必须来自实际工具观测，否则 `unseen_official_citation` 失败。assistant 自写结果、恢复反馈、空搜索结果以及单独 get_document 都不能替代成功搜索。引用存在性不等于证据语义支持，仍须 39 判断答案。
 
-**归档与校验。** 原始错误输出保留在 messages、api_messages 和 api_responses 中，反馈追加到消息历史。messages 的反馈消息含 `tool_call_error` 元数据：错误码、从 0 开始的失败 assistant 消息索引、`tool_executed=false`；API 只接收 role/content。校验器重新解析紧邻的原始失败输出，并核对反馈内容和元数据，才允许这一对错误消息出现在完整轨迹中；不能用反馈标记掩盖正常调用或任意结构错误。记录中的 `recovered_tool_errors` 与 `tool_error_counts` 统计已经发出的反馈，即使这次整题尝试后来失败也保留；没有恢复反馈的旧记录不要求新增字段。progress.json 与 summary.json 汇总本次运行各尝试的反馈数，不包含历史复用题，也不表示最终成功恢复的题数。采集失败数仍按最终失败的整题尝试计数。
+**归档与校验。** 原始错误输出保留在 messages、api_messages 和 api_responses 中，反馈追加到消息历史。messages 的反馈消息含 `tool_call_error` 元数据：错误码、从 0 开始的失败 assistant 消息索引、`tool_executed=false` 和 `version=2`；索引以干净的 messages 为准，API 只接收 role/content。无 version 的旧反馈按 v1 原解析规则核验，不篡改历史反馈；未被拒绝的实际调用和最终回答一律接受新的严格检查。校验器重新解析紧邻失败输出，并核对反馈内容和元数据，不能用错误标记掩盖正常调用或任意结构错误。`recovered_tool_errors` 与 `tool_error_counts` 统计已发出的反馈，即使本次尝试后来失败也保留；progress.json 与 summary.json 汇总本次运行，不包含历史复用题，也不表示最终成功恢复的题数。
 
 **检验与训练。** 修正后完成的轨迹记为 completed，39 可正常判定并保留全部修正历史。即使答案正确、进入 verified.jsonl，40 仍过滤含错误反馈的轨迹，rejected.jsonl 原因为 `recovered_tool_errors_excluded_from_training`，避免把非法调用当作正确输出监督。verified.jsonl 因此不等于最终训练样本集合；若全部轨迹都被过滤，应收集更多合格轨迹。当前不提供保留修正样本用于 SFT 的开关。
 
@@ -166,6 +168,8 @@ DeepSeek 参数语义依据 [官方思考模式文档](https://api-docs.deepseek
 5. 增加 TARGET_COUNT 可收集更多题；若目标已经达到，不会仅因开启恢复而重复调用教师。恢复只适用于接下来的尝试，不会从旧失败轨迹中间继续生成。
 
 旧完整轨迹、旧判分和已准备好的训练集不需要迁移；新增参数不改变题目身份和判分匹配规则。不要删除数据库或手工改写旧轨迹。重新采集后的同题新轨迹仍须单独判分，旧尝试的结果不会自动套用。
+
+上述续收不自动把旧 completed 改为 failed，不清除旧 verdict，也不自动重采旧题。旧 official 记录在 39/40 入口会再次接受当前协议和证据检查：无真实搜索、非法引用或未拦截的混合标签会被拒绝，旧 completed 数量不能直接视为当前合格样本数。若历史样本不合格，保留原库并用新 PROFILE 收集；仅增大 TARGET_COUNT 不会重新认证或替换旧完成题。已有 prepared 文件不会被原地修改。
 
 ### 3.3 全部模式选择 BM25 或 Qwen3-Embedding-8B
 
@@ -192,6 +196,32 @@ export SA_VERIFY_INDEX='true'
 每次采集进程共享一个检索器和一份查询编码模型，各题保持独立工具状态。WORKERS 并行远端生成，共享检索通过锁串行执行，不会按题加载 8B 模型；FAISS 索引位于 CPU 内存。显存不足可把 EMBEDDING_DEVICE 改为 cpu，但需要容纳模型权重的系统内存且查询更慢。41 在向量检索时仍使用 Lucene 高亮，需要 Java 和高亮资源；其他模式不因选择向量检索而新增浏览器高亮要求。具体安装和设备排错集中在 [35 检索手册](35_browsecomp_plus_dense.md)。
 
 全部模式的 collection.json、identity_history.json 和 jobs/*/job.json 保存五项检索配置；index 保存实际检索来源，包括向量清单及绑定的模型身份。每条轨迹的 collection_revision 关联生成时的配置。续收拒绝 BM25/向量切换，以及 BM25 ranking 或 vector_index 来源元数据变化，即使目录路径未变；报错要求恢复原配置或使用新 PROFILE。设备或哈希校验开关改变会记录配置历史，实际来源保持一致时允许续收。检索器不变的旧完整轨迹和判分继续复用。
+
+### 3.4 固定 user 边界指引、API 前缀和训练导出
+
+36/37 自动加入固定英文指引，无需新增 SH 参数；34/35/38/41 不加入，避免改变它们的原始或原生工具协议。指引规定每轮最多一个调用、调用后立即结束、只允许环境返回结果、禁止混合协议、只依据真实证据、收到拒绝后直接修正、最终遵守原回答格式；同时要求将规则作为后续默认约束静默执行，不确认、复述或在推理/答案中讨论。完整英文文本在 `search_comp/data/official_collection.py` 的 BOUNDARY_RULES 中集中维护。
+
+API 和训练历史从初始化时就分开：
+
+```text
+api_messages: system → 固定 user 边界指引 → 原始 user 问题 → assistant/tool 交互
+messages:     system → 原始 user 问题 → assistant/tool 交互
+```
+
+原 system 和问题正文不变。指引每题仅加入一次，位于不同问题共享的前缀；没有题号、时间、计数等动态内容。后续请求只追加模型输出、错误反馈和实际工具结果，不删除指引、不重排或摘要旧消息；HTTP 重试仍复用同一序列化请求体。新增指引会改变首次请求前缀并增加输入成本，但稳定版本仍保留后续前缀复用条件，不能保证与旧版本相同的缓存命中率。相邻两条 user 消息由实际 API 接收，正式放量前应以 1–5 题验证接口接受情况和工具遵从度。
+
+训练导出从一开始就不含专用指引消息，效果等同于最终批量删除这单独一轮，但不用在采集中修改历史或重算反馈索引。禁止按文本搜索全局替换，问题、文档或模型输出里出现相同文字不应被删除。api_messages/api_responses 永久保留教师实际输入输出，不能为得到干净训练集而覆盖原始 API 记录。
+
+| 归档字段 | 含义 |
+|---|---|
+| `collection.json.tool_boundary_rules` | 固定指引的 version、SHA256、role 和完整 content；配置历史与 job 设置同样保存 |
+| 逐题 `tool_boundary_rules_version` | 本条轨迹使用的指引版本，目前为 official-tool-boundaries-v1；旧记录可缺失 |
+| `api_messages` | 包含且仅在初始位置加入该专用指引，后续只追加；新记录校验固定前缀与版本 |
+| `messages` | 不含专用指引的训练历史；反馈 assistant_index 始终以此历史编号 |
+
+新旧指引配置允许在同 PROFILE 的配置历史中归档，完整旧记录不因缺少指引字段被拒绝，但仍须符合当前协议及证据规则。严格比较教师输入时应使用新 PROFILE。教师看到额外指引、学生训练看不到，属于明确的输入差异；删除这段说明不表示可以训练非法调用，含错误恢复的轨迹仍由 40 过滤。
+
+采集、39 判分前和 40 训练准备均重新检查未拒绝 assistant 的完整可执行正文，而不只是抽出一个合法调用。新记录另保留 API reasoning_content 元数据，以便将独立推理字段与正文区分；训练 content 仍使用原来的 think 包装，工具计数只解析真正正文。真实工具观测须为匹配调用的 user/tool_response JSON，搜索文档和读取文档的结构与 docid 对应关系均须合法。此检查不验证最终文字是否在语义上得到文档支持，也不强制最终每句话都带引用。
 
 ## 4. 去重、恢复与并行
 
@@ -297,7 +327,7 @@ QUESTION_RETRIES 是本次启动的额外尝试上限，重新运行脚本会重
 CPU 回归检查：
 
 ```bash
-python -m pytest -q tests/test_collection_retrieval.py tests/test_tool_call_recovery.py tests/test_qwen_native_data.py tests/test_browser_collection.py tests/test_trajectory_collection.py tests/test_experiment_contracts.py \
+python -m pytest -q tests/test_official_boundaries.py tests/test_collection_retrieval.py tests/test_tool_call_recovery.py tests/test_qwen_native_data.py tests/test_browser_collection.py tests/test_trajectory_collection.py tests/test_experiment_contracts.py \
   tests/test_shell_config.py tests/test_browsecomp_official_task.py tests/test_original_sft_inference.py \
   tests/test_baseline_protocols.py tests/test_render_dataset_html.py
 ```

@@ -28,7 +28,7 @@ def rollout(outputs, total=5, consecutive=2, tools=None, **budgets):
 
     if tools is None:
         tools = Mock(retrieved={'d1'}, visited=set(), counts={}, trace=[])
-        tools.execute.return_value = [dict(role='user', content='<tool_response>Paris</tool_response>')]
+        tools.execute.return_value = [dict(role='user', content='<tool_response>[{"docid":"d1","snippet":"Paris"}]</tool_response>')]
     limits = dict(max_turns=10, max_total_tokens=200, max_history_chars=10000)
     limits.update(budgets)
     row = collect_one(dict(id='q1', query='Capital?', answer='Paris'), 'fixed system',
@@ -53,9 +53,9 @@ def test_corrected_call_preserves_history_and_passes_validation(bad):
     assert row['generated_tokens'] == 30
     assert tools.execute.call_count == 1
     assert snapshots[1][:len(snapshots[0])] == snapshots[0]
-    assert snapshots[1][2]['content'] == bad
-    assert 'No tool was executed' in snapshots[1][3]['content']
-    assert set(snapshots[1][3]) == {'role', 'content'}
+    assert snapshots[1][3]['content'] == bad
+    assert 'No tool was executed' in snapshots[1][4]['content']
+    assert set(snapshots[1][4]) == {'role', 'content'}
     validate(row)
     row.update(correctness='Correct', judge_score=1)
     with pytest.raises(ValueError, match='recovered_tool_errors_excluded_from_training'):
@@ -108,6 +108,7 @@ def test_forged_error_observations_are_rejected():
         validate(row)
     row, _, _ = rollout(['<tool_call>{bad}</tool_call>', CALL, FINAL])
     row['messages'][2]['content'] = CALL
+    row['messages'][2]['reasoning_content'] = ''
     with pytest.raises(ValueError, match='without a rejected call'):
         validate(row)
 

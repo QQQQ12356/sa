@@ -12,7 +12,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from search_comp.data.openseeker import normalize, encode, parse_calls, VERSION
+from search_comp.data.openseeker import normalize, encode, message_calls, VERSION
 from search_comp.data.research import normalize_research, ADAPTER_VERSION
 from search_comp.data.browsecomp_sft import REPO, SOURCE, SYSTEM_PROMPT_MODES, normalize_browsecomp_sft
 from search_comp.data.question_overlap import QuestionIndex
@@ -68,7 +68,7 @@ def measure(item):
         from search_comp.data.qwen_native import VERSION as NATIVE_VERSION
         calls = [c['function'] for m in row['messages'] for c in m.get('tool_calls', [])] if row.get(
             'protocol') == NATIVE_VERSION else [c for m in row['messages'] if m['role'] == 'assistant'
-                 for c in parse_calls(m['content'], row.get('call_protocol', 'openseeker'))]
+                 for c in message_calls(m, row.get('call_protocol', 'openseeker'))]
         facts = dict(roles=Counter(m['role'] for m in row['messages']),
                      tools=Counter(c['name'] for c in calls),
                      calls=len(calls), messages=len(row['messages']),

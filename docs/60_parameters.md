@@ -1,6 +1,8 @@
 # 60 脚本参数与修改手册
 
-36/37 的调用错误恢复参数：`MAX_RECOVERABLE_TOOL_ERRORS` 为单次整题尝试最多反馈次数（默认 5，0 关闭并沿用旧处理路径）；`MAX_CONSECUTIVE_TOOL_ERRORS` 为连续反馈上限（默认 2，成功执行工具后清零）。非零恢复仅适用于 official/official-read；其他采集入口保持 0。它们与 HTTP 的 ATTEMPTS、整题的 QUESTION_RETRIES 分别计数，可在原 PROFILE 上修改并续收。完整错误范围、示例和边界统一维护于 [22 调用错误恢复](22_trajectory_collection.md#31-official--official-read-的调用错误恢复)，本索引不复制详细规则。
+36/37 的 `MAX_RECOVERABLE_TOOL_ERRORS` 为单次整题尝试最多反馈次数（默认 5，0 关闭反馈并在第一次违规时失败）；`MAX_CONSECUTIVE_TOOL_ERRORS` 为连续反馈上限（默认 2，成功执行工具后清零）。0 不关闭强制的严格协议和真实证据校验。非零恢复仅适用于 official/official-read；其他入口保持 0。它们与 HTTP 的 ATTEMPTS、整题的 QUESTION_RETRIES 分别计数，完整规则见 [22 调用错误恢复](22_trajectory_collection.md#31-official--official-read-的调用错误恢复)。
+
+36/37 自动追加固定的单独 user 边界指引，不提供随机化或每轮重写开关。指引只进入 api_messages，训练 messages 不含它；版本、文本和哈希归档，后续请求保持追加历史。此设置不保证缓存命中率不变，且不会自动清除旧状态或重采历史完成题。适用范围、输入差异、旧数据检查和归档字段集中见 [22 固定边界指引](22_trajectory_collection.md#34-固定-user-边界指引api-前缀和训练导出)。
 
 `scripts/data/sh/34`–`38`、`41` 的完整采集参数表统一维护在 [22 轨迹采集与本地校验](22_trajectory_collection.md#3-采集参数)。六种模式均支持顶层 `SA_RETRIEVER=bm25|qwen3-embedding-8b`，以及 `SA_VECTOR_INDEX_DIR`、`SA_EMBEDDING_MODEL_PATH`、`SA_EMBEDDING_DEVICE`、`SA_VERIFY_INDEX`；向量模式两个路径必填。采集与评测参数前缀不同，配置示例和续收边界见 [22 全模式检索配置](22_trajectory_collection.md#33-全部模式选择-bm25-或-qwen3-embedding-8b)，索引准备见 [35 检索手册](35_browsecomp_plus_dense.md)。39 检验、40 训练准备不加载检索器。41 另提供日期参数，使用固定 baseline 浏览器提示词和原生调用，不提供旧工具的 tokenizer/片段裁剪参数。Plain/Beacon 的 `DATASET_NAME` 支持 `browsecomp-plus-deepseek-trajectories`，须配套该来源 prepared 目录。
 
