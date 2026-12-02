@@ -47,6 +47,10 @@ export SA_RETRY_FAILED='true'
 # 每次重试从该题初始提示词开始，重新执行工具；与下方单次 HTTP 请求的 ATTEMPTS 独立，会增加 API 消耗。
 export SA_QUESTION_RETRIES='0'
 
+# 工具调用恢复仅 official/official-read 支持；其他模式保持 0。
+export SA_MAX_RECOVERABLE_TOOL_ERRORS='0'
+export SA_MAX_CONSECUTIVE_TOOL_ERRORS='2'
+
 # TEACHER_URL：HTTPS OpenAI 兼容 API 基址；鉴权读取外部 DEEPSEEK_API_KEY，禁止把密钥写入脚本。
 export SA_TEACHER_URL='https://api.deepseek.com'
 

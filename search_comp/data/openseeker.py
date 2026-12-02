@@ -168,11 +168,17 @@ def validate(row):
         return validate_native(row)
     messages = row['messages']
     call_protocol = row.get('call_protocol', 'openseeker')
+    from .tool_recovery import recovery_indices
+    skipped = recovery_indices(row)
     if len(messages) < 3 or [m['role'] for m in messages[:2]] != ['system', 'user']:
         raise ValueError('expected system, question, assistant trajectory')
     pending = False
     observed = False
-    for m in messages[2:]:
+    for index, m in enumerate(messages[2:], 2):
+        if index in skipped:
+            if pending and not observed:
+                raise ValueError('tool call without observation before recovery')
+            continue
         if m['role'] == 'assistant':
             if pending and not observed:
                 raise ValueError('tool call without observation')

@@ -102,6 +102,8 @@ prepared manifest 保存 `native_system`、各 tokenizer 的 `native_encoding`�
 | `PROGRESS_INTERVAL` | 进度心跳秒数，正有限数，默认 10；即使所有题都在等待 API 也定时输出。完成一题时立即更新，可在同一版本续收时调整 |
 | `RETRY_FAILED` | true 时可重试历史采集失败和本地明确判错的题，并允许 QUESTION_RETRIES 控制本轮重试；false 只处理未开始及中断任务，且禁用本轮整题重试。已正确和完整未校验题始终跳过 |
 | `QUESTION_RETRIES` | 非负整数，默认 0。本次运行每题首次失败后额外完整执行的次数；2 表示本次最多 3 次尝试，成功即停止。仅 RETRY_FAILED=true 时生效 |
+| `MAX_RECOVERABLE_TOOL_ERRORS` | 单次整题尝试内允许追加的工具调用错误反馈总数，非负整数。36/37 默认 5；0 关闭恢复，保留旧版遇错即失败的路径。仅 official/official-read 支持非零值；与 RETRY_FAILED 无关 |
+| `MAX_CONSECUTIVE_TOOL_ERRORS` | 正整数，默认 2。连续允许追加的错误反馈数，成功执行工具后清零；累计总数不清零。仅总数非零时生效，关闭恢复时仍须填写正整数 |
 | `TEACHER_URL` / `TEACHER_MODEL` | HTTPS API 基址和模型名，默认 DeepSeek 官方基址及 deepseek-flash |
 | `THINKING` | enabled 或 disabled，显式控制思考模式 |
 | `EFFORT` | low/high/max，思考强度；仅思考开启时有效 |
@@ -122,6 +124,47 @@ prepared manifest 保存 `native_system`、各 tokenizer 的 `native_encoding`�
 41 不提供 PROMPT_DATA、TOKENIZER_PATH、SNIPPET_TOKENIZER_PATH、SNIPPET_TOKENS、READ_TOKENS：提示词固定，浏览器控制观测长度。40 仍需填写训练模型的 MODELS tokenizer 完成计长。
 
 DeepSeek 参数语义依据 [官方思考模式文档](https://api-docs.deepseek.com/guides/thinking_mode/)、[工具调用](https://api-docs.deepseek.com/guides/tool_calls/) 和 [Chat Completions API](https://api-docs.deepseek.com/api/create-chat-completion/)，核对日期为 2026-12-02。思考模式下不使用不支持的 `tool_choice=required`。归档保存**实际请求参数**；服务端忽略或映射的参数不能作为独立有效实验变量。脚本不提供不受该接口保证的随机种子。
+
+### 3.1 official / official-read 的调用错误恢复
+
+**适用范围。** 36/37 使用正文中的文本工具协议，不使用 API 原生 `tool_calls`。official 只允许 `search`，official-read 额外允许 `get_document`；每轮最多一个调用。两个入口默认启用恢复，总数为 5、连续上限为 2。34/35/38/41 的总数必须保持 0，原有行为不变。
+
+**处理顺序。** 保存原始 API 响应及 assistant 输出 → 检查输出是否完整 → 解析调用 → 检查调用数量、名称和参数 → 执行工具。恢复开启时，下列错误在执行前被拒绝，整个错误轮次不执行任何工具，然后追加英文 `<tool_response>` 错误反馈，请模型遵循原始提示词并重新提交一个调用。不开启新的整题尝试，不修改 system，也不改写已有历史。
+
+| 错误码 | 条件 | 恢复行为 |
+|---|---|---|
+| `invalid_tool_call` | 调用标签不完整、JSON 解析失败、缺名称、参数不是对象、调用封装不合法 | 反馈正确的调用结构 |
+| `official_requires_one_call` | 同一 assistant 输出包含多个调用 | 提醒每轮只提交一个调用 |
+| `unknown_tool` | 使用未启用工具，例如 official-read 调用 visit | 提醒使用当前模式允许的工具 |
+| `invalid_tool_arguments` | search 缺少非空字符串 query；get_document 缺少非空字符串或整数 docid；出现多余参数 | 提醒使用所需参数和类型 |
+
+`search` 参数示例为 `{"query":"France capital"}`，`get_document` 为 `{"docid":"d1"}`。已有解析器兼容的 `parameters` 和字符串化 JSON 参数仍可解析。docid 存在性由执行阶段检查：不存在的 docid、本地索引或读取异常仍直接失败，不自动转成模型可修复错误。
+
+反馈示例：
+
+```text
+<tool_response>Tool call error (official_requires_one_call): Only one tool call is allowed per assistant turn. No tool was executed. Follow the original instructions and submit one corrected tool call.</tool_response>
+```
+
+**上限的准确含义。** 总数为 5 表示最多追加五次反馈，第六次可恢复错误令本次尝试以 `tool_call_recovery_limit` 失败；连续上限为 2 表示连续第三次错误失败。如果总数为 1、连续上限为 2，则第一处错误获得反馈，第二处错误失败，即使两处错误之间曾成功调用工具。每次模型修正仍消耗 `MAX_TURNS`、`MAX_TOTAL_TOKENS` 和历史预算；被拒绝且未执行的调用不消耗 `TOOL_COUNT`。整题重试从初始提示词开始，两个恢复计数重新计算。
+
+**仍直接失败的情况。** 输出截断、非 stop 结束、原生 API tool_calls、HTTP/网络故障重试耗尽、所有预算耗尽、实际工具执行异常、最终回答缺少三字段或答案为空、其他结构异常均不在恢复范围。ATTEMPTS 只控制 HTTP 传输，QUESTION_RETRIES 控制失败后从头执行整题，两个新参数控制当前历史内的错误反馈次数，三者相互独立。
+
+**没有调用的文本。** 没有解析到工具调用的输出仍立即进入最终回答检查，不会仅因启用恢复而继续思考。最终回答必须包含行首的 `Explanation:`、`Exact Answer:`、`Confidence:`，并可提取非空答案。此模式没有浏览器模式的引用和检索证据强制检查；完成不代表答案正确，仍需 39 判定。
+
+**归档与校验。** 原始错误输出保留在 messages、api_messages 和 api_responses 中，反馈追加到消息历史。messages 的反馈消息含 `tool_call_error` 元数据：错误码、从 0 开始的失败 assistant 消息索引、`tool_executed=false`；API 只接收 role/content。校验器重新解析紧邻的原始失败输出，并核对反馈内容和元数据，才允许这一对错误消息出现在完整轨迹中；不能用反馈标记掩盖正常调用或任意结构错误。记录中的 `recovered_tool_errors` 与 `tool_error_counts` 统计已经发出的反馈，即使这次整题尝试后来失败也保留；没有恢复反馈的旧记录不要求新增字段。progress.json 与 summary.json 汇总本次运行各尝试的反馈数，不包含历史复用题，也不表示最终成功恢复的题数。采集失败数仍按最终失败的整题尝试计数。
+
+**检验与训练。** 修正后完成的轨迹记为 completed，39 可正常判定并保留全部修正历史。即使答案正确、进入 verified.jsonl，40 仍过滤含错误反馈的轨迹，rejected.jsonl 原因为 `recovered_tool_errors_excluded_from_training`，避免把非法调用当作正确输出监督。verified.jsonl 因此不等于最终训练样本集合；若全部轨迹都被过滤，应收集更多合格轨迹。当前不提供保留修正样本用于 SFT 的开关。
+
+### 3.2 在旧 official-read 数据上启用或关闭恢复
+
+1. 保留现有采集目录、state.sqlite、judgments 和 PROFILE；保持题集、语料、模式与 system 一致。
+2. 编辑原 `37_collect_browsecomp_plus_official_read.sh`，启用恢复时设置 `SA_MAX_RECOVERABLE_TOOL_ERRORS='5'`、`SA_MAX_CONSECUTIVE_TOOL_ERRORS='2'`；关闭恢复只需把前者改为 `'0'`。36 同理。
+3. 要重采旧失败题，保持 `SA_RETRY_FAILED='true'`。`SA_QUESTION_RETRIES='0'` 仍允许本轮每题首次尝试中的调用恢复，只是不额外从头重跑整题。
+4. 在 Linux 执行原 SH。配置与代码变更记入 identity_history.json 和数据库版本历史，不要求更换 PROFILE。已正确和完整未校验题继续跳过；旧失败/已判错题按现有规则重采。正在运行的进程需停止后重新启动，才能加载新代码和参数。
+5. 增加 TARGET_COUNT 可收集更多题；若目标已经达到，不会仅因开启恢复而重复调用教师。恢复只适用于接下来的尝试，不会从旧失败轨迹中间继续生成。
+
+旧完整轨迹、旧判分和已准备好的训练集不需要迁移；新增参数不改变题目身份和判分匹配规则。不要删除数据库或手工改写旧轨迹。重新采集后的同题新轨迹仍须单独判分，旧尝试的结果不会自动套用。
 
 ## 4. 去重、恢复与并行
 
@@ -227,12 +270,14 @@ QUESTION_RETRIES 是本次启动的额外尝试上限，重新运行脚本会重
 CPU 回归检查：
 
 ```bash
-python -m pytest -q tests/test_qwen_native_data.py tests/test_browser_collection.py tests/test_trajectory_collection.py tests/test_experiment_contracts.py \
+python -m pytest -q tests/test_tool_call_recovery.py tests/test_qwen_native_data.py tests/test_browser_collection.py tests/test_trajectory_collection.py tests/test_experiment_contracts.py \
   tests/test_shell_config.py tests/test_browsecomp_official_task.py tests/test_original_sft_inference.py \
   tests/test_baseline_protocols.py tests/test_render_dataset_html.py
 ```
 
 这些检查模拟 HTTP 和本地工具，不产生 API 费用。真实 API、Lucene/Java、tokenizer、vLLM 和多 GPU 吞吐需要在已配置 Linux 环境中用小规模目标数验证，然后扩大 TARGET_COUNT。
+
+`tests/test_tool_call_recovery.py` 专门覆盖错误反馈后修正、0 值旧行为、累计与连续上限、成功调用后清零、预算终止、伪造反馈拒绝、旧数据库续收，以及实际 OfficialLocalTools 执行、模拟裁判和训练过滤的完整链路。可单独运行 `python -m pytest -q tests/test_tool_call_recovery.py tests/test_trajectory_collection.py`。使用项目支持的 Python 版本（本次 Windows 本地验证使用 3.12）；系统默认旧 Python 可能无法解析项目现有语法。
 
 `tests/test_qwen_native_data.py` 包含官方 tokenizer 的离线集成检查：设置 `QWEN_NATIVE_TEST_TOKENIZER=/实际/baseline/tokenizer目录` 后运行，验证逐轮 token 前缀、调用参数回放及工具区域；只需 tokenizer、chat template、Transformers 和 Jinja2，不加载权重。未提供本地 tokenizer 时，仅跳过这项集成检查，其余契约测试仍运行。旧 44 训练数据评测使用 search/visit，不能用于新浏览器协议，应使用 46。
 

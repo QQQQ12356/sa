@@ -77,7 +77,7 @@ class TeacherClient:
 
 
 def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_tokens, max_history_chars,
-                progress=None):
+                progress=None, max_recoverable_tool_errors=0, max_consecutive_tool_errors=2):
     from search_comp.evaluation.tool_agent import extract_response
     from search_comp.offline.browsecomp_plus import extract_exact_answer
     from search_comp.workflows.offline_benchmark import evaluation_messages
@@ -110,6 +110,7 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
         result.update(tools=list(TOOLS), context_policy=CONTEXT_VERSION)
     successful_observations = 0
     call_ids = set()
+    recovered = consecutive_errors = 0
     try:
         for turn in range(1, max_turns + 1):
             remaining = max_total_tokens - result['generated_tokens']
@@ -156,7 +157,27 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
                     messages[-1].update(tool_calls=structured, parallel_tool_calls=len(structured) > 1)
                 calls = [call['function'] for call in structured]
             else:
-                calls = parse_calls(content, protocol)
+                if args.prompt_profile == 'official' and max_recoverable_tool_errors:
+                    from search_comp.data.tool_recovery import RecoverableToolError, feedback, official_calls
+
+                    try:
+                        calls = official_calls(content, args.allow_visit)
+                    except RecoverableToolError as error:
+                        if (recovered >= max_recoverable_tool_errors
+                                or consecutive_errors >= max_consecutive_tool_errors):
+                            raise ValueError('tool_call_recovery_limit') from None
+                        observation = feedback(str(error), len(messages) - 1)
+                        messages.append(observation)
+                        api_messages.append(dict(role='user', content=observation['content']))
+                        recovered += 1
+                        consecutive_errors += 1
+                        result['recovered_tool_errors'] = recovered
+                        counts = result.setdefault('tool_error_counts', {})
+                        counts[str(error)] = counts.get(str(error), 0) + 1
+                        report('tool_call_error', turn=turn, error=str(error))
+                        continue
+                else:
+                    calls = parse_calls(content, protocol)
             if calls:
                 if args.prompt_profile == 'official' and len(calls) != 1:
                     raise ValueError('official_requires_one_call')
@@ -175,6 +196,7 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
                 if not native:
                     api_messages.extend(dict(observation) for observation in observations)
                 report('tools_done', turn=turn)
+                consecutive_errors = 0
                 continue
             if native:
                 from search_comp.evaluation.qwen_native_browser import has_final_answer, parse_assistant
@@ -212,10 +234,17 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
             temperature, top_p, max_tokens, max_total_tokens, max_turns, max_history_chars,
             timeout, attempts, topk, snippet_tokens, read_tokens, tool_count, environment,
             progress_interval=10, question_retries=0, prompt_date=None, retriever='bm25',
-            vector_index_dir=None, embedding_model_path=None, embedding_device='cuda:0', verify_index=True):
+            vector_index_dir=None, embedding_model_path=None, embedding_device='cuda:0', verify_index=True,
+            max_recoverable_tool_errors=0, max_consecutive_tool_errors=2):
     configure(environment)
     if mode not in MODES:
         raise ValueError('unknown collection mode')
+    if type(max_recoverable_tool_errors) is not int or max_recoverable_tool_errors < 0:
+        raise ValueError('MAX_RECOVERABLE_TOOL_ERRORS must be a nonnegative integer')
+    if type(max_consecutive_tool_errors) is not int or max_consecutive_tool_errors < 1:
+        raise ValueError('MAX_CONSECUTIVE_TOOL_ERRORS must be a positive integer')
+    if max_recoverable_tool_errors and mode not in {'official', 'official-read'}:
+        raise ValueError('tool call recovery is supported only in official/official-read')
     if retriever not in {'bm25', 'qwen3-embedding-8b'}:
         raise ValueError('RETRIEVER must be bm25 or qwen3-embedding-8b')
     if retriever == 'qwen3-embedding-8b' and (not vector_index_dir or not embedding_model_path):
@@ -277,6 +306,8 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         benchmark_dir=str(args.root), benchmark_manifest=manifest, index=index_metadata,
         teacher_url=teacher_url, teacher=teacher.options, max_total_tokens=max_total_tokens,
         max_turns=max_turns, max_history_chars=max_history_chars, topk=topk,
+        max_recoverable_tool_errors=max_recoverable_tool_errors,
+        max_consecutive_tool_errors=max_consecutive_tool_errors,
         snippet_tokens=snippet_tokens, read_tokens=read_tokens, tool_count=tool_count,
         tokenizer_path=str(path(tokenizer_path)) if tokenizer_path else None,
         tokenizer_sha256={p.name: digest(p) for p in (sorted(path(tokenizer_path).glob('*')) if tokenizer_path else [])
@@ -331,12 +362,16 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
 
         def rollout(row, tools):
             return collect_one(row, system, args, teacher, tools, max_turns=max_turns,
+                               max_recoverable_tool_errors=max_recoverable_tool_errors,
+                               max_consecutive_tool_errors=max_consecutive_tool_errors,
                                max_total_tokens=max_total_tokens, max_history_chars=max_history_chars,
                                progress=lambda event, **fields: progress.event(question_key(row['query']), event, **fields))
 
         settings = dict(collection=str(directory), target_count=target_count, workers=workers,
                         retry_failed=retry_failed, timeout=timeout, attempts=attempts,
                         question_retries=question_retries,
+                        max_recoverable_tool_errors=max_recoverable_tool_errors,
+                        max_consecutive_tool_errors=max_consecutive_tool_errors,
                         progress_interval=progress_interval, collection_revision=store.revision,
                         changed_identity_fields=store.changed_fields)
         with job(directory / 'jobs' / stamp('collect'), 'collect_trajectories', settings) as job_dir:
@@ -382,6 +417,8 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                                judgments=store.judgment_counts(),
                                attempts_this_run=sum(run_attempts.values()),
                                retries_this_run=sum(max(0, count - 1) for count in run_attempts.values()),
+                                recovered_tool_errors=sum(progress.tool_error_counts.values()),
+                                tool_error_counts=dict(progress.tool_error_counts),
                                usage_this_run=progress.usage.snapshot()))
             if store.count() < target_count:
                 raise ValueError('collection target not reached; inspect failures and retry with same profile')

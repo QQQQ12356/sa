@@ -41,6 +41,7 @@ class CollectionProgress:
         self.events = SimpleQueue()
         self.active = {}
         self.usage = UsageCounter()
+        self.tool_error_counts = {}
         self.emit = emit or (lambda line: print(line, flush=True))
         self.archive = archive
         self.tick(force=True)
@@ -63,6 +64,9 @@ class CollectionProgress:
             key, event, fields = self.events.get()
             if event == 'response':
                 self.usage.add(fields.get('usage'))
+            if event == 'tool_call_error':
+                code = fields['error']
+                self.tool_error_counts[code] = self.tool_error_counts.get(code, 0) + 1
             state = self.active.get(key)
             if state is not None:
                 state.update(stage=event, turn=fields.get('turn', state['turn']), since=self.clock())
@@ -78,6 +82,8 @@ class CollectionProgress:
         report = dict(status=status, completed=self.completed, target=self.target,
                       reused=self.reused, finished_this_run=self.finished, failed_this_run=self.failed,
                       in_flight=len(active), elapsed_seconds=elapsed, eta_seconds=eta,
+                      recovered_tool_errors=sum(self.tool_error_counts.values()),
+                      tool_error_counts=dict(self.tool_error_counts),
                       active=[{k: v for k, v in state.items() if k != 'since'} for state in active], usage=usage)
         write_json(self.directory / 'progress.json', report)
         if self.archive is not None:

@@ -37,6 +37,8 @@ def normalize_collected(row, source=SOURCE, index=0):
         raise ValueError('collected question identity differs from the original question')
     validate(row)
     validate_browser_evidence(row)
+    if any('tool_call_error' in message for message in row['messages']):
+        raise ValueError('recovered_tool_errors_excluded_from_training')
     if row.get('call_protocol') == 'qwen-native':
         row = from_api(row)
     return row

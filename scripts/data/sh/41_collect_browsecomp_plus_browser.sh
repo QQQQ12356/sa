@@ -21,6 +21,10 @@ export SA_PROGRESS_INTERVAL='10'       # 进度心跳秒数。
 export SA_RETRY_FAILED='true'          # 允许重试失败/已判错题；跳过已正确/完整未校验题。
 export SA_QUESTION_RETRIES='0'         # 本次每题失败后的额外完整 rollout 次数。
 
+# 工具调用恢复仅 official/official-read 支持；浏览器模式保持 0。
+export SA_MAX_RECOVERABLE_TOOL_ERRORS='0'
+export SA_MAX_CONSECUTIVE_TOOL_ERRORS='2'
+
 # 原生 function calling；固定工具定义，逐轮追加原始推理/调用/tool 结果以复用输入缓存。
 # 密钥仅从外部 DEEPSEEK_API_KEY 读取；旧文本采集目录请保留，使用新 PROFILE。
 export SA_TEACHER_URL='https://api.deepseek.com'

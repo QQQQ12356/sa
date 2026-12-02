@@ -20,6 +20,8 @@ DeepSeek 采集 qwen-native BCP 轨迹：编辑 `scripts/data/sh/41_collect_brow
 
 训练使用新的 `qwen-native-browser-v1` 结构化数据版本：40、Plain/Beacon 训练和 46 共用 Qwen 模板、逐轮 token 前缀检查及长观测策略。已有原生 v3 API 历史可转换，旧文本 prepared 需要重新计长。新协议训练后的 46 自动继承空的提示词日期，并拒绝不匹配的检索、预算或 tokenizer 配置；Baseline 对照需手动采用相同设置。
 
+official/official-read 的 36/37 入口支持工具调用格式、名称和参数错误反馈后继续生成；默认累计最多 5 次、连续最多 2 次，`MAX_RECOVERABLE_TOOL_ERRORS=0` 关闭。可保留原 PROFILE 续收；修正轨迹可判分，训练准备默认过滤。完整边界及操作见 [22 采集手册](docs/22_trajectory_collection.md#31-official--official-read-的调用错误恢复)。
+
 ## 文档导航
 
 按用途保留以下核心文档，参数含义以参数手册与对应专题为准；每份 Bash 脚本列出该入口的实际默认值。

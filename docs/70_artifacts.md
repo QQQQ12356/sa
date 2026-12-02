@@ -1,5 +1,7 @@
 # 70 产物目录、命名与归档规范
 
+official/official-read 的恢复记录仍保存于原采集目录。含错误反馈的消息带 `tool_call_error` 元数据，原始错误输出保留；`recovered_tool_errors` 与 `tool_error_counts` 记录反馈次数，progress.json/summary.json 汇总本次运行。新参数记入 collection.json、identity_history.json 和 job 配置，旧数据库无需迁移。修正后完整轨迹可以判分，但训练准备在 rejected.jsonl 中记录 `recovered_tool_errors_excluded_from_training` 并过滤这类样本。字段语义和旧数据续收操作见 [22 调用错误恢复](22_trajectory_collection.md#31-official--official-read-的调用错误恢复)。
+
 41 的默认目录为 `collections/qwen-native/flash_browser_tools/`；归档保存 baseline 基础 system、提示词日期、浏览器 schema、实际 API tools、上下文策略、检索配置和高亮资源指纹。`api_messages` 保留 DeepSeek 原生调用历史，`messages` 为 `qwen-native-browser-v1` 结构化轨迹。prepared manifest 另存 native_system、native_encoding、native_environment，Plain/Beacon 训练和 46 据此核对模板及环境。旧 v3 API 记录可转换，但旧文本 prepared 须重建为新版本；默认新名称为 `qwen_native_v1_flash_qwen35_L16384_s42`。完整字段见 [22 采集手册](22_trajectory_collection.md)。
 
 教师采集使用独立来源 `artifacts/datasets/browsecomp-plus-deepseek-trajectories/`：`collections/<mode>/<profile>/` 保存可恢复状态，每次检验位于其 `judgments/<run>/`，训练数据位于 `prepared/<profile>/`。训练仍按 `artifacts/experiments/<method>/browsecomp-plus-deepseek-trajectories/<run>/` 隔离。文件内容及恢复规则集中见 [22 核心产物](22_trajectory_collection.md#7-核心产物与检查)。
