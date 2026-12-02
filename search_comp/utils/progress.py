@@ -22,10 +22,16 @@ class CompletionProgress:
         self.buffers = [b""] * len(self.paths)
         self.seen = set()
         self.started = time.monotonic()
+        self.activity = "initializing"
+        self.activity_started = self.started
+        self.lock = threading.RLock()
         self._report()
 
-    def _report(self, row=None):
+    def _report(self, row=None, heartbeat=False):
         fields = [f"[{self.label}] done={len(self.seen)}/{self.total}"]
+        if heartbeat:
+            fields.extend(["heartbeat", self.activity,
+                           f"stage_elapsed={time.monotonic() - self.activity_started:.1f}s"])
         if row is not None:
             if row.get("status"):
                 fields.append(f"status={row['status']}")
@@ -42,8 +48,35 @@ class CompletionProgress:
         identity = row.get(self.key)
         if not isinstance(identity, (str, int)) or identity in self.seen:
             return
-        self.seen.add(identity)
-        self._report(row)
+        with self.lock:
+            self.seen.add(identity)
+            self._report(row)
+
+    def set_activity(self, message):
+        """Publish the current stage without printing on every agent event."""
+        with self.lock:
+            self.activity = message
+            self.activity_started = time.monotonic()
+
+    @contextmanager
+    def heartbeat(self, interval=30):
+        """Report in-process work periodically, and stop on success or failure."""
+        if not 0 < interval < float("inf"):
+            raise ValueError("heartbeat interval must be positive and finite")
+        stopped = threading.Event()
+
+        def monitor():
+            while not stopped.wait(interval):
+                with self.lock:
+                    self._report(heartbeat=True)
+
+        thread = threading.Thread(target=monitor, daemon=True)
+        thread.start()
+        try:
+            yield self
+        finally:
+            stopped.set()
+            thread.join()
 
     def poll(self):
         """Read new predictions and return the number of newly counted records."""

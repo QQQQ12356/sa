@@ -67,6 +67,9 @@ while 'done=1/8' not in log.read_text():
 def test_native_benchmarks_report_each_flushed_prediction(tmp_path):
     from contextlib import nullcontext, redirect_stdout
     from io import StringIO
+    import time
+
+    heartbeat = CompletionProgress.heartbeat
 
     rows = [dict(id="a", query="first", answer="a"), dict(id="b", query="second", answer="b")]
     for benchmark in ("hotpotqa", "browsecomp-plus", "browsecomp"):
@@ -76,9 +79,20 @@ def test_native_benchmarks_report_each_flushed_prediction(tmp_path):
 
         def load_model(*args):
             assert f"[benchmark {benchmark} generation] done=0/2" in log.getvalue()
+            if benchmark != "browsecomp":
+                deadline = time.monotonic() + 2
+                while "heartbeat stage=loading_model" not in log.getvalue():
+                    assert time.monotonic() < deadline, "model loading must have a heartbeat"
+                    time.sleep(0.005)
             return object(), object()
 
         def generate(*args, **kwargs):
+            if benchmark != "browsecomp":
+                kwargs["log"]("turn=1/200 generation start input_tokens=100 max_new_tokens=10")
+                deadline = time.monotonic() + 2
+                while "turn=1/200 generation start input_tokens=100" not in log.getvalue():
+                    assert time.monotonic() < deadline, "active generation must have a heartbeat"
+                    time.sleep(0.005)
             count = len(predictions.read_text(encoding="utf-8").splitlines())
             if count:
                 assert f"[benchmark {benchmark} generation] done=1/2 status=completed" in log.getvalue()
@@ -98,7 +112,8 @@ def test_native_benchmarks_report_each_flushed_prediction(tmp_path):
             else:
                 args = offline_benchmark.make_parser().parse_args(["run", "--benchmark", benchmark, "--root", str(tmp_path)])
                 tools = SimpleNamespace(reset=lambda: None, retrieved=set(), visited=set(), trace=[], counts={})
-                with patch.object(offline_benchmark, "LocalIndex", lambda *a, **kw: nullcontext()), \
+                with patch.object(CompletionProgress, "heartbeat", lambda self: heartbeat(self, interval=0.01)), \
+                        patch.object(offline_benchmark, "LocalIndex", lambda *a, **kw: nullcontext()), \
                         patch.object(offline_benchmark, "LocalTools", return_value=tools), \
                         patch.object(offline_benchmark, "verify_index"), \
                         patch.object(offline_benchmark, "resolve_checkpoint", return_value=("model", "plain")), \
@@ -106,3 +121,34 @@ def test_native_benchmarks_report_each_flushed_prediction(tmp_path):
                         patch.dict(sys.modules, {"torch": SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: False))}):
                     offline_benchmark.run_phase(args, output, rows, {})
         assert f"[benchmark {benchmark} generation] done=2/2 status=tool_error sample=" in log.getvalue()
+
+
+def test_in_process_heartbeat_reports_live_counts_and_stops_on_error():
+    import threading
+    import pytest
+    from contextlib import nullcontext
+
+    for fail in (False, True):
+        lines, monitors = [], []
+        received = threading.Event()
+
+        def emit(line):
+            lines.append(line)
+            if "heartbeat" in line:
+                monitors.append(threading.current_thread())
+                received.set()
+
+        progress = CompletionProgress((), 2, "test generation", emit=emit)
+        progress.set_activity("question=1/2 turn=1/200 generation start")
+        with pytest.raises(RuntimeError) if fail else nullcontext():
+            with progress.heartbeat(interval=0.01):
+                assert received.wait(2), "heartbeat must arrive before a question completes"
+                assert "done=0/2 heartbeat question=1/2 turn=1/200" in lines[-1]
+                assert "stage_elapsed=" in lines[-1] and "elapsed=" in lines[-1]
+                progress.record(dict(id="a", status="completed"))
+                received.clear()
+                assert received.wait(2)
+                assert "done=1/2 heartbeat" in lines[-1]
+                if fail:
+                    raise RuntimeError("generation failed")
+        assert monitors and all(not thread.is_alive() for thread in monitors)

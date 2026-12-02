@@ -208,6 +208,12 @@ def run_phase(args, output, rows, manifest, index_metadata=None, prompt=None):
     if args.num_workers > 1:
         return run_parallel(args, output, rows, manifest)
     progress = CompletionProgress((), len(rows), generation_label(args.benchmark))
+    with progress.heartbeat():
+        return _run_single_phase(args, output, rows, manifest, index_metadata, prompt, progress)
+
+
+def _run_single_phase(args, output, rows, manifest, index_metadata, prompt, progress):
+    progress.set_activity("stage=preparing_model")
     model_path, kind = resolve_checkpoint(args.run_dir, args.model, args.kind)
     from search_comp.evaluation.tool_agent import decoding_options
     generation_options = decoding_options(args)
@@ -216,6 +222,7 @@ def run_phase(args, output, rows, manifest, index_metadata=None, prompt=None):
     structured_answer = (args.benchmark == "browsecomp-plus"
                          and getattr(args, "prompt_profile", "legacy") != "legacy")
     if index_metadata is None:
+        progress.set_activity("stage=checking_index")
         index_metadata = verify_index(args, manifest)
     from search_comp.evaluation.tool_agent import ModelGenerator, run_agent
 
@@ -228,6 +235,7 @@ def run_phase(args, output, rows, manifest, index_metadata=None, prompt=None):
         from search_comp.offline.native_browser import NativeBrowser, load_highlighter
 
         highlight = load_highlighter(args.root)
+    progress.set_activity("stage=loading_model")
     model, tokenizer = load_evaluation_model(model_path, kind, origin, args.run_dir)
     if native:
         from search_comp.data.qwen_native import verify_evaluation_tokenizer
@@ -242,6 +250,7 @@ def run_phase(args, output, rows, manifest, index_metadata=None, prompt=None):
         generate.metadata['tool_protocol'] = 'official-task' if args.prompt_profile == 'official' else 'research-original'
     statuses = Counter()
     start = time.monotonic()
+    progress.set_activity("stage=opening_retrieval")
     with ExitStack() as stack:
         index = open_documents(stack, args.root, index_metadata, threaded=native)
         retrieval = open_retrieval(stack, args, index, index_metadata)
@@ -251,6 +260,10 @@ def run_phase(args, output, rows, manifest, index_metadata=None, prompt=None):
         else:
             tools = make_local_tools(args, retrieval, tokenizer)
         for position, row in enumerate(rows):
+            def activity(message):
+                progress.set_activity(f"question={position + 1}/{len(rows)} {message}")
+
+            activity("stage=running_question")
             tools.reset()
             tick = time.monotonic()
             # Only question text, no reference, qrels, supporting facts or source context.
@@ -264,7 +277,7 @@ def run_phase(args, output, rows, manifest, index_metadata=None, prompt=None):
                                    args.max_context, args.max_new_tokens, args.max_tool_tokens,
                                    max_call_retries=args.tool_call_retries,
                                    observation_window=getattr(args, "observation_window", 0),
-                                   record_turn_stats=args.benchmark == "browsecomp-plus",
+                                   record_turn_stats=args.benchmark == "browsecomp-plus", log=activity,
                                    call_protocol='research-original' if args.prompt_profile in {'original', 'official'} else 'openseeker')
             final_response = result["prediction"]
             if structured_answer:

@@ -84,6 +84,8 @@ bash scripts/beacon/sh/47_run_hotpotqa.sh
 
 Beacon 使用本地模型与 fast tokenizer，通过原生模板定位工具正文的 token 区间，仅压缩这些区间。问题、system、assistant 推理、工具调用和协议边界保留。BM25 与向量模式使用相同区域标记。`SA_GENERATION__NUM_WORKERS` 是本地模型副本数，每张可见 GPU 加载一份模型；不使用 vLLM `serve`。
 
+单 worker 离线评测（包括 42/44/46/47/48/49）默认每 30 秒输出心跳，覆盖模型加载、检索初始化和单题执行。日志包含 `done`、`heartbeat`、当前阶段、阶段耗时 `stage_elapsed` 和累计耗时 `elapsed`；旧工具协议及 official/original 入口还显示当前题号、轮次和生成/工具阶段。原生浏览器入口显示当前题号，暂不细分题内阶段。心跳同步写入 `console.log`，表示进程仍在输出状态，不保证底层计算没有阻塞。每题结束后仍立即输出完成进度；正常结束或异常退出时心跳线程会停止。
+
 首次将 `LIMIT` 设为 1–5；正式运行改 `-1`。默认 `SCORE_AFTER_GENERATION=false` 只生成，可独立安排裁判资源。跨方法请固定相同题集、日期、预算、检索器和观测窗口；压缩配置取自所选权重。
 
 ## 6. 评分与兼容入口
