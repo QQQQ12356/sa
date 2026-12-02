@@ -15,7 +15,7 @@ export HF_HUB_OFFLINE=1
 export SA_INPUTS='["artifacts/datasets/browsecomp-plus-deepseek-trajectories/collections/qwen-native/flash_browser_tools/judgments/REPLACE_WITH_RUN/verified.jsonl"]'
 
 # PROFILE：新训练数据版本名；包含模式、模型、长度、种子；禁止覆盖。
-export SA_PROFILE='qwen_native_flash_qwen35_L16384_s42'
+export SA_PROFILE='qwen_native_v1_flash_qwen35_L16384_s42'
 
 # MODELS：必改：与训练 MODEL_PATH 完全相同的本地 tokenizer 路径。
 export SA_MODELS='["/models/Qwen3.5-4B"]'

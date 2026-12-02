@@ -65,7 +65,9 @@ def measure(item):
                                  observations=sum(b-a for a,b in encoded['regions']),
                                  assistant=sum(v != -100 for v in encoded['labels']))
         row['lengths'] = lengths
-        calls = [c for m in row['messages'] if m['role'] == 'assistant'
+        from search_comp.data.qwen_native import VERSION as NATIVE_VERSION
+        calls = [c['function'] for m in row['messages'] for c in m.get('tool_calls', [])] if row.get(
+            'protocol') == NATIVE_VERSION else [c for m in row['messages'] if m['role'] == 'assistant'
                  for c in parse_calls(m['content'], row.get('call_protocol', 'openseeker'))]
         facts = dict(roles=Counter(m['role'] for m in row['messages']),
                      tools=Counter(c['name'] for c in calls),
@@ -152,6 +154,7 @@ def run(args):
     args.output.mkdir(parents=True, exist_ok=False)
     counters = Counter(); roles = Counter(); tools = Counter(); correctness = Counter()
     sft_shards = Counter(); prompt_modes = Counter()
+    protocols, native_systems, native_revisions = set(), set(), set()
     metrics = defaultdict(list); seen = set(); known_splits = {}
     # Preserve published validation questions, even if duplicated in train.
     for path in args.input:
@@ -183,7 +186,7 @@ def run(args):
                         continue
                 yield source, i, raw
                 n += 1
-    handles = {n: (args.output / f'{n}.jsonl').open('w') for n in
+    handles = {n: (args.output / f'{n}.jsonl').open('w', encoding='utf-8') for n in
                ('normalized', 'train', 'validation', 'test', 'rejected', 'measurements')}
     try:
         with ProcessPoolExecutor(args.workers, initializer=initialize,
@@ -197,6 +200,10 @@ def run(args):
                     if error:
                         counters['invalid'] += 1; dump(handles['rejected'], error); continue
                     dump(handles['normalized'], row)
+                    protocols.add(row['protocol'])
+                    if row.get('call_protocol') == 'qwen-native':
+                        native_systems.add(row['messages'][0]['content'])
+                        native_revisions.add(row.get('collection_revision'))
                     roles.update(facts['roles']); tools.update(facts['tools'])
                     correctness[facts['correctness']] += 1
                     if facts.get('sft_shard'):
@@ -228,7 +235,9 @@ def run(args):
     finally:
         for f in handles.values():
             f.close()
-    manifest = dict(protocol=VERSION, arguments={k: str(v) if isinstance(v, Path) else v for k,v in vars(args).items()},
+    if len(protocols) > 1 or len(native_systems) > 1:
+        raise ValueError('prepare one protocol and one native system/date per dataset version')
+    manifest = dict(protocol=next(iter(protocols), VERSION), arguments={k: str(v) if isinstance(v, Path) else v for k,v in vars(args).items()},
                     counts=dict(counters), roles=dict(roles), tools=dict(tools), correctness=dict(correctness),
                     distributions={k:stats(v) for k,v in metrics.items()}, inputs=[])
     manifest['arguments']['input'] = [str(p.resolve()) for p in args.input]
@@ -248,6 +257,14 @@ def run(args):
                         prompt_modes=dict(Counter(e['collection_identity']['mode'] for e in evidence)),
                         collection_evidence=evidence,
                         note='Collected from benchmark questions; exclude training overlaps in independent evaluation.')
+    if native_systems:
+        from search_comp.data.qwen_native import collection_environment, encoding_contract
+        if args.source != COLLECTED:
+            raise ValueError('native browser preparation requires verified collected trajectories')
+        manifest.update(native_system=next(iter(native_systems)),
+                        adapter_version='collected-teacher-v2-native',
+                        native_encoding={name: encoding_contract(tok) for name, tok in TOKENIZERS.items()},
+                        native_environment=collection_environment(evidence, native_revisions))
     for path in args.input:
         h = hashlib.sha256()
         with path.open('rb') as f:
@@ -256,5 +273,5 @@ def run(args):
         manifest['inputs'].append(dict(path=str(path.resolve()), bytes=path.stat().st_size, sha256=h.hexdigest()))
     manifest['tokenizers'] = {m:dict(name=t.name_or_path, vocab_size=len(t),
         backend_sha256=hashlib.sha256(t.backend_tokenizer.to_str().encode()).hexdigest()) for m,t in TOKENIZERS.items()}
-    (args.output/'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2)+'\n')
+    (args.output/'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
     print(json.dumps(manifest, ensure_ascii=False, indent=2))

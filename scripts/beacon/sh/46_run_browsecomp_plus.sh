@@ -31,7 +31,7 @@ export SA_SCORE_AFTER_GENERATION=false  # EVALUATION_DIR 为空时生效。false
 # 固定浏览器协议。官方任务用 48；原始 SFT 协议用 49，不能在此切换 profile。
 export SA_GENERATION__PROMPT_PROFILE=qwen-native
 export SA_GENERATION__SNIPPET_TOKENIZER_PATH=''  # 仅 48 官方任务入口使用。
-export SA_GENERATION__PROMPT_DATE=''  # YYYY-MM-DD；对照实验固定同一天。
+export SA_GENERATION__PROMPT_DATE=''  # 新 native 数据：空值继承数据日期，Baseline 对照手动固定同一天。
 
 # -1 全量；初次运行可改为 5。每个 worker 占用一张可见 GPU 并加载一份模型。
 # 固定同题对照清单；空值沿用原选题规则，非空时 LIMIT 必须为 -1。

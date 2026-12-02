@@ -17,13 +17,21 @@ def resolve_training(method, dataset_name, dataset_dir, model_path, model_family
     dataset = path(dataset_dir)
     manifest = read_json(dataset / "manifest.json")
     from search_comp.data.openseeker import VERSION
-    if manifest.get("protocol") != VERSION:
+    from search_comp.data.qwen_native import VERSION as NATIVE_VERSION, encoding_contract
+    if manifest.get("protocol") not in {VERSION, NATIVE_VERSION}:
         raise ValueError("数据编码协议不兼容，请从原始数据重新预处理")
+    if 'qwen-native' in manifest.get('prompt_modes', {}) and manifest.get('protocol') != NATIVE_VERSION:
+        raise ValueError('legacy qwen-native ChatML data must be prepared again with 40 before training')
     source = manifest["arguments"].get("source")
     if source not in TRAINING_SOURCES[dataset_name]:
         raise ValueError(f"数据来源 {source!r} 与 dataset_name={dataset_name} 不符")
     if model_path not in manifest["tokenizers"]:
         raise ValueError("数据没有使用该 MODEL_PATH tokenizer 计长；预处理和训练必须使用相同身份")
+    if manifest.get('protocol') == NATIVE_VERSION:
+        from transformers import AutoTokenizer
+        tokenizer = AutoTokenizer.from_pretrained(model_path, local_files_only=True)
+        if manifest.get('native_encoding', {}).get(model_path) != encoding_contract(tokenizer):
+            raise ValueError('native tokenizer/template/context changed; prepare a new dataset version')
     cfg = deepcopy(training)
     save_total_limit = cfg.get("save_total_limit")
     if save_total_limit is not None and (type(save_total_limit) is not int or save_total_limit < 0):

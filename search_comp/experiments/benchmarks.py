@@ -124,6 +124,7 @@ def evaluate(*, method, benchmark, benchmark_dir, training_run, model_path, prom
         raise ValueError("不支持的 benchmark")
     dataset_name, training_run, model, kind, origin = resolve_target(method, training_run, model_path, checkpoint)
     spec = read_json(training_run / "experiment.json") if training_run else {}
+    generation = native_evaluation_options(spec.get('dataset_manifest', {}), generation, benchmark, benchmark_dir)
     profile = generation.get("prompt_profile")
     if profile == 'official' and (method not in {'baseline', 'plain', 'beacon'} or benchmark != 'browsecomp-plus'):
         raise ValueError('official task profile requires BrowseComp-Plus')
@@ -252,6 +253,39 @@ def evaluate(*, method, benchmark, benchmark_dir, training_run, model_path, prom
                    predictions_sha256=digest(predictions),
                    engine_manifest_sha256=digest(directory / "results/manifest.json")))
     return directory
+
+
+def native_evaluation_options(manifest, generation, benchmark, benchmark_dir):
+    """Use the prepared native prompt and reject incompatible inference settings."""
+    from search_comp.data.qwen_native import VERSION
+    options = dict(generation)
+    if (benchmark == 'browsecomp-plus' and options.get('prompt_profile') == 'qwen-native'
+            and 'qwen-native' in manifest.get('prompt_modes', {}) and manifest.get('protocol') != VERSION):
+        raise ValueError('legacy qwen-native training used ChatML; prepare native data and retrain for 46 parity')
+    if manifest.get('protocol') != VERSION or benchmark != 'browsecomp-plus':
+        return options
+    if options.get('prompt_profile') != 'qwen-native' or options.get('observation_window', 0) != 0:
+        raise ValueError('native training requires 46 qwen-native and OBSERVATION_WINDOW=0')
+    expected = manifest['native_system']
+    day = re.search(r"Today's date: (\d{4}-\d{2}-\d{2})", expected)[1]
+    from search_comp.evaluation.qwen_native_browser import system_prompt
+    if expected != system_prompt(day):
+        raise ValueError('native baseline system changed; prepare a new dataset version')
+    if options.get('prompt_date') and options['prompt_date'] != day:
+        raise ValueError('PROMPT_DATE differs from native training')
+    options['prompt_date'] = day
+    environment = manifest['native_environment']
+    actual = dict(options, benchmark_dir=str(path(benchmark_dir)))
+    for key, value in environment.items():
+        if key == 'index':
+            continue  # Verified against loaded corpus/index metadata, not launcher arguments.
+        other = actual.get(key)
+        if key in {'benchmark_dir', 'vector_index_dir', 'embedding_model_path'}:
+            value = str(path(value)) if value else None
+            other = str(path(other)) if other else None
+        if other != value:
+            raise ValueError(f'native training/evaluation configuration differs: {key}')
+    return options
 
 
 def resolve_evaluation(method, benchmark, evaluation_dir):

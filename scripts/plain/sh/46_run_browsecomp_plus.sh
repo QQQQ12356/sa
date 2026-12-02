@@ -47,7 +47,7 @@ export VLLM_GPU_MEMORY_UTILIZATION="${VLLM_GPU_MEMORY_UTILIZATION:-${SA_VLLM_GPU
 export SA_GENERATION__VLLM_URLS=http://127.0.0.1:8020/v1
 export SA_GENERATION__VLLM_CONCURRENCY=32
 export SA_GENERATION__VLLM_TIMEOUT=300
-export SA_GENERATION__PROMPT_DATE='' # 可填 YYYY-MM-DD 以固定实验提示词日期。
+export SA_GENERATION__PROMPT_DATE='' # 新 native 训练数据：空值继承数据日期，显式值须一致。
 
 # LIMIT=-1 全量，首次检查建议 1 至 5 题。
 # 固定同题对照清单；空值沿用原选题规则，非空时 LIMIT 必须为 -1。

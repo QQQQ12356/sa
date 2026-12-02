@@ -40,6 +40,12 @@ def _tool_calls(block):
         for name, body in functions:
             arguments = {}
             for key, value in _PARAMETER.findall(body):
+                if key in {'query', 'pattern', 'source'}:
+                    arguments[key] = value.strip()
+                    continue
+                if key == 'view_source' and value.strip() in {'True', 'False'}:
+                    arguments[key] = value.strip() == 'True'
+                    continue
                 try:
                     arguments[key] = json5.loads(value.strip())
                 except ValueError:
@@ -92,15 +98,31 @@ def parse_assistant(text, turn):
 
 
 
-def encode_prompt(tokenizer, messages, *, beacon=False):
+CONTEXT_VERSION = 'qwen-native-context-v1'
+TOOL_RESULT_CHARS = 12000
+
+
+def context_messages(messages):
+    """One deterministic observation policy for SFT and all native agents."""
+    return [dict(message, content=message['content'][:TOOL_RESULT_CHARS] + '\n...[truncated]')
+            if message['role'] == 'tool' and len(message['content']) > TOOL_RESULT_CHARS
+            else dict(message) for message in messages]
+
+
+def render_prompt(tokenizer, messages, *, generation_prompt=True):
+    return tokenizer.apply_chat_template(context_messages(messages), tools=list(TOOLS), tokenize=False,
+                                         add_generation_prompt=generation_prompt,
+                                         save_history_reasoning_content=True)
+
+
+def encode_prompt(tokenizer, messages, *, beacon=False, generation_prompt=True):
     """Keep native tokens intact and compress only actual tool message bodies.
 
     Placeholder rendering locates tool messages without mistaking user or
     assistant text for observations. Tokens crossing body edges stay visible.
     """
-    options = dict(tools=list(TOOLS), tokenize=False, add_generation_prompt=True,
-                   save_history_reasoning_content=True)
-    prompt = tokenizer.apply_chat_template(messages, **options)
+    messages = context_messages(messages)
+    prompt = render_prompt(tokenizer, messages, generation_prompt=generation_prompt)
     ids = tokenizer.encode(prompt, add_special_tokens=False)
     encoded = {"input_ids": ids}
     if not beacon:
@@ -115,7 +137,7 @@ def encode_prompt(tokenizer, messages, *, beacon=False):
     markers = iter(f"{marker}_{index}_END" for index in range(len(bodies)))
     masked = [dict(message, content=next(markers)) if message["role"] == "tool" else message
               for message in messages]
-    template = tokenizer.apply_chat_template(masked, **options)
+    template = render_prompt(tokenizer, masked, generation_prompt=generation_prompt)
     chunks = re.split(f"{marker}_[0-9]+_END", template)
     if len(chunks) != len(bodies) + 1:
         raise ValueError("native chat template must preserve tool message bodies")
@@ -202,11 +224,6 @@ def run_agent(messages, tokenizer, generate, browser, *, max_turns, max_context,
             append(result)
             if succeeded:
                 current.append((index, call["function"]))
-                if len(reply) > 12000:
-                    # Keep the full observation in the saved trace.
-                    if context is full:
-                        context = full.copy()
-                    context[index] = dict(result, content=reply[:12000] + "\n...[truncated]")
         if observation_window and current:
             recent.append(current)
         events.append(dict(calls=calls))

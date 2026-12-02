@@ -78,6 +78,10 @@ def question_key(question):
 
 
 def normalize(row, source='unknown', index=0):
+    from .qwen_native import VERSION as NATIVE_VERSION
+    if row.get('protocol') == NATIVE_VERSION:
+        validate(row)
+        return row
     if row.get('protocol') == VERSION:
         validate(row)
         return row
@@ -159,6 +163,9 @@ def normalize(row, source='unknown', index=0):
 
 
 def validate(row):
+    from .qwen_native import VERSION as NATIVE_VERSION, validate as validate_native
+    if row.get('protocol') == NATIVE_VERSION:
+        return validate_native(row)
     messages = row['messages']
     call_protocol = row.get('call_protocol', 'openseeker')
     if len(messages) < 3 or [m['role'] for m in messages[:2]] != ['system', 'user']:
@@ -206,6 +213,13 @@ def pieces(messages, generation_prompt=False, *, start=0):
 
 def encode(messages, tokenizer, generation_prompt=False, loss_segments=None,
            return_loss_segment_ids=False, tools=None, allow_invalid_calls=False, call_protocol='openseeker'):
+    if call_protocol == 'qwen-native':
+        from .qwen_native import encode as encode_native
+        if generation_prompt:
+            from search_comp.evaluation.qwen_native_browser import encode_prompt
+            return encode_prompt(tokenizer, messages, beacon=True)
+        return encode_native(messages, tokenizer, loss_segments=loss_segments,
+                             return_loss_segment_ids=return_loss_segment_ids)
     from ..loss_segments import (LossSegmentConfig, SEGMENT_IGNORE, SEGMENT_IDS,
                                  classify_assistant_text)
     loss = LossSegmentConfig.from_dict(loss_segments)
@@ -268,11 +282,19 @@ class OpenSeekerDataset:
         with self.path.open('rb') as f:
             f.seek(self.offsets[index])
             row = json.loads(f.readline())
-        if row.get('protocol') != VERSION:
+        from .qwen_native import VERSION as NATIVE_VERSION, encoding_contract
+        if row.get('protocol') not in {VERSION, NATIVE_VERSION}:
             raise ValueError('OpenSeeker training requires current original-answer data; '
                              'run scripts/data/sh/20_prepare_openseeker.sh 或 21_prepare_research.py using original raw/v3 data')
         row = normalize(row, index=index)
         validate(row)
+        if row.get('protocol') == NATIVE_VERSION:
+            if not hasattr(self, '_native_contract'):
+                manifest = json.loads((self.path.parent / 'manifest.json').read_text(encoding='utf-8'))
+                expected = manifest.get('native_encoding', {}).get(self.tokenizer.name_or_path)
+                if expected != encoding_contract(self.tokenizer):
+                    raise ValueError('native tokenizer/template/context changed; prepare a new dataset version')
+                self._native_contract = expected
         sample = encode(row['messages'], self.tokenizer, loss_segments=self.loss_segments,
                         return_loss_segment_ids=self.return_loss_segment_ids, tools=row.get('tools'),
                         call_protocol=row.get('call_protocol', 'openseeker'))

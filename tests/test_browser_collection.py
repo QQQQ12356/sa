@@ -11,7 +11,8 @@ from search_comp.data.collected import normalize_collected
 from search_comp.data.openseeker import encode, parse_calls, validate
 from search_comp.evaluation.qwen_native_browser import system_prompt
 from search_comp.experiments import trajectory_collection as tc
-from search_comp.experiments.browser_teacher import api_tools, training_system
+from search_comp.experiments.browser_teacher import api_tools
+from search_comp.data.qwen_native import VERSION as NATIVE_VERSION
 from search_comp.experiments.runtime import ROOT
 from search_comp.experiments.shell_config import launcher_defaults
 from search_comp.experiments.trajectory_entry import BROWSER_COLLECT_SCHEMA
@@ -72,17 +73,19 @@ def test_search_open_find_rollout_and_training_encoding():
     assert '[0] France' in observations[0]
     assert '[1] France' in observations[1] and 'L0: Paris' in observations[1]
     assert '[2] Find results' in observations[2]
-    assert 'Check evidence.' in row['messages'][2]['content']
+    assert row['messages'][2]['reasoning_content'] == 'Check evidence.'
     assert row['api_messages'][2]['reasoning_content'] == 'Check evidence.'
     assert row['api_messages'][2]['content'] is None
     assert row['api_messages'][2]['tool_calls'][0]['function']['name'] == 'browser_search'
     assert row['api_messages'][3]['role'] == 'tool'
     assert row['api_messages'][3]['tool_call_id'] == row['api_messages'][2]['tool_calls'][0]['id']
     assert row['api_messages'][0]['content'] == system_prompt('2026-12-01')
-    assert row['messages'][0]['content'] == training_system(system_prompt('2026-12-01'))
+    assert row['messages'][0]['content'] == system_prompt('2026-12-01')
+    assert row['protocol'] == NATIVE_VERSION
     validate(row)
     normalize_collected(dict(row, correctness='Correct', judge_score=1))
-    tokenizer = SimpleNamespace(encode=lambda text, **kwargs: list(text.encode()))
+    from test_qwen_native_data import NativeTokenizer
+    tokenizer = NativeTokenizer()
     sample = encode(row['messages'], tokenizer, call_protocol='qwen-native')
     assert sample['n_searches'] == 3
     assert len(sample['regions']) == 3
@@ -326,6 +329,25 @@ def test_only_failed_tools_do_not_count_as_evidence():
     assert row['api_messages'][3]['content'].startswith('Error')
 
 
+def test_teacher_sees_the_same_long_observation_policy_as_student():
+    args = SimpleNamespace(prompt_profile='qwen-native', collection_mode='qwen-native')
+    browser = Mock(retrieved={'d1'}, visited=set(), counts={'browser.search': 1}, trace=[], max_calls=10)
+    browser.execute.return_value = [('e' * 15000, True)]
+    snapshots, responses = [], iter([api_action('browser.search', query='France'), reply('Exact Answer: Paris')])
+
+    def model(messages, budget):
+        snapshots.append(copy.deepcopy(messages))
+        return next(responses)
+
+    row = tc.collect_one(dict(id='q', query='Capital?', answer='Paris'), system_prompt('2026-12-02'),
+                         args, model, browser, max_turns=2, max_total_tokens=100, max_history_chars=100000)
+    assert row['status'] == 'completed'
+    assert len(row['messages'][3]['content']) == 15000
+    from search_comp.evaluation.qwen_native_browser import context_messages
+    assert snapshots[1][3] == context_messages([row['messages'][3]])[0]
+    assert snapshots[1][:len(snapshots[0])] == snapshots[0]
+
+
 def test_judge_rejects_legacy_browser_rows_before_calling_model(tmp_path):
     from search_comp.data.collected import SOURCE
     from search_comp.data.openseeker import VERSION, question_key
@@ -337,7 +359,7 @@ def test_judge_rejects_legacy_browser_rows_before_calling_model(tmp_path):
     (tmp_path / 'collection.json').write_text(json.dumps(dict(source=SOURCE)), encoding='utf-8')
     (tmp_path / 'trajectories.jsonl').write_text(json.dumps(row) + '\n', encoding='utf-8')
     with patch.object(tc, 'configure'), patch('search_comp.evaluation.judging.ChatJudge') as client:
-        with pytest.raises(ValueError, match='missing_browser_evidence'):
+        with pytest.raises(ValueError, match='v3 API tools archive'):
             tc.judge_collection(collection_dir=tmp_path, run_name='check', urls='http://127.0.0.1:8010/v1',
                                 model='judge', workers=1, attempts=1, max_tokens=100, timeout=1,
                                 enable_thinking=False, environment={})

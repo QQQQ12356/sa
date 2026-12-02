@@ -2,6 +2,8 @@
 
 新增 `scripts/data/sh/34`–`41` 的完整参数表统一维护在 [22 轨迹采集与本地校验](22_trajectory_collection.md#3-采集参数)，包含六种模式的采集、检验及训练准备。41 使用固定 baseline 浏览器提示词和 DeepSeek 原生 function calling，额外提供日期和检索配置，不提供旧工具的 tokenizer/片段裁剪参数；默认 PROFILE 为 flash_browser_tools，39/40 示例与之配套。缓存自动复用稳定的 system/tools 和追加历史，用量见 [22 缓存统计](22_trajectory_collection.md#42-输入缓存与用量)。Plain/Beacon 的 `DATASET_NAME` 另支持 `browsecomp-plus-deepseek-trajectories`，须配套该来源的 prepared 目录。
 
+新 qwen-native prepared 使用 `qwen-native-browser-v1`，训练与 46 共用原生模板；40 的 MAX_LENGTH 与 TRAINING__MAX_LENGTH 均按此模板重新计长。新协议训练后的 46 要求 OBSERVATION_WINDOW=0，PROMPT_DATE 留空继承数据日期；显式日期、题集路径、检索器、TOPK、向量路径、MAX_TURNS、TOOL_COUNT 必须与实际采集 revision 一致。Baseline 对照手工采用相同参数。模板、工具或上下文版本变化须重新准备数据。
+
 ## 1. 参数来源与优先级
 
 公共入口是独立 SH 文件。方法名和 benchmark 固定；所有可调参数和环境变量在 SH 顶部修改，PY 仅定义类型和执行逻辑。每次实验保存 SH、PY 副本与最终设置。

@@ -16,6 +16,8 @@ Plain 与 baseline 的同题对照：用 `scripts/tools/sh/86_question_selection
 
 DeepSeek 采集 qwen-native BCP 轨迹：编辑 `scripts/data/sh/41_collect_browsecomp_plus_browser.sh`，通过外部环境传入 `DEEPSEEK_API_KEY`，执行 41 → 39 本地检验 → 40 计长划分。41 共用 baseline 46 的基础提示词与 NativeBrowser，使用原生工具调用并保留稳定请求前缀以复用缓存；默认目录为 `collections/qwen-native/flash_browser_tools`。首次用 1–5 题检查工具观测及缓存统计；旧文本采集版本须保留并使用新 PROFILE。详细步骤见 [22 采集手册](docs/22_trajectory_collection.md)。
 
+训练使用新的 `qwen-native-browser-v1` 结构化数据版本：40、Plain/Beacon 训练和 46 共用 Qwen 模板、逐轮 token 前缀检查及长观测策略。已有原生 v3 API 历史可转换，旧文本 prepared 需要重新计长。新协议训练后的 46 自动继承空的提示词日期，并拒绝不匹配的检索、预算或 tokenizer 配置；Baseline 对照需手动采用相同设置。
+
 ## 文档导航
 
 按用途保留以下核心文档，参数含义以参数手册与对应专题为准；每份 Bash 脚本列出该入口的实际默认值。

@@ -21,7 +21,7 @@
 
 `official` 指项目现有的官方任务文字及工具语义适配，不表示运行了外部 Qwen-Agent。`original` 两种模式不改写保存的 system，模式之间只改变本地读工具的可用性；如果模型调用未启用工具，该题记录失败。`PROMPT_DATA` 只提供 system/tools，不把其中的示范答案带入生成。
 
-41 使用 DeepSeek 原生 `tools/tool_calls`；34–38 保留各自的文本调用协议。两类入口均分开保存 API 历史与训练轨迹：`api_messages` 保留原始 `content`、`reasoning_content`，41 还保留原始 `tool_calls` 和关联调用 ID 的 `role=tool` 结果；下一轮只追加消息。训练用的 `messages` 将推理包装为 `<think>...</think>`，观测包装为 `<tool_response>`，沿用现有 ChatML 编码。训练包装与调用格式转换不发回 API，原始响应另存 `api_responses`。
+41 使用 DeepSeek 原生 `tools/tool_calls`，导出 `protocol=qwen-native-browser-v1` 的结构化消息；34–38 保留各自的文本调用协议和原有训练编码。两类入口均分开保存 API 历史与训练轨迹：`api_messages` 保留原始 `content`、`reasoning_content`，41 还保留原始 `tool_calls` 和关联调用 ID 的 `role=tool` 结果；下一轮只追加消息。41 的训练消息保留独立推理字段、点号名称的结构化调用和 tool 角色，交给 Qwen 原生模板编码，不手工追加工具说明或拼接 ChatML。原始响应另存 `api_responses`，训练转换不发回 API。
 
 ### 1.1 浏览器采集与 46 的对应关系
 
@@ -37,11 +37,17 @@
 
 41 在 `/chat/completions` 请求的 `tools` 字段声明固定工具列表，使用 `tool_choice=auto`，接受 `finish_reason=tool_calls`，按 API 返回的调用 ID 逐一回传结果。DeepSeek 的函数名只允许字母、数字、下划线和连字符，因此 API 使用 `browser_search/browser_open/browser_find`，执行及训练时明确映射回 `browser.search/browser.open/browser.find`；参数和执行行为不变。
 
-训练消息保留推理和普通正文，将已解析的结构化调用转换为 `<tool_call>{"name":"browser.search","arguments":{...}}</tool_call>`；训练 system 在基础文本后补充同一组 browser schema 和文本格式说明，`call_protocol=qwen-native`。46 在本地通过 Qwen chat template 注入工具并渲染结构化消息。两者的任务和工具语义对齐，但训练 ChatML 与 Qwen 原生模板的 token 序列仍不同；不声称完整输入逐 token 一致。HTML 的 `messages[0]` 展示训练 system，实际教师 system 请看 `api_messages[0]` 或 `collection.json.system`。
+训练 `messages` 与 46 保存的历史采用同一结构：system 是相同基础文本，assistant 独立保存 `reasoning_content` 与 `tool_calls`，工具结果使用 `role=tool` 和 `tool_call_id`。工具 schema 作为独立 `tools` 保存。计长、Plain、Beacon 训练和 46 推理共用 `qwen_native_browser.render_prompt/encode_prompt`，由模型 tokenizer 的 `apply_chat_template` 注入工具并生成 think、调用及观测包装；不再使用通用文本 ChatML 编码。Qwen3.5 模板将结构化调用渲染为 function/parameter 格式，不强行改成 JSON 文本。
 
-正文中的 DSML、手写 `<tool_call>` 或 `<function=...>` 不作为原生 API 调用猜测执行，而是立即以 `expected_native_browser_calls` 失败并保留原始响应。未知工具、无效 JSON 参数、重复调用 ID、截断输出同样失败。最终回答必须包含答案标记，且此前有成功工具观测并检索到文档，否则报 `missing_browser_evidence`；`completed` 仍不代表答案正确，须经 39 独立判定。39 检验和 40 训练准备也检查浏览器证据，旧 DSML/无观测轨迹不能凭最终答案被放行。
+40 会逐轮检查：assistant 生成前的 token 必须与 46 对相同历史的输入 token 完全一致，且完整轨迹不能改变已有前缀。system、用户问题、工具正文及模板提供的生成前缀不参与回答损失，只监督 assistant 续写和结束标记。Plain 与 Beacon 读取同一个 prepared 数据版本，输入 token 和监督标签相同；Beacon 另外使用模板定位出的真实工具正文区域进行压缩。quoted tool_response 等用户文本不会被标为工具区域。
 
-41 保留完整历史，不启用观测遮蔽或 46 的长观测上下文裁剪。对照 46 时设置 `OBSERVATION_WINDOW=0`，固定题集、检索器、TOPK、PROMPT_DATE、轮数和工具预算，并报告教师模型、上下文处理和输出总预算的差异。MAX_TOTAL_TOKENS 和 MAX_HISTORY_CHARS 不等同于 46 的 MAX_CONTEXT。
+prepared manifest 保存 `native_system`、各 tokenizer 的 `native_encoding`（模板、词表、工具定义及上下文版本指纹）和实际采集 revision 对应的 `native_environment`。训练启动与运行时检查指纹；Plain/Beacon 的 46 从 manifest 继承空的 PROMPT_DATE，显式日期冲突、其他协议、OBSERVATION_WINDOW 非 0、题集路径、检索器、TOPK、向量路径、轮次或工具预算不一致都会报错。检查点实际 tokenizer 也必须保持同一契约。Baseline 没有训练 manifest，须在 46 中手工设置相同日期和环境参数。
+
+46 还会比较当前实际语料/索引元数据与采集 revision 归档的指纹，避免相同路径下替换索引后继续声称环境一致。40 不混合不同检索和预算配置的 native revision；有效原始消息可保留在同一采集库，但应按一致配置分别准备训练数据。
+
+正文中的 DSML、手写 `<tool_call>` 或 `<function=...>` 不作为原生 API 调用猜测执行，而是立即以 `expected_native_browser_calls` 失败并保留原始响应。未知工具、无效 JSON 参数、重复调用 ID、截断输出同样失败。最终回答必须包含答案标记，且此前有成功工具观测并检索到文档，否则报 `missing_browser_evidence`。结构检查要求每个调用按顺序得到唯一结果；最终回答中的数字引用及标准行引用必须能对应实际可见的证据或行号。这些检查不证明证据语义支持答案，`completed` 仍须经 39 独立答案判定。39 和 40 同样检查结构与证据，旧 DSML/无观测轨迹不能凭最终答案被放行。
+
+41、训练与 46 共用 `qwen-native-context-v1`：单条工具正文超过 12000 字符时，模型可见部分为前 12000 字符及截取标记。新采集的 `messages` 保存完整结果，API tool 消息保存实际可见结果；渲染训练/推理输入时使用相同截取策略。采集历史仍只追加，不摘要或重写旧消息。原生训练限定 `OBSERVATION_WINDOW=0`，不归档较早观测。MAX_TOTAL_TOKENS/MAX_HISTORY_CHARS 是教师预算，不等同于学生 MAX_CONTEXT；40 按学生实际 tokenizer 过滤完整轨迹，超长拒绝，不再裁掉监督目标。
 
 ## 2. 首次运行
 
@@ -65,9 +71,15 @@
 5. 将该检验目录的 `verified.jsonl` 填入 40 的 `INPUTS`，填写与后续训练完全相同的模型 tokenizer 路径和新 `PROFILE`，运行训练准备。空 verified 文件不能形成可训练数据；超长轨迹会过滤，并保留拒绝记录。
 6. 在 Plain 或 Beacon 的 `11_train_research.sh` 中设置 `SA_DATASET_NAME=browsecomp-plus-deepseek-trajectories`，将 `SA_DATASET_DIR` 指向新 prepared 版本。其余训练参数沿用 [30 Plain](30_plain.md) 或 [31 Beacon](31_beacon.md)。
 
-浏览器默认采集目录为 `artifacts/datasets/browsecomp-plus-deepseek-trajectories/collections/qwen-native/flash_browser_tools/`。39 的 COLLECTION_DIR 默认指向此目录；40 的 INPUTS 仍须替换为实际 `judgments/<run>/verified.jsonl`，MODELS 填训练模型 tokenizer 路径。40 默认 prepared PROFILE 为 `qwen_native_flash_qwen35_L16384_s42`。训练后使用 Plain/Beacon 的 46，设置 `OVERLAP=filter`。
+浏览器默认采集目录为 `artifacts/datasets/browsecomp-plus-deepseek-trajectories/collections/qwen-native/flash_browser_tools/`。39 的 COLLECTION_DIR 默认指向此目录；40 的 INPUTS 仍须替换为实际 `judgments/<run>/verified.jsonl`，MODELS 填训练模型 tokenizer 路径。40 默认 prepared PROFILE 为 `qwen_native_v1_flash_qwen35_L16384_s42`，须与旧文本 prepared 分开。训练后使用 Plain/Beacon 的 46，设置 `OVERLAP=filter`，并对齐 manifest 的检索与预算配置。
+
+长度以新编码重新测量，不能沿用旧 ChatML 的 lengths。较长示范可能超过默认 16384；如选择 32768，应同时将 40 的 MAX_LENGTH、PROFILE 中的长度名和两个训练入口的 TRAINING__MAX_LENGTH 调整到匹配值，并根据显存选择训练配置。新编码不保证每条教师轨迹都能进入目标长度的数据集。
 
 旧版 `flash_browser` 使用手工追加工具说明的文本 API，新版改为原生 tools 且 API system 恢复为 baseline 基础文本，二者采集身份不兼容。保留旧目录，新建 `flash_browser_tools` 或自定义新 PROFILE；不要删除旧数据库或修改旧 identity 来强行续收。新版本内重复运行同一 SH 才是续收。
+
+已经使用原生 tools 的 v3 API 历史可复用：重复运行同一采集 PROFILE 时，导出会从 `api_messages` 转为结构化轨迹，数据库和历史尝试保留；39 也可直接读取旧 v3 的 trajectories.jsonl 并在判定前转换，40 支持从完整 verified 记录转换。无需重新调用教师，只需重新准备新的数据版本。若旧教师看到过超出共享策略的长观测，则拒绝迁移该条，需按新策略重新采集。没有 v3 API 原始历史的手工文本轨迹不能猜测还原。旧检验与新结构化轨迹按相同 API 事实匹配，不因显示格式转换丢失判定身份。
+
+续收会先校验已有浏览器记录。不能迁移或缺少证据的旧记录标为 `failed/error=native_archive_requires_recollection`，日志显示 invalid_native 数量；原始结果仍保存在 question_attempts。RETRY_FAILED=true 时可以重采这些题。即使旧答案曾判为正确，协议或证据不合格也不能继续计入有效完成目标。
 
 ## 3. 采集参数
 
@@ -149,7 +161,7 @@ QUESTION_RETRIES 是本次启动的额外尝试上限，重新运行脚本会重
 
 1. 所有题共享固定 system、工具 schema、顺序和传输名称；问题只放在 user 消息。system 不插入题号、进度、逐轮时间或随机值。PROMPT_DATE 在首次运行后归档，跨日续收不自动改变。
 2. 同题历史只追加，完整保留每轮原始 `content`、`reasoning_content`、`tool_calls` 及调用 ID；工具结果按调用顺序追加为 `role=tool`。即使某轮没有工具调用，也保留其 reasoning。原生 tools 模式要求后续请求回传全部 reasoning，见 [官方说明](https://api-docs.deepseek.com/guides/thinking_mode/#tool-calls)。
-3. 不将训练用 think、规范化后的调用或训练 system 发回 API；不重排、摘要、裁剪或替换旧历史。超出预算记失败，保留部分轨迹。
+3. 不将 Qwen 模板生成的文本或规范化后的点号调用发回 API；新工具结果先按共享上下文策略处理再追加，此后不重排、摘要、裁剪或替换旧历史。超出预算记失败，保留部分轨迹。
 4. HTTP 传输重试复用完全相同的序列化请求体；整题重试重新从同一初始前缀开始。没有额外付费预热、KV 句柄或虚构的缓存开关。
 
 服务端缓存默认开启，能否命中取决于已持久化的相同前缀；并发首轮请求、缓存尚未写入或过期都会影响效果。稳定前缀为跨题共享 system/tools 及同题多轮历史提供复用条件，不能保证每次命中或固定命中率。依据 [DeepSeek 缓存规则](https://api-docs.deepseek.com/guides/kv_cache/)，以响应 usage 为准，不用本地字符串相同替代真实命中统计。34–38 同样只追加原始历史，但没有原生 tools 时，服务端不会把旧 reasoning 拼入上下文。
@@ -208,17 +220,19 @@ QUESTION_RETRIES 是本次启动的额外尝试上限，重新运行脚本会重
 | `jobs/<run>/` | 每次采集的脚本快照、日志、job 状态及该次 progress.json |
 | `judgments/<run>/` | 独立校准、判定记录、正确轨迹、文件指纹与汇总 |
 
-浏览器 collection.json 保存 baseline 基础 system、prompt_date、browser_tools、检索配置和高亮资源指纹；teacher.tools 为实际 API schema（下划线名称），teacher.tool_choice 为 auto。api_history_version 为 `deepseek-browser-tools-v3-original-messages`。逐题 tool_call_counts、retrieval_trace、retrieved_docids、visited_docids 用于核对调用次数与证据读取；api_messages/api_responses 保留原始传输，messages 为训练格式。
+浏览器 collection.json 保存 baseline 基础 system、prompt_date、browser_tools、context_policy、检索配置和高亮资源指纹；teacher.tools 为实际 API schema（下划线名称），teacher.tool_choice 为 auto。api_history_version 为 `deepseek-browser-tools-v3-original-messages`；训练协议为 `qwen-native-browser-v1`。逐题 tool_call_counts、retrieval_trace、retrieved_docids、visited_docids 用于核对调用次数与证据读取；api_messages/api_responses 保留原始传输，messages 为 Qwen 结构化历史。
 
 CPU 回归检查：
 
 ```bash
-python -m pytest -q tests/test_browser_collection.py tests/test_trajectory_collection.py tests/test_experiment_contracts.py \
+python -m pytest -q tests/test_qwen_native_data.py tests/test_browser_collection.py tests/test_trajectory_collection.py tests/test_experiment_contracts.py \
   tests/test_shell_config.py tests/test_browsecomp_official_task.py tests/test_original_sft_inference.py \
   tests/test_baseline_protocols.py tests/test_render_dataset_html.py
 ```
 
 这些检查模拟 HTTP 和本地工具，不产生 API 费用。真实 API、Lucene/Java、tokenizer、vLLM 和多 GPU 吞吐需要在已配置 Linux 环境中用小规模目标数验证，然后扩大 TARGET_COUNT。
+
+`tests/test_qwen_native_data.py` 包含官方 tokenizer 的离线集成检查：设置 `QWEN_NATIVE_TEST_TOKENIZER=/实际/baseline/tokenizer目录` 后运行，验证逐轮 token 前缀、调用参数回放及工具区域；只需 tokenizer、chat template、Transformers 和 Jinja2，不加载权重。未提供本地 tokenizer 时，仅跳过这项集成检查，其余契约测试仍运行。旧 44 训练数据评测使用 search/visit，不能用于新浏览器协议，应使用 46。
 
 ## 8. HTML 轨迹报告
 

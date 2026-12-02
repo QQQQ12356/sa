@@ -40,7 +40,7 @@ function messageBody(parent,m,index,r){const content=text(m.content??'');
     if(m.reasoning_content||m.reasoning)part(parent,'reasoning',m.reasoning_content||m.reasoning,'think');
     if(m.tool_calls)part(parent,'结构化工具调用',pretty(m.tool_calls),'call');
   }else if(r.observations.some(o=>o.message===index)){
-    if(['tool','tool_output'].includes(m.role)){part(parent,'原始 tool 结果（未运行归一化）',content,'observation');}
+    if(['tool','tool_output'].includes(m.role)){part(parent,r.raw.protocol==='qwen-native-browser-v1'?'工具观测正文（Qwen 原生消息）':'原始 tool 结果（未运行归一化）',content,'observation');}
     else{const pattern=/<(tool_response|information)>([\s\S]*?)<\/\1>/g;let end=0,match;while((match=pattern.exec(content))!==null){if(content.slice(end,match.index).trim())part(parent,'正文',content.slice(end,match.index));part(parent,`${match[1]} · ${Array.from(match[2]).length} 字符`,match[2],'observation');end=pattern.lastIndex;}if(content.slice(end).trim())part(parent,'正文',content.slice(end));}
   }else{parent.append(el('div','content',content));}
   const raw=el('details');raw.append(el('summary','','原始消息 JSON'),el('pre','',JSON.stringify(m,null,2)));parent.append(raw);

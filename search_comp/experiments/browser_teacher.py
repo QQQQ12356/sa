@@ -1,4 +1,4 @@
-"""Bridge DeepSeek function calls to the baseline browser and training text."""
+"""Bridge DeepSeek function calls to the baseline's structured browser history."""
 import copy
 import json
 
@@ -14,15 +14,6 @@ def api_tools():
     for tool in tools:
         tool['function']['name'] = tool['function']['name'].replace('.', '_')
     return tools
-
-
-def training_system(system):
-    """Expose baseline schemas to the existing text-based ChatML dataset."""
-    return (system + '\n\n# Tools\n<tools>\n'
-            + '\n'.join(json.dumps(tool['function'], ensure_ascii=False, sort_keys=True) for tool in TOOLS)
-            + '\n</tools>\nEmit calls as <tool_call>{"name":"browser.search",'
-            '"arguments":{"query":"..."}}</tool_call>. Use browser.open and browser.find '
-            'with the schemas above. Observations arrive in <tool_response>...</tool_response>.')
 
 
 def browser_calls(message):
@@ -55,12 +46,3 @@ def browser_calls(message):
             raise ValueError('invalid_browser_arguments')
         structured.append(dict(id=call_id, type='function', function=dict(name=name, arguments=arguments)))
     return structured
-
-
-def training_reply(message, calls):
-    """Keep reasoning and visible prose; normalize only the API action envelope."""
-    reasoning = message.get('reasoning_content') or ''
-    text = ('<think>' + reasoning + '</think>\n' if reasoning else '') + (message.get('content') or '')
-    for call in calls:
-        text += '\n<tool_call>' + json.dumps(call['function'], ensure_ascii=False, sort_keys=True) + '</tool_call>'
-    return text

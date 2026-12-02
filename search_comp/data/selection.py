@@ -40,6 +40,7 @@ class Selection:
         observed = any(match[1] for i, msg in enumerate(row['messages'])
                        if i > 1 and msg['role'] == 'user'
                        for match in RESPONSE_RE.finditer(msg['content']))
+        observed = observed or any(m['role'] == 'tool' and m['content'].strip() for m in row['messages'])
         if self.observations == 'with' and not observed:
             return 'no_observation'
         if self.observations == 'without' and observed:

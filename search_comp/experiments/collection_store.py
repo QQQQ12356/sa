@@ -19,6 +19,8 @@ def fingerprint(value):
 
 
 def trajectory_fingerprint(row):
+    if row.get('call_protocol') == 'qwen-native' and row.get('api_messages'):
+        return fingerprint({key: row.get(key) for key in ('question', 'answer', 'api_messages', 'prediction')})
     return fingerprint({key: row.get(key) for key in ('question', 'answer', 'messages', 'prediction')})
 
 
@@ -103,6 +105,26 @@ class CollectionStore:
         # An unjudged complete trajectory is reused until the local judge rejects it.
         return self.db.execute("SELECT count(*) FROM questions WHERE status='completed' AND COALESCE(verdict,1)=1").fetchone()[0]
 
+    def invalidate_browser_rows(self):
+        """Retain old attempts, but let invalid native archives be collected again."""
+        if self.mode != 'qwen-native':
+            return 0
+        from search_comp.data.qwen_native import from_api
+        from search_comp.data.collected import validate_browser_evidence
+
+        changed = 0
+        for key, raw in self.db.execute("SELECT key,result FROM questions WHERE status='completed'").fetchall():
+            row = json.loads(raw)
+            try:
+                validate_browser_evidence(from_api(row))
+            except (ValueError, KeyError, TypeError, AttributeError):
+                failed = dict(row, status='failed', error='native_archive_requires_recollection')
+                self.db.execute('UPDATE questions SET status=?,result=?,verdict=NULL WHERE key=?',
+                                ('failed', json.dumps(failed, ensure_ascii=False), key))
+                changed += 1
+        self.db.commit()
+        return changed
+
     def judgment_counts(self):
         counts = dict(self.db.execute("SELECT COALESCE(verdict,-1),count(*) FROM questions WHERE status='completed' GROUP BY verdict"))
         return dict(correct=counts.get(1, 0), incorrect=counts.get(0, 0), unjudged=counts.get(-1, 0))
@@ -178,6 +200,11 @@ class CollectionStore:
             temporary = directory / (name + '.jsonl.tmp')
             with temporary.open('w', encoding='utf-8') as stream:
                 for (result,) in self.db.execute(f'SELECT result FROM questions WHERE {condition} ORDER BY rowid'):
+                    if name == 'trajectories':
+                        row = json.loads(result)
+                        if row.get('call_protocol') == 'qwen-native':
+                            from search_comp.data.qwen_native import from_api
+                            result = json.dumps(from_api(row), ensure_ascii=False)
                     stream.write(result + '\n')
             temporary.replace(directory / (name + '.jsonl'))
 

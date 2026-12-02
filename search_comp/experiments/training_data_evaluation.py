@@ -32,6 +32,9 @@ def read_samples(filename, limit, allow_visit):
             if not line.strip() or (limit > 0 and len(samples) >= limit):
                 continue
             row = json.loads(line)
+            if row.get('protocol') == 'qwen-native-browser-v1':
+                raise ValueError('qwen-native browser data requires the 46 BrowseComp-Plus evaluation entry; '
+                                 'this training-data evaluator uses the legacy search/visit environment')
             messages = row.get("messages", [])
             if row.get("protocol") != VERSION or [m["role"] for m in messages[:2]] != ["system", "user"]:
                 raise ValueError("评测数据须为当前协议的 prepared JSONL")

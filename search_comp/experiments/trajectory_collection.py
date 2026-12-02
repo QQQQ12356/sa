@@ -92,19 +92,22 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
     native = args.prompt_profile == 'qwen-native'
     if native:
         from .browser_teacher import API_HISTORY_VERSION as browser_history_version
-        from .browser_teacher import browser_calls, training_reply, training_system
-
-        messages[0] = dict(messages[0], content=training_system(system))
+        from .browser_teacher import browser_calls
+        from search_comp.data.qwen_native import VERSION as native_version
+        from search_comp.evaluation.qwen_native_browser import CONTEXT_VERSION, context_messages
     protocol = ('qwen-native' if native else
                 'research-original' if args.prompt_profile in ('original', 'official') else 'openseeker')
     result = dict(id=str(row['id']), benchmark_question_id=str(row['id']), source=SOURCE,
-                  protocol=VERSION, question=row['query'], query=row['query'],
+                  protocol=native_version if native else VERSION, question=row['query'], query=row['query'],
                   question_id=question_key(row['query']), original_question=row['query'],
                   answer=row['answer'], messages=messages, call_protocol=protocol,
                   system_prompt_mode=args.collection_mode, status='failed', final_response='',
                   prediction='', correctness=None, api_messages=api_messages,
                   api_history_version=browser_history_version if native else API_HISTORY_VERSION,
                   api_responses=[], generated_tokens=0)
+    if native:
+        from search_comp.offline.native_browser import TOOLS
+        result.update(tools=list(TOOLS), context_policy=CONTEXT_VERSION)
     successful_observations = 0
     call_ids = set()
     try:
@@ -148,7 +151,9 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
                 if any(call['id'] in call_ids for call in structured):
                     raise ValueError('duplicate_browser_call_id')
                 call_ids.update(call['id'] for call in structured)
-                messages[-1]['content'] = training_reply(message, structured)
+                messages[-1] = dict(role='assistant', content=content, reasoning_content=reasoning)
+                if structured:
+                    messages[-1].update(tool_calls=structured, parallel_tool_calls=len(structured) > 1)
                 calls = [call['function'] for call in structured]
             else:
                 calls = parse_calls(content, protocol)
@@ -160,11 +165,10 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
                     if sum(tools.counts.values()) + len(calls) > tools.max_calls:
                         raise ValueError('tool_budget')
                     replies = tools.execute(structured)
-                    observations = [dict(role='user', content='<tool_response>' + reply + '</tool_response>')
-                                    for reply, _ in replies]
+                    observations = [dict(role='tool', tool_call_id=call['id'], content=reply)
+                                    for call, (reply, _) in zip(structured, replies)]
                     successful_observations += sum(succeeded for _, succeeded in replies)
-                    api_messages.extend(dict(role='tool', tool_call_id=call['id'], content=reply)
-                                        for call, (reply, _) in zip(structured, replies))
+                    api_messages.extend(context_messages(observations))
                 else:
                     observations = tools.execute(calls)
                 messages.extend(observations)
@@ -224,7 +228,7 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                             progress_interval=progress_interval).items():
         positive(value, name)
     from .benchmarks import offline_options
-    from search_comp.workflows.offline_benchmark import (agent_prompt, prepared_questions, verify_index,
+    from search_comp.workflows.offline_benchmark import (agent_prompt, prepared_questions, verify_index as verify_retrieval_index,
         open_documents, open_retrieval, make_local_tools, load_snippet_tokenizer)
     native = mode == 'qwen-native'
     args = offline_options('browsecomp-plus', benchmark_dir,
@@ -261,7 +265,7 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         from .browser_teacher import API_HISTORY_VERSION as browser_history_version, api_tools
 
         teacher_tools['tools'] = api_tools()
-    index_metadata = verify_index(args, manifest)
+    index_metadata = verify_retrieval_index(args, manifest)
     teacher = TeacherClient(teacher_url, teacher_model, os.environ.get('DEEPSEEK_API_KEY', ''),
         thinking=thinking, effort=effort, temperature=temperature, top_p=top_p,
         max_tokens=max_tokens, timeout=timeout, attempts=attempts, **teacher_tools)
@@ -281,7 +285,9 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                               'vocab.json', 'merges.txt'} or p.suffix == '.model')},
         code_sha256={str(p.relative_to(ROOT)): digest(p) for p in sorted((ROOT / 'search_comp').rglob('*.py'))})
     if native:
+        from search_comp.evaluation.qwen_native_browser import CONTEXT_VERSION
         identity.update(prompt_date=args.prompt_date, browser_tools=list(TOOLS),
+                        context_policy=CONTEXT_VERSION,
                         retriever=retriever, vector_index_dir=str(args.vector_index_dir) if args.vector_index_dir else None,
                         embedding_model_path=str(args.embedding_model_path) if args.embedding_model_path else None,
                         embedding_device=embedding_device, verify_index=verify_index)
@@ -289,13 +295,14 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         store = CollectionStore(directory / 'state.sqlite', identity)
         stack.callback(store.close)
         store.add(rows)
+        invalidated = store.invalidate_browser_rows()
         synced = store.sync_judgments(directory)
         store.export(directory)
         write_json(directory / 'collection.json', identity)
         write_json(directory / 'identity_history.json', store.history())
         if store.changed_fields:
             print('[collect resume] recorded configuration changes: ' + ', '.join(store.changed_fields), flush=True)
-        print(f'[collect resume] synced_judgments={synced} reusable={store.count()} '
+        print(f'[collect resume] invalid_native={invalidated} synced_judgments={synced} reusable={store.count()} '
               f'judgments={store.judgment_counts()}', flush=True)
         print(f'[collect] opening corpus and retrieval index: {args.root}', flush=True)
         documents = open_documents(stack, args.root, index_metadata, threaded=True)
@@ -403,6 +410,8 @@ def judge_collection(*, collection_dir, run_name, urls, model, workers, attempts
         raise ValueError('no completed trajectories to judge')
     if len({r['question_id'] for r in rows}) != len(rows):
         raise ValueError('duplicate collection questions')
+    from search_comp.data.qwen_native import from_api
+    rows = [from_api(row) if row.get('call_protocol') == 'qwen-native' else row for row in rows]
     for row in rows:
         if row.get('source') != SOURCE or row.get('status') != 'completed':
             raise ValueError('foreign/incomplete collection row')

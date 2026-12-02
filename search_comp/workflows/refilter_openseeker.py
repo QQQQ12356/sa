@@ -20,7 +20,8 @@ def run(args):
     selection=selection_from_args(args)
     manifest=json.loads((args.prepared/'manifest.json').read_text())
     from search_comp.data.openseeker import VERSION
-    if manifest.get('protocol') != VERSION:
+    from search_comp.data.qwen_native import VERSION as NATIVE_VERSION
+    if manifest.get('protocol') not in {VERSION, NATIVE_VERSION}:
         p.error('unsupported protocol/lengths: rerun scripts/data/sh/20_prepare_openseeker.sh 或 21_prepare_research.py from original raw/v3 data')
     options=dict(manifest['arguments'])
     options.update({k: v for k, v in vars(args).items() if k not in ('prepared', 'output')})
@@ -59,10 +60,11 @@ def run(args):
                 handles[split].write(line);counts[split]+=1
     finally:
         for f in handles.values():f.close()
-    result=dict(protocol=VERSION,parent=str(args.prepared.resolve()),tokenizers=manifest['tokenizers'],
+    result=dict(protocol=manifest['protocol'],parent=str(args.prepared.resolve()),tokenizers=manifest['tokenizers'],
                 arguments={**options,'max_length':args.max_length},counts=dict(counts),
                 note='Derived selection; normalized full data and length distributions remain in parent.')
-    for key in ('training_only', 'adapter_version', 'prompt_modes', 'collection_evidence'):
+    for key in ('training_only', 'adapter_version', 'prompt_modes', 'collection_evidence',
+                'native_system', 'native_encoding', 'native_environment'):
         if key in manifest:
             result[key] = manifest[key]
     (args.output/'manifest.json').write_text(json.dumps(result,indent=2)+'\n')

@@ -1,6 +1,6 @@
 # 70 产物目录、命名与归档规范
 
-41 的默认目录为 `collections/qwen-native/flash_browser_tools/`；归档保存 baseline 基础 system、提示词日期、浏览器 schema、实际 API tools、检索配置和高亮资源指纹。`api_messages` 保留 DeepSeek 原生调用历史，`messages` 为训练格式；二者不混用。39/40 与其他模式共用。旧 `flash_browser` 文本采集目录保留，新原生工具版本使用新 PROFILE。完整字段见 [22 采集手册](22_trajectory_collection.md)。
+41 的默认目录为 `collections/qwen-native/flash_browser_tools/`；归档保存 baseline 基础 system、提示词日期、浏览器 schema、实际 API tools、上下文策略、检索配置和高亮资源指纹。`api_messages` 保留 DeepSeek 原生调用历史，`messages` 为 `qwen-native-browser-v1` 结构化轨迹。prepared manifest 另存 native_system、native_encoding、native_environment，Plain/Beacon 训练和 46 据此核对模板及环境。旧 v3 API 记录可转换，但旧文本 prepared 须重建为新版本；默认新名称为 `qwen_native_v1_flash_qwen35_L16384_s42`。完整字段见 [22 采集手册](22_trajectory_collection.md)。
 
 教师采集使用独立来源 `artifacts/datasets/browsecomp-plus-deepseek-trajectories/`：`collections/<mode>/<profile>/` 保存可恢复状态，每次检验位于其 `judgments/<run>/`，训练数据位于 `prepared/<profile>/`。训练仍按 `artifacts/experiments/<method>/browsecomp-plus-deepseek-trajectories/<run>/` 隔离。文件内容及恢复规则集中见 [22 核心产物](22_trajectory_collection.md#7-核心产物与检查)。
 

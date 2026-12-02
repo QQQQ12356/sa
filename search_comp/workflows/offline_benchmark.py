@@ -229,6 +229,9 @@ def run_phase(args, output, rows, manifest, index_metadata=None, prompt=None):
 
         highlight = load_highlighter(args.root)
     model, tokenizer = load_evaluation_model(model_path, kind, origin, args.run_dir)
+    if native:
+        from search_comp.data.qwen_native import verify_evaluation_tokenizer
+        verify_evaluation_tokenizer(tokenizer, args.run_dir, index_metadata)
     generate = ModelGenerator(model, tokenizer, kind == "beacon", **generation_options)
     generate.metadata.update(checkpoint=model_path, model_origin=origin)
     if origin == 'base-qwen35':
@@ -323,6 +326,9 @@ def run_vllm_phase(args, output, rows, manifest, index_metadata=None, prompt=Non
         clients = [VllmClient(http, url, model, args.model_origin, options, args.max_context,
                               tool_protocol=protocol) for url in urls]
         tokenizer = AutoTokenizer.from_pretrained(model, local_files_only=True)
+        if native:
+            from search_comp.data.qwen_native import verify_evaluation_tokenizer
+            verify_evaluation_tokenizer(tokenizer, args.run_dir, metadata)
         if native or original:
             documents = open_documents(stack, args.root, metadata, threaded=True)
             retrieval = open_retrieval(stack, args, documents, metadata)
@@ -773,6 +779,11 @@ def run(args):
                 "hotpotqa": {"legacy", "benchmark"}}
     if profile not in profiles.get(args.benchmark, {"legacy"}):
         parser.error("prompt profile is unsupported for this benchmark")
+    if args.run_dir and args.benchmark == 'browsecomp-plus' and args.action != 'score':
+        from search_comp.experiments.benchmarks import native_evaluation_options
+        spec = json.loads((Path(args.run_dir) / 'experiment.json').read_text(encoding='utf-8'))
+        checked = native_evaluation_options(spec.get('dataset_manifest', {}), vars(args), args.benchmark, args.root)
+        args.prompt_date = checked.get('prompt_date')
     if profile == 'official':
         if args.prompt_data:
             parser.error('official task profile does not accept PROMPT_DATA')

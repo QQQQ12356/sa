@@ -29,7 +29,9 @@ def observation_count(row, data_format):
         if not isinstance(content, str):
             raise ValueError('message content must be text')
         if role == 'tool':
-            raise ValueError('raw tool role is unsupported; normalize to prepared user observations first')
+            if row.get('protocol') != 'qwen-native-browser-v1':
+                raise ValueError('raw tool role is unsupported; normalize to prepared user observations first')
+            count += bool(content)
         if data_format == 'openseeker' and role == 'user' and index > 1:
             count += sum(bool(match[1]) for match in RESPONSE_RE.finditer(content))
         elif data_format == 'searchr1' and role == 'user' and seen_assistant:
@@ -111,7 +113,8 @@ def filter_dataset(source, output, data_format='openseeker'):
         if parent_manifest is not None:
             # Preserve protocol and tokenizer fingerprints without claiming a
             # protocol upgrade or reusing aggregate statistics from the parent.
-            manifest = {key: parent_manifest[key] for key in ('protocol', 'tokenizers', 'arguments')
+            manifest = {key: parent_manifest[key] for key in ('protocol', 'tokenizers', 'arguments',
+                        'native_system', 'native_encoding', 'native_environment')
                         if key in parent_manifest}
             if 'arguments' in manifest:
                 manifest['arguments'] = {**manifest['arguments'], 'output': str(output)}
@@ -121,9 +124,9 @@ def filter_dataset(source, output, data_format='openseeker'):
                             observation_filter=report,
                             note='Derived observation filter; original protocol, measurements, and splits retained. '
                                  'Parent aggregates are archived in parent_manifest.json.')
-            (staging / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
+            (staging / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
             (staging / 'parent_manifest.json').write_bytes(manifest_path.read_bytes())
-        (staging / 'filter_report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
+        (staging / 'filter_report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
         staging.rename(output)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
