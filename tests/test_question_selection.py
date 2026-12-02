@@ -80,11 +80,29 @@ def test_fixed_selection_rejects_training_overlap_without_silently_dropping(sele
     assert select_questions([{'id': '2'}, {'id': '0'}], 1, report) == [{'id': '0'}]
 
 
-def test_export_rejects_wrong_method_and_incomplete_predictions(tmp_path):
-    baseline = completed(tmp_path / 'baseline', method='baseline')
-    with pytest.raises(ValueError, match='不一致'):
-        export_selection(baseline, tmp_path / 'bad.json')
-    source = completed(tmp_path / 'plain', ids=('2', '2'))
+@pytest.mark.parametrize('method', ['plain', 'baseline'])
+def test_export_supports_plain_and_baseline(tmp_path, method):
+    source = completed(tmp_path / method, method=method)
+    output = tmp_path / 'selection.json'
+    assert export_selection(source, output)['questions'] == 2
+    record = load_selection(output)
+    assert record['selected_ids'] == ['2', '0']
+    assert record['source_evaluation_dir'] == str(source.resolve())
+    assert record['source_manifest_sha256'] == digest(source / 'results/manifest.json')
+
+
+@pytest.mark.parametrize('method', ['beacon', 'unknown'])
+def test_export_rejects_unsupported_methods(tmp_path, method):
+    source = completed(tmp_path / method, method=method)
+    output = tmp_path / 'selection.json'
+    with pytest.raises(ValueError, match='only plain or baseline'):
+        export_selection(source, output)
+    assert not output.exists()
+
+
+@pytest.mark.parametrize('method', ['plain', 'baseline'])
+def test_export_rejects_duplicate_predictions(tmp_path, method):
+    source = completed(tmp_path / method, ids=('2', '2'), method=method)
     with pytest.raises(ValueError, match='duplicate'):
         export_selection(source, tmp_path / 'bad.json')
 
@@ -184,8 +202,9 @@ def test_workflow_applies_selection_before_generation_and_score(tmp_path, monkey
     assert seen == [['2', '0'], ['2', '0']]
 
 
-def test_export_rejects_missing_predictions_even_with_updated_checksums(tmp_path):
-    source = completed(tmp_path / 'plain')
+@pytest.mark.parametrize('method', ['plain', 'baseline'])
+def test_export_rejects_missing_predictions_even_with_updated_checksums(tmp_path, method):
+    source = completed(tmp_path / method, method=method)
     prediction = source / 'results/predictions.jsonl'
     prediction.write_text('{"id":"2"}\n')
     manifest_file = source / 'results/manifest.json'

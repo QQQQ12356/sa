@@ -78,7 +78,10 @@ def completed_manifest(directory, method=None):
 
 
 def export_selection(source_evaluation_dir, output_file):
-    directory, manifest_file, manifest = completed_manifest(source_evaluation_dir, "plain")
+    method = read_json(path(source_evaluation_dir) / "evaluation.json").get("method")
+    if method not in ("plain", "baseline"):
+        raise ValueError("question selection export supports only plain or baseline evaluations")
+    directory, manifest_file, manifest = completed_manifest(source_evaluation_dir, method)
     record = dict(version=VERSION, benchmark="browsecomp-plus",
                   source_evaluation_dir=str(directory), source_manifest_sha256=digest(manifest_file),
                   questions_sha256=manifest["questions_sha256"], selected_ids=checked_ids(manifest["selected_ids"]))

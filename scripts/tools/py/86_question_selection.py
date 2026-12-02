@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export a frozen Plain question selection or verify completed-run alignment."""
+"""Export a frozen Plain or baseline question selection or verify completed-run alignment."""
 from pathlib import Path
 import json
 import sys
@@ -19,7 +19,7 @@ if __name__ == '__main__':
 
     settings = load_settings(__file__, SCHEMA)
     if not settings['SOURCE_EVALUATION_DIR'].strip():
-        raise ValueError('填写 SA_SOURCE_EVALUATION_DIR，指向已完成的 Plain 评测根目录')
+        raise ValueError('填写 SA_SOURCE_EVALUATION_DIR：export 支持已完成的 Plain/baseline 评测，compare 源须为 Plain')
     if settings['ACTION'] == 'export':
         if not settings['OUTPUT_FILE'].strip():
             raise ValueError('填写 SA_OUTPUT_FILE，清单不可覆盖')

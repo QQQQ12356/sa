@@ -196,11 +196,11 @@ SA_DEBUG_JUDGE=1 bash scripts/baseline/sh/50_run_browsecomp_plus_official_read.s
 - 评分入口检查 profile 与 ALLOW_VISIT；跨方法评分继续由原有 method 检查拒绝。续测继续检查原始生成配置与模型身份。每次生成保留独立 evaluation.json、manifest 与预测轨迹，不复制其他方法的实验记录来绕过校验。
 
 
-## 7. 从 Plain 导出固定题目清单，对齐 baseline
+## 7. 从 Plain 或 baseline 导出固定题目清单
 
-同一个 `LIMIT=10` 不保证同题：Plain 的训练重合过滤在 LIMIT 截取之前执行。使用固定清单可复现已完成 Plain 的实际选题，并保留 baseline 的基础模型身份和独立归档。此功能适用于三方法的 BrowseComp-Plus 46/48/49 及 baseline 50/51；不改变 HotpotQA 或在线 BrowseComp。
+同一个 `LIMIT=10` 不保证同题：Plain 的训练重合过滤在 LIMIT 截取之前执行。使用固定清单可复现已完成 Plain 或 baseline 的实际选题，并保留 baseline 的基础模型身份和独立归档。此功能适用于三方法的 BrowseComp-Plus 46/48/49 及 baseline 50/51；不改变 HotpotQA 或在线 BrowseComp。
 
-### 7.1 第一步：导出原 Plain 的实际选题
+### 7.1 第一步：导出原 Plain 或 baseline 的实际选题
 
 编辑 `scripts/tools/sh/86_question_selection.sh`：
 
@@ -219,11 +219,13 @@ bash scripts/tools/sh/86_question_selection.sh
 |---|---|
 | `PYTHON_BIN` | 执行配置检查和 JSON 处理的解释器，不需要 GPU、模型或 Java |
 | `SA_ACTION` | `export` 导出；`compare` 检查两个已完成评测是否同题同序 |
-| `SA_SOURCE_EVALUATION_DIR` | 已完成 Plain 的评测根目录；包含 job.json、evaluation.json、results/manifest.json 和 predictions.jsonl。不是训练根目录、HTML 或 scores 目录 |
+| `SA_SOURCE_EVALUATION_DIR` | export 支持已完成 Plain 或 baseline 的评测根目录；compare 源仍须为 Plain。包含 job.json、evaluation.json、results/manifest.json 和 predictions.jsonl。不是训练根目录、HTML 或 scores 目录 |
 | `SA_OUTPUT_FILE` | export 输出文件；已存在时拒绝覆盖，改变题集须使用新的路径。compare 忽略此参数 |
 | `SA_TARGET_EVALUATION_DIR` | compare 时必填，指向 baseline 或其他方法已完成的评测根目录；export 忽略此参数 |
 
-导出时校验原方法为 Plain、运行完成、预测及 manifest 指纹、预测 ID 与 selected_ids 的数量和顺序。空回答或生成失败记录仍是有效的选题成员，不依据正确率筛题。若原测试没有完整结束，先完成正式测试；恢复评分中的部分题集不作为完整对照清单。
+导出时校验原方法为 Plain 或 baseline（不支持 Beacon）、运行完成、预测及 manifest 指纹、预测 ID 与 selected_ids 的数量和顺序。空回答或生成失败记录仍是有效的选题成员，不依据正确率筛题。若原测试没有完整结束，先完成正式测试；恢复评分中的部分题集不作为完整对照清单。
+
+从 baseline 导出时，将 `SA_SOURCE_EVALUATION_DIR` 改为对应 baseline 的评测根目录，并使用独立的 `SA_OUTPUT_FILE` 路径，例如 `artifacts/evaluation_sets/browsecomp-plus/baseline-official-read-10/selection.json`。
 
 输出只有版本、benchmark、来源评测路径、来源 manifest 的 SHA256、原始题集 SHA256 和有序 selected_ids；不复制模型、问题答案或预测轨迹。来源路径用于追溯，运行 baseline 时不要求它仍挂载，清单可随实验迁移。
 
