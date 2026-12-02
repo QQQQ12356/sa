@@ -84,6 +84,44 @@ bash scripts/beacon/sh/47_run_hotpotqa.sh
 
 Beacon 使用本地模型与 fast tokenizer，通过原生模板定位工具正文的 token 区间，仅压缩这些区间。问题、system、assistant 推理、工具调用和协议边界保留。BM25 与向量模式使用相同区域标记。`SA_GENERATION__NUM_WORKERS` 是本地模型副本数，每张可见 GPU 加载一份模型；不使用 vLLM `serve`。
 
+### 5.1 增量推理与延迟检查
+
+Beacon 评测默认在同一题内复用压缩记忆，46/47、旧工具协议、48/49 和训练数据评测共用此实现，无需修改启动参数或重新训练。每道新题清空复用记录，跨题、跨进程和续测时均不共享记忆。
+
+1. 每轮仍用原协议渲染完整提示词，按压缩前 token 数检查上下文预算；仅向模型传入未缓存的后缀，并把新增工具正文区间转换为后缀内的相对位置。
+2. 如果已生成的 token 与重新渲染的历史完全一致，直接接续其状态。否则尝试工具正文压缩完成时的检查点，只重算其后的模板、assistant 内容和新工具结果。工具调用 JSON/XML 格式变化不会迫使模型再次压缩前面的旧文档。
+3. 复用要求原始 token 前缀及压缩区间同时一致，且检查点不能切开压缩段。观测遮蔽、历史改写、边界分词变化或压缩标记变化导致校验失败时，自动完整重算。线性循环状态不能按 token 裁短，因此不以任意最长公共前缀回滚。
+
+方法语义保持一致：全注意力层仍只提交工具正文的 Beacon K/V，并拼接到历史 K/V；线性注意力层仍由原有 writer 从 Beacon 激活提交持久状态，原生状态消融与 question memory 设置继续沿用检查点。检查点共享只读全注意力 K/V，单独复制线性循环/卷积状态，避免生成过程污染回退状态；不会复制整段全注意力历史。
+
+解码期间复用按容量增长的静态 RoPE 表，单 token 查询省去恒为可见的因果 mask，命中 EOS、停止串或输出预算后不再执行多余的下一步前向。动态 RoPE 和训练路径保留原计算方式。持久 K/V 仍按原实现保存为 RoPE 前状态，压缩后的重新编号规则不变。
+
+在 `predictions.jsonl` 中检查以下字段：
+
+| 字段 | 含义 |
+|---|---|
+| `generation_config.beacon_cross_turn_cache` | 是否启用本次跨轮缓存实现 |
+| `turn_stats[].input_tokens` | 完整提示词的原始 token 数，仍用于预算对齐 |
+| `turn_stats[].cached_input_tokens` | 本轮实际复用的原始输入 token 数；首轮或校验失败时为 0 |
+| `turn_stats[].latency_s` | 本轮生成时间，包含新增输入的预填充、压缩和解码 |
+| `seconds` | 整题时间，包含工具执行及提示词编码，不包含模型加载 |
+
+本轮实际预填充 token 数为 `input_tokens - cached_input_tokens`。旧工具协议仅在启用逐轮统计的评测中输出 `turn_stats`；同时可查看日志中的 `cached_input_tokens`。完整提示词的 CPU 渲染和分词仍会执行，缓存优化减少的是模型重复前向。Beacon 仍使用本地自定义后端，因此延迟不保证等于 vLLM 的 Baseline/Plain。
+
+开发时可用 `ModelGenerator(..., beacon=True, reuse_beacon_cache=False)` 对照完整历史重算；这是 Python 验证接口，正常 SH 入口默认自动复用。对照需固定模型、同题清单、检索器、输出预算和解码参数，并比较实际输出 token 数、工具轮数和逐轮延迟。浮点计算分块变化可能产生微小数值差异，采样轨迹不要求逐 token 相同。回归命令（使用已安装训练依赖的环境）：
+
+```bash
+python -m pytest -q tests/test_beacon_generation.py tests/test_beacon_qwen35_linear_memory.py tests/test_beacon_repetition_penalty.py tests/test_beacon_evaluation.py
+```
+
+可用无需下载模型的 CPU 微基准对比增量路径与完整重算：
+
+```bash
+python tests/benchmark_beacon_generation.py
+```
+
+该脚本使用两层、hidden size 32 的 Qwen3.5 混合小模型，单线程执行 12 轮，每轮新增 256 个工具正文 token，采用 intersect/whole、ratio=16，每轮最多输出 4 token；预热后交替测量 5 次并核对输出相同。结果写入 `artifacts/beacon_incremental_benchmark.json`，包含耗时、前向 token 数、压缩次数和环境版本。这项微基准用于检查重复计算消除后的收益；正式 4B 模型的 GPU 延迟仍须按实际题目、工具轮数和输出长度测量。
+
 单 worker 离线评测（包括 42/44/46/47/48/49）默认每 30 秒输出心跳，覆盖模型加载、检索初始化和单题执行。日志包含 `done`、`heartbeat`、当前阶段、阶段耗时 `stage_elapsed` 和累计耗时 `elapsed`；旧工具协议及 official/original 入口还显示当前题号、轮次和生成/工具阶段。原生浏览器入口显示当前题号，暂不细分题内阶段。心跳同步写入 `console.log`，表示进程仍在输出状态，不保证底层计算没有阻塞。每题结束后仍立即输出完成进度；正常结束或异常退出时心跳线程会停止。
 
 首次将 `LIMIT` 设为 1–5；正式运行改 `-1`。默认 `SCORE_AFTER_GENERATION=false` 只生成，可独立安排裁判资源。跨方法请固定相同题集、日期、预算、检索器和观测窗口；压缩配置取自所选权重。

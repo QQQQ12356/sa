@@ -10,6 +10,8 @@
 
 三种方法的推荐评测入口共享题集、提示词、工具和默认预算。BrowseComp-Plus 支持官方 Lucene BM25 与 Qwen3-Embedding-8B；HotpotQA 使用 SQLite BM25。Baseline/Plain 由本机 vLLM 推理，Beacon 在 cu126 环境中本地加载压缩模型。Beacon 的压缩配置从训练检查点读取。完整步骤分别见 [BrowseComp-Plus](docs/32_browsecomp_plus_vllm.md) 和 [HotpotQA](docs/37_hotpotqa_vllm.md)。
 
+Beacon 评测默认题内增量复用压缩记忆，避免每轮重新压缩旧工具正文；复用校验、自动回退与延迟检查见 [Beacon 增量推理](docs/31_beacon.md#51-增量推理与延迟检查)。
+
 Plain/Beacon 的 BrowseComp-Plus 浏览器实验使用 46，官方任务对齐实验使用 48，原始 SFT 协议实验使用 49；入口固定协议。BrowseComp-Plus SFT 主/辅助分片分别处理，见 [数据接入](docs/21_browsecomp_sft.md#主分片的官方任务对齐)。Baseline 对应增加 48 official、49 original、50 official-read、51 original-read 独立入口；配置与检查见 [32](docs/32_browsecomp_plus_vllm.md#6-baseline-独立协议测试)。
 
 Plain 与 baseline 的同题对照：用 `scripts/tools/sh/86_question_selection.sh` 导出实际选题清单，再在方法脚本设置 `SA_GENERATION__QUESTION_SELECTION`、`LIMIT=-1`。步骤见 [32 固定同题对照](docs/32_browsecomp_plus_vllm.md#7-从-plain-导出固定题目清单对齐-baseline)。

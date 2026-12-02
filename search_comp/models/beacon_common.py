@@ -2,6 +2,7 @@
 from __future__ import annotations
 from typing import List, Optional, Tuple
 from collections import deque
+from copy import copy
 import math
 import torch
 import torch.nn.functional as F
@@ -54,6 +55,7 @@ class BeaconMemory:
         self._step_beacon_indices = None
         self._question = None
         self._question_input_ids = None
+        self._rope_cache = None
         self._readout_losses = []
         self._distill_positions = None
         self._teacher_logits = None
@@ -71,6 +73,42 @@ class BeaconMemory:
     @property
     def finish(self) -> bool:
         return self._pos >= self._seq_len
+
+    def fork(self):
+        """Snapshot inference state without copying the full attention history.
+
+        Full-attention K/V are immutable and replaced by concatenation. Linear
+        kernels may update their input state, so only those small tensors need
+        independent storage at a checkpoint.
+        """
+        memory = copy(self)
+        memory._cache = list(self._cache)
+        memory._visible_token_ids = self._visible_token_ids.copy()
+        for name in ('_linear_recurrent', '_linear_conv'):
+            if hasattr(self, name):
+                setattr(memory, name, {idx: value.clone() for idx, value in getattr(self, name).items()})
+        return memory
+
+    def share_full_attention_prefix(self, memory):
+        """Release old allocations after a keep-only continuation of this state."""
+        for idx, (key, value) in enumerate(self._cache):
+            if key is not None:
+                length = key.shape[2]
+                next_key, next_value = memory._cache[idx]
+                self._cache[idx] = (next_key[:, :, :length], next_value[:, :, :length])
+
+    def rope_for(self, total, device):
+        """Amortize static RoPE tables across windows and decoding steps."""
+        rotary = self.text.rotary_emb
+        if self.model.training or getattr(rotary, 'rope_type', 'default') != 'default':
+            return self.model._rope_for(total, device)
+        dtype = self.text.embed_tokens.weight.dtype
+        cached = self._rope_cache
+        if (cached is None or cached[0].shape[-2] < total
+                or cached[0].device != device or cached[0].dtype != dtype):
+            capacity = max(total, 2 * cached[0].shape[-2] if cached is not None else total)
+            self._rope_cache = self.model._rope_for(capacity, device)
+        return tuple(value[..., :total, :] for value in self._rope_cache)
 
     # ------------------------------------------------------------------
     def prepare(self, input_ids, labels, regions, loss_segment_ids=None):
@@ -208,7 +246,7 @@ class BeaconMemory:
 
         # 位置：全局单调（含 beacon 占位），用于 mRoPE
         total = mem_size + cur_len
-        cos, sin = self.model._rope_for(total, self._device)
+        cos, sin = self.rope_for(total, self._device)
 
         attn_mask = self._make_4d_causal_mask(1, cur_len, mem_size, self._device)
 
@@ -692,7 +730,7 @@ class BeaconCausalLMMixin:
         return 0
 
     def prefill_and_get_cache(self, input_ids, regions, return_last_logits=False,
-                              reuse_cache=False, question_input_ids=None):
+                              reuse_cache=False, question_input_ids=None, generation_state=None):
         """把整条上下文（question + 各检索文档块）编码为 beacon K/V。
 
         ``reuse_cache=True`` 时保留已有持久状态，只处理新增的 ``input_ids``；
@@ -703,6 +741,8 @@ class BeaconCausalLMMixin:
             持久缓存已就绪）；``True`` 时返回
             ``(memory, last_logits)``。
         """
+        if generation_state is not None and generation_state.memory is not None:
+            self._mem = generation_state.memory
         if reuse_cache:
             if not hasattr(self, "_mem"):
                 raise ValueError("复用缓存前必须先执行首次 prefill")
@@ -713,6 +753,10 @@ class BeaconCausalLMMixin:
             self._mem = self.memory_class(self, self.beacon_config)
         self._prepare_question(question_input_ids)
         self._mem.prepare(input_ids, None, regions)
+
+        # A complete compressed region is a stable checkpoint. Later assistant
+        # rendering may change, but the old tool body must not be compressed again.
+        checkpoint_end = max((end for start, end in regions if end > start), default=input_ids.shape[1])
 
         last_logits = None
         while not self._mem.finish:
@@ -726,6 +770,12 @@ class BeaconCausalLMMixin:
                 last_logits_only=True,
             )
             self._mem.update_memory(new_past)
+            if generation_state is not None and self._mem._pos == checkpoint_end:
+                # Include only keep IDs processed at this checkpoint.
+                for start, end, mode in self._mem._segments:
+                    if mode == 'keep' and start < checkpoint_end:
+                        self._mem._visible_token_ids.update(input_ids[0, start:min(end, checkpoint_end)].tolist())
+                generation_state.save_prompt(self._mem, checkpoint_end)
             # 每个窗口末位 logits = 对下一 token 的预测；prefill 结束即首个新 token 的预测
             last_logits = logits[:, -1, :]
 
@@ -744,8 +794,9 @@ class BeaconCausalLMMixin:
         mem_size = self._mem_cache_len()
         total = mem_size + 1
         device = last_token_ids.device
-        cos, sin = self._rope_for(total, device)
-        attn_mask = self._mem._make_4d_causal_mask(1, 1, mem_size, device)
+        cos, sin = self._mem.rope_for(total, device)
+        # One query can attend to every cached key and itself.
+        attn_mask = None
         past = self._mem_full_cache_past()
 
         self._mem._store = "cache"
@@ -765,12 +816,15 @@ class BeaconCausalLMMixin:
                         compress_start=None, compress_end=None, max_new_tokens=256,
                         do_sample=False, temperature=1.0, top_p=1.0,
                         eos_token_ids=None, stop_texts=None, tokenizer=None,
-                        reuse_cache=False, question_input_ids=None, repetition_penalty=1.0):
+                        reuse_cache=False, question_input_ids=None, repetition_penalty=1.0,
+                        generation_state=None):
         """Beacon 模式生成：先编码上下文为 beacon K/V，再自回归生成答案。
 
         ``regions`` 指定
         各 ``<information>`` 检索文档块，其余（question/模板尾部/生成）为 keep。
         ``reuse_cache=True`` 时只传入新增输入和相对压缩区，接续已有缓存生成。
+        默认在返回前提交全部输出 token。评测器传入 ``generation_state`` 时，
+        保存压缩边界及精确前缀，并把最后一个尚未前向的输出 token 留给下一轮处理。
         """
         if regions is None and compress_start is not None and compress_end is not None:
             regions = [(int(compress_start), int(compress_end))]
@@ -786,27 +840,31 @@ class BeaconCausalLMMixin:
                 return self._beacon_generate_loop(
                     input_ids, regions, max_new_tokens, do_sample, temperature, top_p,
                     eos_token_ids, stop_texts, tokenizer, reuse_cache, question_input_ids,
-                    repetition_penalty,
+                    repetition_penalty, generation_state,
                 )
         finally:
             self.train(was_training)
 
     def _beacon_generate_loop(self, input_ids, regions, max_new_tokens, do_sample,
                               temperature, top_p, eos_token_ids, stop_texts, tokenizer,
-                              reuse_cache=False, question_input_ids=None, repetition_penalty=1.0):
+                              reuse_cache=False, question_input_ids=None, repetition_penalty=1.0,
+                              generation_state=None):
+        state_options = {} if generation_state is None else {'generation_state': generation_state}
         _mem, logits = self.prefill_and_get_cache(
             input_ids, regions, return_last_logits=True, reuse_cache=reuse_cache,
             question_input_ids=question_input_ids,
+            **state_options,
         )
         eos = eos_token_ids if eos_token_ids is not None else [self.config.eos_token_id]
         generated = []
+        generated_ids = []
         stop = None
         if stop_texts and tokenizer is not None:
             from ..generation_stopping import GeneratedTextStop
             stop = GeneratedTextStop(tokenizer, stop_texts)
             stop_tokens = deque(maxlen=stop.suffix_length)
 
-        for _ in range(max_new_tokens):
+        for index in range(max_new_tokens):
             logits = apply_visible_repetition_penalty(logits, _mem._visible_token_ids, repetition_penalty)
             if do_sample:
                 logits = logits / temperature
@@ -825,13 +883,23 @@ class BeaconCausalLMMixin:
                 next_token = torch.argmax(logits, dim=-1, keepdim=True)
 
             generated.append(next_token)
-            logits = self.decode_step(next_token)
-            if next_token.item() in eos:
-                break
+            token_id = next_token.item()
+            generated_ids.append(token_id)
+            ended = token_id in eos
             if stop is not None:
                 stop_tokens.append(next_token)
-                if stop(torch.cat(tuple(stop_tokens), dim=1)):
-                    break
+                ended = ended or bool(stop(torch.cat(tuple(stop_tokens), dim=1)))
+            if ended or index + 1 == max_new_tokens:
+                # Direct callers historically resume with input after *all*
+                # returned tokens. Managed evaluation records the pending last
+                # token instead, and forwards it only if the next prompt needs it.
+                if generation_state is None:
+                    self.decode_step(next_token)
+                break
+            logits = self.decode_step(next_token)
+
+        if generation_state is not None:
+            generation_state.save_generated(self._mem, generated_ids)
 
         if not generated:
             return torch.empty((1, 0), dtype=torch.long, device=input_ids.device)

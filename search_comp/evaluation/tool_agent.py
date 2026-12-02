@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from ..data.openseeker import (encode, parse_calls, json_text, CALL_END, RESPONSE_RE)
 from ..data.agent_prompt import prompt_metadata, render_system
 from .plain_generation import PlainGenerationState
+from .beacon_generation import BeaconGenerationState
 
 
 class ToolError(RuntimeError):
@@ -135,10 +136,12 @@ def decoding_options(args):
 
 class ModelGenerator:
     def __init__(self, model, tokenizer, beacon=False, decoding='greedy', repetition_penalty=1.0,
-                 temperature=1.0, top_p=1.0, seed=42, reuse_plain_cache=True):
+                 temperature=1.0, top_p=1.0, seed=42, reuse_plain_cache=True, reuse_beacon_cache=True):
         self.model, self.tokenizer, self.beacon = model, tokenizer, beacon
         self.reuse_plain_cache = reuse_plain_cache and not beacon
         self.plain_state = None
+        self.beacon_state = BeaconGenerationState() if beacon and reuse_beacon_cache else None
+        self.question_input_ids = None
         self.cached_input_tokens = None
         self.decoding, self.repetition_penalty = decoding, repetition_penalty
         self.temperature, self.top_p, self.seed = temperature, top_p, seed
@@ -153,11 +156,17 @@ class ModelGenerator:
                                  json_text(config).encode()).hexdigest())
         if beacon:
             self.metadata['beacon_config'] = model.beacon_config.to_dict()
+            self.metadata['beacon_cross_turn_cache'] = self.beacon_state is not None
         else:
             self.metadata['plain_cross_turn_cache'] = self.reuse_plain_cache
         self.metadata['repetition_scope'] = ('beacon_visible_tokens' if beacon else 'full_input_and_generated')
 
     def start_question(self, question):
+        if self.beacon_state is not None:
+            self.beacon_state.reset()
+            self.cached_input_tokens = 0
+        if self.beacon and getattr(self.model.beacon_config, 'beacon_question_memory_v1', False):
+            self.question_input_ids = self.tokenizer.encode(question, add_special_tokens=False)
         if self.reuse_plain_cache:
             self.plain_state = PlainGenerationState(self.tokenizer)
             self.cached_input_tokens = 0
@@ -173,6 +182,8 @@ class ModelGenerator:
         return encode(history, self.tokenizer, generation_prompt=True, allow_invalid_calls=allow_invalid_calls)
 
     def invalidate_history(self):
+        if self.beacon_state is not None:
+            self.beacon_state.reset()
         if self.plain_state is not None:
             self.plain_state = PlainGenerationState(self.tokenizer)
 
@@ -181,6 +192,9 @@ class ModelGenerator:
         from transformers import GenerationConfig, StoppingCriteriaList
         from ..generation_stopping import GeneratedTextStop
         tokenizer = self.tokenizer
+        if self.beacon_state is not None:
+            encoded = self.beacon_state.prepare(encoded)
+            self.cached_input_tokens = self.beacon_state.cached_input_tokens
         ids = torch.tensor([encoded['input_ids']], device=next(self.model.parameters()).device)
         stops = stop_texts if stop_texts is not None else [CALL_END, '</answer>', '<|im_end|>']
         eos = self.model.config.eos_token_id
@@ -191,9 +205,18 @@ class ModelGenerator:
                            if self.repetition_penalty != 1.0 else {})
                 sampling = (dict(do_sample=True, temperature=self.temperature, top_p=self.top_p)
                             if self.decoding == 'sample' else {})
-                out = self.model.beacon_generate(input_ids=ids, attention_mask=torch.ones_like(ids),
-                    regions=encoded['regions'], max_new_tokens=max_new_tokens, tokenizer=tokenizer,
-                    stop_texts=stops, eos_token_ids=eos_ids, reuse_cache=False, **sampling, **penalty)
+                cache_options = ({'generation_state': self.beacon_state}
+                                 if self.beacon_state is not None else {})
+                if self.question_input_ids is not None:
+                    cache_options['question_input_ids'] = torch.tensor([self.question_input_ids], device=ids.device)
+                try:
+                    out = self.model.beacon_generate(input_ids=ids, attention_mask=torch.ones_like(ids),
+                        regions=encoded['regions'], max_new_tokens=max_new_tokens, tokenizer=tokenizer,
+                        stop_texts=stops, eos_token_ids=eos_ids, reuse_cache=bool(self.cached_input_tokens),
+                        **cache_options, **sampling, **penalty)
+                except Exception:
+                    self.invalidate_history()
+                    raise
                 generated = out[0].tolist()
             else:
                 start = ids.shape[1]

@@ -21,6 +21,8 @@ bash scripts/beacon/sh/47_run_hotpotqa.sh
 
 旧 44/45 入口保留原训练提示词及裁判默认值，用于旧实验复现。推荐对照使用 47。HotpotQA 当前统一入口仅使用 BM25，Qwen embedding 对照用于 BrowseComp-Plus。
 
+Beacon 在同一题的多轮 search/visit 之间默认复用压缩记忆，只处理新增后缀。全注意力层继续拼接保留的 K/V，线性层沿用检查点的 writer/原生状态设置；历史改写或压缩区间变化时自动重算。日志中的 `cached_input_tokens` 表示本轮实际跳过的原始输入 token 数。缓存生命周期、回退条件与性能对照见 [31 增量推理](31_beacon.md#51-增量推理与延迟检查)。
+
 ## 2. 启动服务、生成和评分
 
 两个终端都激活 cu126 环境。首次检查时在脚本内将 `SA_GENERATION__LIMIT` 和 `SA_GENERATION__VLLM_CONCURRENCY` 改为 1。

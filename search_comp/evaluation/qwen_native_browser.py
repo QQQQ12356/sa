@@ -196,6 +196,7 @@ def run_agent(messages, tokenizer, generate, browser, *, max_turns, max_context,
         text, _, tokens = generate(encoded, budget,
                                    stop_texts=("\n<tool_response>", "<tool_response>", "<|im_end|>"))
         stats.append(dict(round=turn, input_tokens=len(ids), output_tokens=tokens,
+                          cached_input_tokens=getattr(generate, 'cached_input_tokens', None),
                           latency_s=time.monotonic() - start))
         try:
             message = parse_assistant(text, turn)

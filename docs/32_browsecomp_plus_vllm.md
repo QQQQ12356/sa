@@ -19,6 +19,8 @@ HotpotQA 的独立数据准备、生成和评分见 [37 HotpotQA vLLM](37_hotpot
 
 Beacon 在 `scripts/beacon/sh/46_run_browsecomp_plus.sh` 填写 `SA_TRAINING_RUN` 和可选 `SA_CHECKPOINT`，默认 `PROMPT_PROFILE=qwen-native`。直接执行该脚本，无需服务终端。`NUM_WORKERS=1` 表示一个本地模型副本；多副本需要足够的可见 GPU。fast tokenizer 的 offset mapping 用于定位工具正文，模板对工具正文做非原样转换时会报错，避免压缩错误区间。
 
+Beacon 默认在题内增量复用全注意力 K/V 与线性压缩状态，只前向新增后缀；工具调用重渲染时优先回退至已压缩正文的检查点。token 前缀或压缩区间不匹配则自动重算。原生浏览器的 `turn_stats` 同时记录完整 `input_tokens` 和实际 `cached_input_tokens`；两者之差才是本轮模型预填充的输入量。缓存边界、方法语义和延迟对照见 [31 增量推理](31_beacon.md#51-增量推理与延迟检查)。
+
 ```bash
 bash scripts/beacon/sh/46_run_browsecomp_plus.sh
 ```
