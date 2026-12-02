@@ -7,6 +7,7 @@ import pytest
 from search_comp.data.collected import normalize_collected
 from search_comp.data.official_collection import (
     BOUNDARY_RULES, BOUNDARY_VERSION, LEGACY_BOUNDARY_VERSION, PREVIOUS_SYSTEM_BOUNDARY_VERSION,
+    MIXED_BOUNDARY_VERSION,
     legacy_boundary_message, teacher_system_message,
 )
 from search_comp.data.openseeker import validate
@@ -166,13 +167,14 @@ def test_v1_user_boundary_archive_remains_unchanged_and_trainable():
     assert row == original
 
 
-def test_v2_system_boundary_archive_remains_unchanged_and_trainable():
+@pytest.mark.parametrize('version', [PREVIOUS_SYSTEM_BOUNDARY_VERSION, MIXED_BOUNDARY_VERSION])
+def test_previous_system_boundary_archive_remains_unchanged_and_trainable(version):
     import hashlib
 
     row, _ = rollout([CALL, FINAL])
-    row['tool_boundary_rules_version'] = PREVIOUS_SYSTEM_BOUNDARY_VERSION
+    row['tool_boundary_rules_version'] = version
     row['api_messages'][0] = teacher_system_message(row['messages'][0]['content'],
-                                                   version=PREVIOUS_SYSTEM_BOUNDARY_VERSION)
+                                                   version=version)
     original = copy.deepcopy(row)
     validate(row)
     normalize_collected(dict(row, correctness='Correct', judge_score=1))
@@ -181,7 +183,7 @@ def test_v2_system_boundary_archive_remains_unchanged_and_trainable():
         'f09ac3698844d27308397cf101321dc2c861d726afb32565e619cff868f52f9c')
 
 
-def test_v3_emphasizes_the_exact_call_format_and_rejects_v2_prefix():
+def test_current_rules_emphasize_the_exact_call_format_and_reject_v2_prefix():
     row, _ = rollout([CALL, FINAL])
     system = row['api_messages'][0]['content']
     assert 'CRITICAL: Avoid mixed_tool_protocol' in system
@@ -189,6 +191,18 @@ def test_v3_emphasizes_the_exact_call_format_and_rejects_v2_prefix():
     assert 'STILL INVALID' in system and 'last characters of a tool-call turn' in system
     row['api_messages'][0] = teacher_system_message(row['messages'][0]['content'],
                                                    version=PREVIOUS_SYSTEM_BOUNDARY_VERSION)
+    with pytest.raises(ValueError, match='invalid_tool_boundary_prefix'):
+        validate(row)
+
+
+def test_dsml_prohibition_is_first_and_preserves_v3_history():
+    row, _ = rollout([CALL, FINAL])
+    system = row['api_messages'][0]['content']
+    assert system.startswith('unchanged system\n\nMANDATORY TOOL PROTOCOL: DSML IS FORBIDDEN.')
+    assert 'Do not start, continue, repair, or close a DSML block.' in system
+    assert 'including search and, when\navailable, get_document' in system
+    assert 'Never copy DSML syntax from an earlier rejected turn.' in system
+    row['api_messages'][0] = teacher_system_message(row['messages'][0]['content'], version=MIXED_BOUNDARY_VERSION)
     with pytest.raises(ValueError, match='invalid_tool_boundary_prefix'):
         validate(row)
 

@@ -4,7 +4,7 @@
 
 36/37 的 official/official-read 默认允许有限次工具调用错误反馈，`MAX_RECOVERABLE_TOOL_ERRORS=0` 关闭反馈并在首次违规时失败。可沿用原 PROFILE 与状态库续收。修正成功的轨迹可以判分，但 40 会明确过滤含错误反馈的样本，防止监督非法调用；参数、错误范围、续收步骤和过滤原因统一见 [22 调用错误恢复](22_trajectory_collection.md#31-official--official-read-的调用错误恢复)。
 
-36/37 将固定工具边界规则追加到教师专用 system（当前 v3，强化 mixed_tool_protocol 约束）；训练 messages 和评测继续使用原始 system。旧 v1 user/v2 system 指引按原始文本保留与校验；严格协议和真实搜索/数字引用校验在恢复次数为 0 时也生效，并在 39/40 重新检查。旧状态库和 prepared 文件不自动重写。输入差异、版本兼容和对比要求见 [22 教师 system 指引](22_trajectory_collection.md#34-教师-system-边界指引api-前缀和训练导出)。
+36/37 将固定工具边界规则追加到教师专用 system（当前 v4，强化 mixed_tool_protocol 约束）；训练 messages 和评测继续使用原始 system。旧 v1 user/v2-v3 system 指引按原始文本保留与校验；严格协议和真实搜索/数字引用校验在恢复次数为 0 时也生效，并在 39/40 重新检查。旧状态库和 prepared 文件不自动重写。输入差异、版本兼容和对比要求见 [22 教师 system 指引](22_trajectory_collection.md#34-教师-system-边界指引api-前缀和训练导出)。
 
 本文字段名称表示逻辑参数：SH 中普通变量加 `SA_` 前缀，例如 `MODEL_PATH` 对应 `SA_MODEL_PATH`；嵌套键用双下划线，例如 `TRAINING.max_length` 对应 `SA_TRAINING__MAX_LENGTH`。环境变量如 `HF_ENDPOINT` 不加前缀。实际可编辑名称、类型与默认值见 [60 参数](60_parameters.md)。
 
