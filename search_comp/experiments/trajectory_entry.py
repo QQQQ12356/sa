@@ -24,6 +24,11 @@ COLLECT_SCHEMA = {'PROFILE': {'env': 'SA_PROFILE', 'type': 'str'},
  'MAX_HISTORY_CHARS': {'env': 'SA_MAX_HISTORY_CHARS', 'type': 'int'},
  'TIMEOUT': {'env': 'SA_TIMEOUT', 'type': 'float'},
  'ATTEMPTS': {'env': 'SA_ATTEMPTS', 'type': 'int'},
+ 'RETRIEVER': {'env': 'SA_RETRIEVER', 'type': 'str'},
+ 'VECTOR_INDEX_DIR': {'env': 'SA_VECTOR_INDEX_DIR', 'type': 'optional'},
+ 'EMBEDDING_MODEL_PATH': {'env': 'SA_EMBEDDING_MODEL_PATH', 'type': 'optional'},
+ 'EMBEDDING_DEVICE': {'env': 'SA_EMBEDDING_DEVICE', 'type': 'str'},
+ 'VERIFY_INDEX': {'env': 'SA_VERIFY_INDEX', 'type': 'bool'},
  'TOPK': {'env': 'SA_TOPK', 'type': 'int'},
  'SNIPPET_TOKENS': {'env': 'SA_SNIPPET_TOKENS', 'type': 'int'},
  'READ_TOKENS': {'env': 'SA_READ_TOKENS', 'type': 'int'},
@@ -35,11 +40,6 @@ BROWSER_COLLECT_SCHEMA = {key: value for key, value in COLLECT_SCHEMA.items()
                                          'SNIPPET_TOKENS', 'READ_TOKENS'}}
 BROWSER_COLLECT_SCHEMA.update({
     'PROMPT_DATE': {'env': 'SA_PROMPT_DATE', 'type': 'optional'},
-    'RETRIEVER': {'env': 'SA_RETRIEVER', 'type': 'str'},
-    'VECTOR_INDEX_DIR': {'env': 'SA_VECTOR_INDEX_DIR', 'type': 'optional'},
-    'EMBEDDING_MODEL_PATH': {'env': 'SA_EMBEDDING_MODEL_PATH', 'type': 'optional'},
-    'EMBEDDING_DEVICE': {'env': 'SA_EMBEDDING_DEVICE', 'type': 'str'},
-    'VERIFY_INDEX': {'env': 'SA_VERIFY_INDEX', 'type': 'bool'},
 })
 
 JUDGE_SCHEMA = {'COLLECTION_DIR': {'env': 'SA_COLLECTION_DIR', 'type': 'str'},

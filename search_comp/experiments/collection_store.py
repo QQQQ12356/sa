@@ -24,6 +24,14 @@ def trajectory_fingerprint(row):
     return fingerprint({key: row.get(key) for key in ('question', 'answer', 'messages', 'prediction')})
 
 
+def retrieval_identity(identity):
+    """Infer legacy BM25 defaults and compare the actual ranker provenance."""
+    index = identity.get('index', {})
+    backend = identity.get('retriever', index.get('retriever', 'bm25'))
+    provenance = index.get('vector_index') if backend == 'qwen3-embedding-8b' else index.get('ranking')
+    return dict(retriever=backend, provenance=provenance)
+
+
 @contextmanager
 def collection_lock(directory):
     directory.mkdir(parents=True, exist_ok=True)
@@ -69,6 +77,8 @@ class CollectionStore:
                 old = json.loads(previous[0])
                 required = ('source', 'mode', 'system')
                 conflicts = [key for key in required if old.get(key) != identity.get(key)]
+                if retrieval_identity(old) != retrieval_identity(identity):
+                    conflicts.append('retrieval')
                 for key in ('questions_sha256', 'corpus_sha256'):
                     before = old.get('benchmark_manifest', {}).get(key)
                     after = identity.get('benchmark_manifest', {}).get(key)

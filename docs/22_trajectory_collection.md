@@ -2,7 +2,7 @@
 
 本流程使用 `deepseek-flash` 回答已准备好的 BrowseComp-Plus 测试题，执行项目现有的本地语料工具，保存多轮推理、搜索、观测和最终回答。随后使用独立的本地模型检验答案，计算现有 EM/F1，导出校验正确的轨迹，再按训练模型 tokenizer 计长和分组划分。
 
-正式运行使用 Linux；Windows 可修改文件、执行不依赖模型的检查。先按 [10 环境](10_environment.md)、[20 数据](20_data.md)、[35 检索索引](35_browsecomp_plus_dense.md) 准备完整 BrowseComp-Plus 题集、官方 Lucene BM25 索引及本地 tokenizer。新流程复用现有索引校验，不会自动下载语料，也不会启动或调用远程裁判。
+正式运行使用 Linux；Windows 可修改文件、执行不依赖模型的检查。先按 [10 环境](10_environment.md)、[20 数据](20_data.md)、[35 检索索引](35_browsecomp_plus_dense.md) 准备题集、语料、所选检索索引及本地 tokenizer。全部六种采集模式均可选 BM25 或 Qwen3-Embedding-8B，默认 BM25。采集复用现有索引校验，不自动下载语料、索引或模型，也不启动或调用远程裁判。
 
 ## 1. 模式与入口
 
@@ -43,7 +43,7 @@
 
 prepared manifest 保存 `native_system`、各 tokenizer 的 `native_encoding`（模板、词表、工具定义及上下文版本指纹）和实际采集 revision 对应的 `native_environment`。训练启动与运行时检查指纹；Plain/Beacon 的 46 从 manifest 继承空的 PROMPT_DATE，显式日期冲突、其他协议、OBSERVATION_WINDOW 非 0、题集路径、检索器、TOPK、向量路径、轮次或工具预算不一致都会报错。检查点实际 tokenizer 也必须保持同一契约。Baseline 没有训练 manifest，须在 46 中手工设置相同日期和环境参数。
 
-46 还会比较当前实际语料/索引元数据与采集 revision 归档的指纹，避免相同路径下替换索引后继续声称环境一致。40 不混合不同检索和预算配置的 native revision；有效原始消息可保留在同一采集库，但应按一致配置分别准备训练数据。
+46 还会比较当前实际语料/索引元数据与采集 revision 归档的指纹，避免相同路径下替换索引后继续声称环境一致。40 不混合不同检索和预算配置的 native revision。切换检索器或索引来源须新建采集 PROFILE；同一库已有的预算 revision 也应按一致配置分别准备训练数据。
 
 正文中的 DSML、手写 `<tool_call>` 或 `<function=...>` 不作为原生 API 调用猜测执行，而是立即以 `expected_native_browser_calls` 失败并保留原始响应。未知工具、无效 JSON 参数、重复调用 ID、截断输出同样失败。最终回答必须包含答案标记，且此前有成功工具观测并检索到文档，否则报 `missing_browser_evidence`。结构检查要求每个调用按顺序得到唯一结果；最终回答中的数字引用及标准行引用必须能对应实际可见的证据或行号。这些检查不证明证据语义支持答案，`completed` 仍须经 39 独立答案判定。39 和 40 同样检查结构与证据，旧 DSML/无观测轨迹不能凭最终答案被放行。
 
@@ -90,10 +90,11 @@ prepared manifest 保存 `native_system`、各 tokenizer 的 `native_encoding`�
 | `PROFILE` | 同一模式下的采集版本名。只允许字母、数字、下划线、连字符；沿用原名称即可续收，代码和生成配置变化自动记录历史 |
 | `BENCHMARK_DIR` | 已准备的 benchmark 根目录，含 prepared/questions.jsonl、清单、语料和索引 |
 | `PROMPT_DATE`（仅 41） | YYYY-MM-DD，与 46 的 GENERATION__PROMPT_DATE 对齐。空值首次取运行机器日期，续收沿用归档日期；显式改日期会改变 system，须新建 PROFILE |
-| `RETRIEVER`（仅 41） | bm25（默认，官方 Lucene）或 qwen3-embedding-8b（官方向量 + FAISS）；与 46 保持一致 |
-| `VECTOR_INDEX_DIR` / `EMBEDDING_MODEL_PATH`（仅 41） | 向量索引及对应本地 embedding 模型目录；向量模式两项均必填，来自 33 的匹配清单，BM25 留空 |
-| `EMBEDDING_DEVICE`（仅 41） | 向量查询编码设备，默认 cuda:0；不控制远端教师推理设备 |
-| `VERIFY_INDEX`（仅 41） | 默认 true，校验索引和高亮资源哈希；false 仍检查必要文件和来源元数据 |
+| `RETRIEVER` | 全部采集模式可选 `bm25`（默认）或 `qwen3-embedding-8b`（本地查询编码 + CPU FAISS 内积排序）。BM25 在完整官方数据上使用 Lucene。切换检索器须新 PROFILE |
+| `VECTOR_INDEX_DIR` | 向量模式必填：33 下载的官方分片快照根目录，或已准备的转换/自编码索引目录；与当前语料版本匹配。BM25 留空 |
+| `EMBEDDING_MODEL_PATH` | 向量模式必填：本地 Qwen3-Embedding-8B 模型 commit 目录，与向量清单匹配；不是教师模型、学生模型或 snippet tokenizer。BM25 留空 |
+| `EMBEDDING_DEVICE` | 查询编码设备，默认 `cuda:0`，也可设 `cpu`；CUDA 编号相对 CUDA_VISIBLE_DEVICES，不控制远端 DeepSeek 或 FAISS CPU 排序。BM25 不使用该值 |
+| `VERIFY_INDEX` | 默认 true，校验所选语料与索引文件哈希；41 还校验高亮资源。false 仍核对必要文件、语料/索引版本和模型来源，不代表跳过来源检查 |
 | `PROMPT_DATA` | 单一训练 system 的 prepared JSONL；original 必填，openseeker 可选；official 不使用此覆盖 |
 | `TOKENIZER_PATH` | 本地工具观测裁剪 tokenizer；不声称与远端 DeepSeek 分词完全一致 |
 | `SNIPPET_TOKENIZER_PATH` | official 必填的本地 Qwen3-0.6B tokenizer，用于官方片段语义及身份校验 |
@@ -166,13 +167,39 @@ DeepSeek 参数语义依据 [官方思考模式文档](https://api-docs.deepseek
 
 旧完整轨迹、旧判分和已准备好的训练集不需要迁移；新增参数不改变题目身份和判分匹配规则。不要删除数据库或手工改写旧轨迹。重新采集后的同题新轨迹仍须单独判分，旧尝试的结果不会自动套用。
 
+### 3.3 全部模式选择 BM25 或 Qwen3-Embedding-8B
+
+34 original、35 original-read、36 official、37 official-read、38 openseeker、41 qwen-native 共用检索加载和校验代码。检索器控制文档排序，不改变工具协议、提示词、错误恢复策略或最终回答格式；模型仍只访问固定本地语料，不进行互联网搜索。39 裁判和 40 训练准备不执行检索，不需要新增这些参数。
+
+**BM25：** 保持各采集 SH 的 `SA_RETRIEVER='bm25'`，两个向量路径留空。完整官方语料使用预建 Lucene BM25；按 31 完成对应数据版本的文档库和索引准备。已有 BM25 PROFILE 可直接续收，旧归档未保存顶层 retriever 时会从 index 元数据推断，均缺失时按旧默认 BM25 处理。
+
+**向量检索：** 先按 [35 索引准备](35_browsecomp_plus_dense.md#2-准备向量索引) 使用 33 准备本地模型及向量，记录实际输出路径。在选定的采集 SH 内修改，例如 37：
+
+```bash
+# 这是新采集版本；保留原 BM25 PROFILE 和数据。
+export SA_PROFILE='flash_s42_qwen3_embedding'
+export SA_RETRIEVER='qwen3-embedding-8b'
+export SA_VECTOR_INDEX_DIR='/实际路径/官方向量快照或转换索引目录'
+export SA_EMBEDDING_MODEL_PATH='/实际路径/qwen3-embedding-8b/模型commit目录'
+export SA_EMBEDDING_DEVICE='cuda:0'
+export SA_VERIFY_INDEX='true'
+```
+
+路径须替换为实际目录，相对路径以项目根目录解析。随后在 Linux 运行 `bash scripts/data/sh/37_collect_browsecomp_plus_official_read.sh`；其他模式编辑并运行各自 SH。采集参数使用 `SA_RETRIEVER` 等顶层名称，评测参数使用 `SA_GENERATION__RETRIEVER` 等嵌套名称，不能互换。仅设置环境变量而不修改 SH 中对应 export，会被 SH 内填写的值覆盖。
+
+官方向量直读需要完整官方语料、原始 parquet 和 33 下载的四个向量分片及 download_manifest.json；转换/自编码索引需要对应文档库、manifest.json、vectors.npy 和 docids.json。程序核对文档 ID、维度、语料摘要、模型快照与查询编码配置；缺少向量路径、非法检索器或不匹配的资产会在教师生成前报错。official 两模式还要求完整官方语料；切换检索器后 TOPK 仍固定 5、SNIPPET_TOKENS 仍固定 512，get_document 仍返回全文。片段 tokenizer 继续使用本地 Qwen3-0.6B，与 embedding 模型分开配置。
+
+每次采集进程共享一个检索器和一份查询编码模型，各题保持独立工具状态。WORKERS 并行远端生成，共享检索通过锁串行执行，不会按题加载 8B 模型；FAISS 索引位于 CPU 内存。显存不足可把 EMBEDDING_DEVICE 改为 cpu，但需要容纳模型权重的系统内存且查询更慢。41 在向量检索时仍使用 Lucene 高亮，需要 Java 和高亮资源；其他模式不因选择向量检索而新增浏览器高亮要求。具体安装和设备排错集中在 [35 检索手册](35_browsecomp_plus_dense.md)。
+
+全部模式的 collection.json、identity_history.json 和 jobs/*/job.json 保存五项检索配置；index 保存实际检索来源，包括向量清单及绑定的模型身份。每条轨迹的 collection_revision 关联生成时的配置。续收拒绝 BM25/向量切换，以及 BM25 ranking 或 vector_index 来源元数据变化，即使目录路径未变；报错要求恢复原配置或使用新 PROFILE。设备或哈希校验开关改变会记录配置历史，实际来源保持一致时允许续收。检索器不变的旧完整轨迹和判分继续复用。
+
 ## 4. 去重、恢复与并行
 
 采集目录为 `artifacts/datasets/browsecomp-plus-deepseek-trajectories/collections/<模式>/<PROFILE>/`。SQLite 是任务状态的唯一来源；原题按去首尾/重复空白、忽略大小写后的 SHA256 去重。已正确题不再提交，完整但未校验的题先复用，明确判错的题可按 RETRY_FAILED 重采。同一采集目录按题只导出最新轨迹；历史尝试保存在数据库的 question_attempts 表，不覆盖判分目录中的原记录。不同模式、不同 PROFILE 仍具有独立任务集，可在同题上做对照。
 
-重复运行同一 SH 即续收。将 `TARGET_COUNT` 从 100 改为 200，只会补齐到累计 200；调小不会删除既有轨迹。源码、API 历史格式、模型、采样、预算、tokenizer 路径等变化不再阻断续收：终端列出变化字段，完整旧/新配置保存在 identity_history.json，新增轨迹携带 collection_revision，任务清单也记录本次 revision。旧状态库自动迁移，无需删除 state.sqlite、修改 identity 或换 PROFILE；旧轨迹按原样保留。
+重复运行同一 SH 即续收。将 `TARGET_COUNT` 从 100 改为 200，只会补齐到累计 200；调小不会删除既有轨迹。源码、API 历史格式、教师模型、采样、预算、tokenizer 路径等变化不再阻断续收：终端列出变化字段，完整旧/新配置保存在 identity_history.json，新增轨迹携带 collection_revision，任务清单也记录本次 revision。检索身份不变时，旧状态库自动迁移，无需删除 state.sqlite、修改 identity 或换 PROFILE；旧轨迹按原样保留。
 
-仍检查来源、模式、有效 system 文本，以及 benchmark 清单中的 questions_sha256/corpus_sha256。更换这些身份字段应建立新 PROFILE，避免将不同任务协议或题集混在一起。需要严格控制模型、采样和预算的对照实验，也建议分别使用 PROFILE；允许续收不表示历史样本均由最新配置生成。
+仍检查来源、模式、有效 system 文本、检索器及其索引来源，以及 benchmark 清单中的 questions_sha256/corpus_sha256。更换这些身份字段须建立新 PROFILE，避免将不同协议、题集或检索条件混在一起。需要严格控制教师模型、采样和预算的对照实验，也建议分别使用 PROFILE；允许续收不表示历史样本均由最新配置生成。
 
 每次启动会读取当前采集目录下的 judgments/*/manifest.json 及 scored.jsonl，将有效的本地判定同步到状态库。新判分文件会校验 scored_sha256，旧版未记录该字段的文件仍可使用；只有 verified.jsonl 时检查其已有指纹。判分按原题、参考答案、消息轨迹和生成答案共同匹配，不能把旧尝试的判定应用到同题的新轨迹。未知判定不覆盖已有结论；同一条轨迹已有有效正确判定时保持正确，不因另一次负面判定而重新采集。检验任务中已有的有效 A/B 可用于续收，即使该次任务因其他题未知而 complete=false；训练准备仍要求完整检验成功。
 
@@ -270,7 +297,7 @@ QUESTION_RETRIES 是本次启动的额外尝试上限，重新运行脚本会重
 CPU 回归检查：
 
 ```bash
-python -m pytest -q tests/test_tool_call_recovery.py tests/test_qwen_native_data.py tests/test_browser_collection.py tests/test_trajectory_collection.py tests/test_experiment_contracts.py \
+python -m pytest -q tests/test_collection_retrieval.py tests/test_tool_call_recovery.py tests/test_qwen_native_data.py tests/test_browser_collection.py tests/test_trajectory_collection.py tests/test_experiment_contracts.py \
   tests/test_shell_config.py tests/test_browsecomp_official_task.py tests/test_original_sft_inference.py \
   tests/test_baseline_protocols.py tests/test_render_dataset_html.py
 ```

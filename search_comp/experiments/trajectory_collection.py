@@ -304,6 +304,9 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         api_history_version=browser_history_version if native else API_HISTORY_VERSION,
         prompt_data_sha256=digest(path(prompt_data)) if prompt_data else None,
         benchmark_dir=str(args.root), benchmark_manifest=manifest, index=index_metadata,
+        retriever=retriever, vector_index_dir=str(args.vector_index_dir) if args.vector_index_dir else None,
+        embedding_model_path=str(args.embedding_model_path) if args.embedding_model_path else None,
+        embedding_device=embedding_device, verify_index=verify_index,
         teacher_url=teacher_url, teacher=teacher.options, max_total_tokens=max_total_tokens,
         max_turns=max_turns, max_history_chars=max_history_chars, topk=topk,
         max_recoverable_tool_errors=max_recoverable_tool_errors,
@@ -318,10 +321,7 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
     if native:
         from search_comp.evaluation.qwen_native_browser import CONTEXT_VERSION
         identity.update(prompt_date=args.prompt_date, browser_tools=list(TOOLS),
-                        context_policy=CONTEXT_VERSION,
-                        retriever=retriever, vector_index_dir=str(args.vector_index_dir) if args.vector_index_dir else None,
-                        embedding_model_path=str(args.embedding_model_path) if args.embedding_model_path else None,
-                        embedding_device=embedding_device, verify_index=verify_index)
+                        context_policy=CONTEXT_VERSION)
     with collection_lock(directory), ExitStack() as stack:
         store = CollectionStore(directory / 'state.sqlite', identity)
         stack.callback(store.close)
@@ -368,6 +368,9 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                                progress=lambda event, **fields: progress.event(question_key(row['query']), event, **fields))
 
         settings = dict(collection=str(directory), target_count=target_count, workers=workers,
+                        retriever=retriever, vector_index_dir=identity['vector_index_dir'],
+                        embedding_model_path=identity['embedding_model_path'],
+                        embedding_device=embedding_device, verify_index=verify_index,
                         retry_failed=retry_failed, timeout=timeout, attempts=attempts,
                         question_retries=question_retries,
                         max_recoverable_tool_errors=max_recoverable_tool_errors,

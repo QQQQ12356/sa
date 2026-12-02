@@ -1,6 +1,6 @@
 # 20 模型、训练数据与 benchmark 准备
 
-新增教师轨迹来源 `browsecomp-plus-deepseek-trajectories` 的完整流程见 [22 轨迹采集与校验](22_trajectory_collection.md)：41 采集与 46 对齐的 search/open/find 浏览器轨迹；34–38 采集其他协议；39 本地检验；40 计长和划分。该来源与上游 browsecomp-sft 分开保存，不能互换数据身份。
+教师轨迹来源 `browsecomp-plus-deepseek-trajectories` 的完整流程见 [22 轨迹采集与校验](22_trajectory_collection.md)：41 采集与 46 对齐的 search/open/find 浏览器轨迹；34–38 采集其他协议；六种采集模式均可选择 BM25 或 Qwen3-Embedding-8B；39 本地检验；40 计长和划分。索引和模型准备见 [35 检索手册](35_browsecomp_plus_dense.md)。切换检索器或索引来源须新建采集 PROFILE；原 BM25 数据保持默认设置即可续收。该来源与上游 browsecomp-sft 分开保存，不能互换数据身份。
 
 36/37 的 official/official-read 默认允许有限次工具调用错误反馈，设 `MAX_RECOVERABLE_TOOL_ERRORS=0` 可恢复旧版遇错即失败行为。可沿用原 PROFILE 与状态库续收。修正成功的轨迹可以判分，但 40 会明确过滤含错误反馈的样本，防止监督非法调用；参数、错误范围、续收步骤和过滤原因统一见 [22 调用错误恢复](22_trajectory_collection.md#31-official--official-read-的调用错误恢复)。
 

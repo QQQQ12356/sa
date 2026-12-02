@@ -9,7 +9,7 @@ PROJECT_ROOT=$(cd -- "$SCRIPT_DIR/../../.." && pwd)
 cd -- "$PROJECT_ROOT"
 export HF_HUB_OFFLINE=1
 
-# 版本与题集。沿用 PROFILE 续收；更换题集、语料或 system 时新建 PROFILE。
+# 版本与题集。沿用 PROFILE 续收；更换题集、语料、system 或检索来源时新建 PROFILE。
 export SA_PROFILE='flash_browser_tools'
 export SA_BENCHMARK_DIR='artifacts/benchmarks/browsecomp-plus/v2'
 # 与 46 的 PROMPT_DATE 一致；空值首次取运行日期，续收沿用归档日期。
@@ -40,7 +40,8 @@ export SA_MAX_HISTORY_CHARS='1000000'  # 历史字符上限，触限失败，不
 export SA_TIMEOUT='180'               # 单次 HTTP 超时秒数。
 export SA_ATTEMPTS='3'                # 同一次 HTTP 请求的最多传输尝试次数。
 
-# 与 46 使用同一检索器和 NativeBrowser；片段、滚动和查找长度由浏览器控制。
+# 与 46 使用同一检索器和 NativeBrowser；切换检索器后使用新 PROFILE。
+# 片段、滚动和查找长度由浏览器控制。
 export SA_RETRIEVER='bm25'            # bm25 或 qwen3-embedding-8b。
 export SA_VECTOR_INDEX_DIR=''         # 向量模式填写 33 输出目录。
 export SA_EMBEDDING_MODEL_PATH=''     # 与向量索引 commit 匹配的本地 Qwen3-Embedding-8B。

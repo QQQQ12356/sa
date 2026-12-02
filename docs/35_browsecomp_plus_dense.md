@@ -55,7 +55,11 @@ bash scripts/data/sh/33_prepare_browsecomp_plus_dense.sh
 | `SA_BATCH_SIZE` | `4` | 自行编码的每批文档数。遇到显存不足先减小该值。 |
 | `SA_DOC_MAX_LENGTH` | `4096` | 自行编码的单篇输入 token 上限，范围 1–32768。影响向量覆盖的文本范围。 |
 
-## 3. 运行评测和评分
+## 3. 运行轨迹采集、评测和评分
+
+34–38、41 全部教师轨迹采集入口支持上述两种检索器。编辑各采集 SH 中的 `SA_RETRIEVER`、`SA_VECTOR_INDEX_DIR`、`SA_EMBEDDING_MODEL_PATH`、`SA_EMBEDDING_DEVICE` 和 `SA_VERIFY_INDEX`；它们使用顶层 SA_ 名称。默认 BM25，向量模式须填写匹配的本地模型和索引路径；切换检索器或索引来源须新建 PROFILE。完整采集示例、参数含义、并行和续收规则统一见 [22 全模式检索配置](22_trajectory_collection.md#33-全部模式选择-bm25-或-qwen3-embedding-8b)。39/40 不加载检索器。
+
+以下配置用于评测，使用 SA_GENERATION__ 前缀；与采集复用同一索引和查询编码实现。
 
 把下述参数填入 Baseline、Plain 或 Beacon 的 46 脚本。Beacon 也可分别运行 42 和 43。
 

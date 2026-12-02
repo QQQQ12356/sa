@@ -13,7 +13,7 @@ export HF_HUB_OFFLINE=1
 
 # 必改 SA_PROMPT_DATA；保持原始 system 字节和工具名。original 禁用读文档，original-read 开启读取。
 
-# PROFILE：采集版本名；原目录自动续收。代码/采样/预算变化只记录历史；模式、system 或题集/语料变化需新版本。
+# PROFILE：采集版本名；原目录自动续收。代码/采样/预算变化记录历史；模式、system、题集/语料或检索来源变化需新版本。
 export SA_PROFILE='flash_s42'
 
 # BENCHMARK_DIR：31 脚本准备的题集与本地 BM25 索引根目录。
@@ -87,7 +87,14 @@ export SA_TIMEOUT='180'
 # ATTEMPTS：单次请求对限流/服务端/网络故障的最多尝试次数；400/401 等立即失败。
 export SA_ATTEMPTS='3'
 
-# TOPK：每次搜索返回文档数；official 固定为 5。
+# 检索器：bm25 或 qwen3-embedding-8b；切换后使用新 PROFILE。
+export SA_RETRIEVER='bm25'
+export SA_VECTOR_INDEX_DIR=''          # 向量模式必填：33 下载的官方快照或转换索引目录。
+export SA_EMBEDDING_MODEL_PATH=''      # 向量模式必填：与索引匹配的本地模型 commit 目录。
+export SA_EMBEDDING_DEVICE='cuda:0'    # 查询编码设备；cpu 或逻辑 CUDA 设备，不控制远端教师。
+export SA_VERIFY_INDEX='true'         # 校验索引/语料哈希；false 仍检查必要文件和来源。
+
+# TOPK：每次搜索返回文档数。
 export SA_TOPK='5'
 
 # SNIPPET_TOKENS：搜索观测 token 上限；official 固定为 512。

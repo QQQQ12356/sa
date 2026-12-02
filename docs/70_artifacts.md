@@ -6,7 +6,9 @@ official/official-read 的恢复记录仍保存于原采集目录。含错误反
 
 教师采集使用独立来源 `artifacts/datasets/browsecomp-plus-deepseek-trajectories/`：`collections/<mode>/<profile>/` 保存可恢复状态，每次检验位于其 `judgments/<run>/`，训练数据位于 `prepared/<profile>/`。训练仍按 `artifacts/experiments/<method>/browsecomp-plus-deepseek-trajectories/<run>/` 隔离。文件内容及恢复规则集中见 [22 核心产物](22_trajectory_collection.md#7-核心产物与检查)。
 
-采集续收允许代码与生成配置更新，identity_history.json 归档配置 revision，state.sqlite 保留旧尝试和正确性状态；已正确题不重复采集。来源、模式、system 及题集/语料身份仍需一致，详见 [22 续收规则](22_trajectory_collection.md#4-去重恢复与并行)。
+全部六种采集模式均在 collection.json、identity_history.json 和 jobs/*/job.json 中归档检索器、向量索引路径、embedding 模型路径、查询设备和校验开关；index 保存实际索引及模型来源，逐题 collection_revision 对应生成配置。旧 BM25 记录缺少顶层字段时按 index 元数据或旧 BM25 默认值兼容。
+
+采集续收允许代码与生成配置更新，state.sqlite 保留旧尝试和正确性状态；已正确题不重复采集。来源、模式、system、题集/语料以及检索器和索引来源仍须一致。切换 BM25/向量或替换索引来源须新 PROFILE，不应删除原数据库或覆盖原索引以规避检查。详见 [22 续收规则](22_trajectory_collection.md#4-去重恢复与并行)。
 
 `80_dataset_report.sh` 的 HTML 统一保存在输入目录或 JSONL 父目录的 `reports/<run>/dataset.html`，同目录归档报告脚本、参数和日志，不改写数据文件；用法见 [22 HTML 轨迹报告](22_trajectory_collection.md#8-html-轨迹报告)。
 
