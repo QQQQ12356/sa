@@ -478,7 +478,8 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                             store.finish(key, result, directory=directory)
                             progress.finish(key, result)
                             if result['status'] != 'completed' and run_attempts[key] < max_attempts:
-                                pending_rows.appendleft((key, raw))
+                                # Rotate failed questions behind all queued work.
+                                pending_rows.append((key, raw))
                                 print(f'[collect retry] id={json.loads(raw)["id"]} '
                                       f'next_attempt={run_attempts[key] + 1}/{max_attempts} '
                                       f'error={result.get("error", result.get("error_type", "unknown"))}', flush=True)

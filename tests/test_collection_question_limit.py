@@ -95,6 +95,33 @@ def test_failures_retries_and_resume_never_expand_the_question_pool(collection):
     assert attempted[6:] == ['3']
 
 
+@pytest.mark.parametrize('retries', [1, 2])
+def test_failed_questions_rotate_to_the_back_of_the_queue(collection, retries):
+    options, attempted, _, _ = collection
+    with pytest.raises(ValueError, match='target not reached'):
+        tc.collect(**dict(options, workers=1, question_retries=retries))
+    assert attempted == ['0', '1', '2'] * (1 + retries)
+
+
+def test_rotation_skips_successful_questions_on_later_attempts(collection, monkeypatch):
+    options, attempted, _, directory = collection
+    attempts = Counter()
+
+    def complete_after_retry(row, *args, **kwargs):
+        key = row['id']
+        attempted.append(key)
+        attempts[key] += 1
+        status = 'failed' if key == '0' and attempts[key] == 1 else 'completed'
+        return dict(id=key, status=status)
+
+    monkeypatch.setattr(tc, 'collect_one', complete_after_retry)
+    tc.collect(**dict(options, workers=1, target_count=3, question_retries=2))
+    assert attempted == ['0', '1', '2', '0']
+    summary = json.loads((directory / 'summary.json').read_text())
+    assert summary['completed'] == 3
+    assert summary['retries_this_run'] == 1
+
+
 def test_target_must_fit_the_pool_before_teacher_creation(collection):
     options, attempted, factory, _ = collection
     with pytest.raises(ValueError, match='TARGET_COUNT exceeds'):
