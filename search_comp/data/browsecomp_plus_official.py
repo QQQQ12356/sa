@@ -5,8 +5,11 @@ project's explicit JSON/ChatML adapter, not a replacement for Qwen-Agent itself.
 """
 import json
 
+from .official_legacy import LEGACY_STUDENT_INSTRUCTIONS
 
-VERSION = 'browsecomp-plus-official-task-v1'
+
+VERSION = 'browsecomp-plus-official-task-v2'
+LEGACY_VERSION = 'browsecomp-plus-official-task-v1'
 SOURCE_URL = 'https://github.com/texttron/BrowseComp-Plus/blob/046949032b0328319cc9a02663a759ec601d9402/search_agent/prompts.py'
 
 
@@ -36,12 +39,19 @@ def tool_schemas(allow_read=False):
     return schemas
 
 
-def system_prompt(allow_read=False):
+def system_prompt(allow_read=False, *, version=VERSION):
+    if version not in {VERSION, LEGACY_VERSION}:
+        raise ValueError('unknown official task version')
     schemas = tool_schemas(allow_read)
+    instructions = (
+        'Reason inside <think>...</think>. '
+        'For independent requests, emit one or more consecutive tool calls using '
+        '<tool_call>{"name":"tool_name","arguments":{}}</tool_call>. '
+        'Wait for all tool results before reasoning further; requests depending on new results belong in the next turn. '
+        'Tool results arrive inside <tool_response>...</tool_response>. '
+        'Return the requested final fields without an <answer> wrapper.')
+    if version == LEGACY_VERSION:
+        instructions = LEGACY_STUDENT_INSTRUCTIONS
     return ('You are a helpful assistant.\n\n<tools>\n'
             + '\n'.join(json.dumps(schema, ensure_ascii=False) for schema in schemas)
-            + '\n</tools>\n'
-            'Reason inside <think>...</think>. Call one tool per turn using '
-            '<tool_call>{"name":"tool_name","arguments":{}}</tool_call>. '
-            'Tool results arrive inside <tool_response>...</tool_response>. '
-            'Return the requested final fields without an <answer> wrapper.')
+            + '\n</tools>\n' + instructions)

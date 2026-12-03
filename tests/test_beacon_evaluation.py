@@ -168,18 +168,20 @@ class BeaconEvaluationTests(unittest.TestCase):
 
             def __call__(self, encoded, budget, **options):
                 self.inputs.append(encoded)
-                reply = ('<tool_call>{"name":"browser.search","arguments":{"query":"bridge"}}</tool_call>'
+                reply = ('<tool_call>{"name":"browser.search","arguments":{"query":"bridge"}}</tool_call>' * 2
                          if len(self.inputs) == 1 else "Exact Answer: red")
                 return reply, True, 3
 
-        browser = SimpleNamespace(counts={}, max_calls=5, execute=lambda calls: [("red bridge", True)])
+        browser = SimpleNamespace(counts={}, max_calls=5,
+                                  execute=lambda calls: [("red bridge", True) for _ in calls])
         generate = Generator()
         result = run_agent([dict(role="system", content="rules"), dict(role="user", content="color?")],
                            Tokenizer(), generate, browser, max_turns=3, max_context=4096,
                            max_new_tokens=128, observation_window=0)
         self.assertEqual(result["status"], "completed")
         self.assertEqual(generate.inputs[0]["regions"], [])
-        self.assertEqual(len(generate.inputs[1]["regions"]), 1)
+        self.assertEqual(len(generate.inputs[1]["regions"]), 2)
+        self.assertEqual(len(result["messages"][2]["tool_calls"]), 2)
 
     def test_beacon_launch_preserves_both_retrievers_and_local_backend(self):
         for retriever in ("bm25", "qwen3-embedding-8b"):

@@ -94,8 +94,8 @@ def normalize_browsecomp_sft(row, source, index, *, system_prompt_mode="normaliz
         for message in converted[2:]:
             if message['role'] == 'tool_call':
                 calls = parse_calls(message['content'], ORIGINAL_CALL_PROTOCOL)
-                if len(calls) != 1:
-                    raise ValueError('official task adapter requires one tool call per turn')
+                if not calls:
+                    raise ValueError('official task adapter requires tool calls')
                 for call in calls:
                     if call['name'] == 'search':
                         query = call['arguments'].get('query', call['arguments'].get('user_query'))

@@ -164,6 +164,12 @@ class OfficialLocalTools(OriginalLocalTools):
 
     def execute(self, calls):
         from search_comp.evaluation.tool_agent import Registry, ToolError
+        from search_comp.data.tool_recovery import RecoverableToolError, validate_official_calls
+
+        try:
+            validate_official_calls(calls, self.allow_visit)
+        except RecoverableToolError as error:
+            raise ToolError(str(error)) from None
         if sum(self.counts.values()) + len(calls) > self.max_calls:
             raise ToolError('local tool-call budget exhausted')
         handlers = {'search': self.search}

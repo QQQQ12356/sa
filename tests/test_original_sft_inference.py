@@ -32,7 +32,8 @@ def test_original_agent_executes_source_actions_and_reuses_source_system():
 
     def generate(encoded, budget, *, stop_texts):
         inputs.append(bytes(encoded['input_ids']).decode('utf-8'))
-        assert '</tool_call>' in stop_texts
+        assert '</tool_call>' not in stop_texts
+        assert '<tool_response>' in stop_texts
         text = next(responses)
         return text, True, len(text)
 
@@ -91,7 +92,8 @@ def test_vllm_original_uses_shared_retriever_and_preserves_stop_tags(tmp_path, m
             return httpx.Response(200, json={'data': [dict(id=served_name(origin), root=model)]})
         payload = json.loads(request.content)
         assert payload['include_stop_str_in_output'] is True
-        assert '</tool_call>' in payload['stop']
+        assert '</tool_call>' not in payload['stop']
+        assert '<tool_response>' in payload['stop']
         prompt = bytes(payload['prompt']).decode('utf-8')
         seen.append(prompt)
         if profile == 'original':
@@ -103,7 +105,7 @@ def test_vllm_original_uses_shared_retriever_and_preserves_stop_tags(tmp_path, m
                 if profile == 'original' else '<tool_call>{"name":"search","arguments":{"query":"architect"}}</tool_call>')
         final = ('<answer>Building</answer>' if profile == 'original' else
                  'Explanation: Evidence [42].\nExact Answer: Building\nConfidence: 90%')
-        text = final if '<|im_start|>user\n<tool_response>' in prompt else call
+        text = final if '<|im_start|>user\n<tool_response>' in prompt else call + '\n' + call + '<tool_response>'
         return httpx.Response(200, json=dict(choices=[dict(text=text, finish_reason='stop')],
                                            usage={'completion_tokens': 10}))
 
@@ -124,5 +126,6 @@ def test_vllm_original_uses_shared_retriever_and_preserves_stop_tags(tmp_path, m
     assert row['generation_config']['model_origin'] == origin
     assert row['prediction'] == 'Building'
     assert row['retrieved_docids'] == ['42']
+    assert row['tool_call_counts'] == {'search': 2}
     assert row['generation_config']['tool_protocol'] == ('research-original' if profile == 'original' else 'official-task')
     assert len(seen) == 2

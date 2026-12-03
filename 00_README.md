@@ -24,6 +24,8 @@ DeepSeek 采集 qwen-native BCP 轨迹：编辑 `scripts/data/sh/41_collect_brow
 
 34–38、41 六种教师轨迹采集入口均可选择 `bm25` 或 `qwen3-embedding-8b`，默认 BM25；向量模式填写本地模型和索引路径，切换检索器须新 PROFILE。参数与续收步骤统一见 [22 采集手册](docs/22_trajectory_collection.md#33-全部模式选择-bm25-或-qwen3-embedding-8b)，资产准备见 [35 检索手册](docs/35_browsecomp_plus_dense.md)。36/37 默认原生教师调用、文本学生，MAX_RECOVERABLE_TOOL_ERRORS=0；旧文本恢复仅在 TEACHER_PROTOCOL=text 下可用，详见 [23 official 教师](docs/23_official_teacher.md)。
 
+BrowseComp-Plus 的所有评测与轨迹收集路径均允许同轮多个工具调用，按顺序执行并在全部结果返回后继续。无需新增开关；TOOL_COUNT 按调用对象计数。协议、参数、旧归档兼容及回归检查集中见 [24 工具调用](docs/24_browsecomp_tool_calls.md)。
+
 ## 文档导航
 
 按用途保留以下核心文档，参数含义以参数手册与对应专题为准；每份 Bash 脚本列出该入口的实际默认值。
@@ -32,7 +34,7 @@ DeepSeek 采集 qwen-native BCP 轨迹：编辑 `scripts/data/sh/41_collect_brow
 |---|---|---|
 | 安装 | [10 环境](docs/10_environment.md) | cu126、Java、独立 vLLM 环境及依赖 |
 | 数据 | [20 数据准备](docs/20_data.md) · [21 BrowseComp-Plus SFT](docs/21_browsecomp_sft.md) · [35 检索索引](docs/35_browsecomp_plus_dense.md) | 模型、训练集、题集、BM25 和向量索引 |
-| 教师轨迹 | [22 DeepSeek 采集与本地校验](docs/22_trajectory_collection.md) · [23 official 教师](docs/23_official_teacher.md) | 六种模式；41 采集 search/open/find 浏览器轨迹，39 检验，40 准备训练数据；含参数、续收、报告及评测隔离 |
+| 教师轨迹 | [22 DeepSeek 采集与本地校验](docs/22_trajectory_collection.md) · [23 official 教师](docs/23_official_teacher.md) · [24 工具调用](docs/24_browsecomp_tool_calls.md) | 六种模式；41 采集 search/open/find 浏览器轨迹，39 检验，40 准备训练数据；含参数、续收、报告及评测隔离 |
 | 训练 | [30 Plain](docs/30_plain.md) · [31 Beacon](docs/31_beacon.md) | 训练计划、配置和压缩参数 |
 | 评测 | [32 BrowseComp-Plus](docs/32_browsecomp_plus_vllm.md) · [37 HotpotQA](docs/37_hotpotqa_vllm.md) | 三方法的生成、评分与公平对照 |
 | 评测维护 | [33 检查点](docs/33_checkpoint_evaluation.md) · [34 训练轨迹评测](docs/34_training_data_evaluation.md) · [36 续测与恢复](docs/36_browsecomp_plus_resume.md) | 周期权重、训练诊断和扩充题数 |

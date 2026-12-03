@@ -40,7 +40,7 @@ def rollout(outputs, total=5, consecutive=2, tools=None, **budgets):
 
 @pytest.mark.parametrize('bad', [
     '<tool_call>{broken}</tool_call>', '<tool_call>{',
-    '<tool_call>[]</tool_call>', CALL + CALL,
+    '<tool_call>[]</tool_call>',
     '<tool_call>{"name":"visit","arguments":{}}</tool_call>',
     '<tool_call>{"name":"search","arguments":{"query":["France"]}}</tool_call>',
     '<tool_call>{"name":"search","arguments":{"query":"France","extra":1}}</tool_call>',

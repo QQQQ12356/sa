@@ -317,13 +317,16 @@ def run_agent(messages, tokenizer, generate, tools, max_turns=32,
         try:
             if call_protocol == 'research-original':
                 text, ended, n_tokens = generate(encoded, budget,
-                    stop_texts=['</tool_call>', '</answer>', '<|im_end|>'])
+                    stop_texts=['<tool_response>', '</answer>', '<|im_end|>'])
             else:
                 text, ended, n_tokens = generate(encoded, budget)
         except Exception as error:
             if log:
                 log(f"turn={turn + 1}/{max_turns} generation error={type(error).__name__} elapsed={time.monotonic() - start:.2f}s")
             raise
+        if call_protocol == 'research-original':
+            # This marker ends the assistant batch; only the environment adds observations.
+            text = text.split('<tool_response>', 1)[0].rstrip()
         cached = getattr(generate, 'cached_input_tokens', None)
         if reused_tokens is not None:
             reused_tokens += cached or 0

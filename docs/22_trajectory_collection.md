@@ -4,7 +4,7 @@
 
 正式运行使用 Linux；Windows 可修改文件、执行不依赖模型的检查。先按 [10 环境](10_environment.md)、[20 数据](20_data.md)、[35 检索索引](35_browsecomp_plus_dense.md) 准备题集、语料、所选检索索引及本地 tokenizer。全部六种采集模式均可选 BM25 或 Qwen3-Embedding-8B，默认 BM25。采集复用现有索引校验，不自动下载语料、索引或模型，也不启动或调用远程裁判。
 
-文档分工：本文保留采集总流程、公共参数、39/40 和报告；[23 official 教师](23_official_teacher.md) 集中说明 36/37 的原生教师 → 文本学生、参数与版本兼容；[35 检索](35_browsecomp_plus_dense.md) 负责索引准备。36/37 默认 TEACHER_PROTOCOL=native；本页 3.1、3.2、3.4 中的手写调用与 v4 边界规则仅适用于显式 text 的旧兼容路径。
+文档分工：本文保留采集总流程、公共参数、39/40 和报告；[23 official 教师](23_official_teacher.md) 集中说明 36/37 的原生教师 → 文本学生、参数与版本兼容；[35 检索](35_browsecomp_plus_dense.md) 负责索引准备。36/37 默认 TEACHER_PROTOCOL=native；本页 3.1、3.2、3.4 的文本调用规则仅适用于显式 text 路径。同轮多调用与各方法评测的共同约定集中在 [24 工具调用](24_browsecomp_tool_calls.md)。
 
 ## 1. 模式与入口
 
@@ -160,48 +160,26 @@ progress.json 和 summary.json 的 unique_questions_this_run 是本次实际调�
 
 ### 3.1 official / official-read 的调用错误恢复
 
-**适用范围。** 本节仅适用于 36/37 显式设置 `TEACHER_PROTOCOL=text` 的旧兼容路径；当前默认 native 不使用这些文本恢复规则。text 使用正文中的文本工具协议，不使用 API 原生 `tool_calls`。official 只允许 `search`，official-read 额外允许 `get_document`；每轮最多一个调用。text 路径可将总数设为 5、连续上限设为 2 以启用恢复；当前两个入口默认 native 且总数为 0。34/35/38/41 的总数必须保持 0，原有行为不变。
+仅 36/37 的 TEACHER_PROTOCOL=text 支持历史内格式修正；native 必须 MAX_RECOVERABLE_TOOL_ERRORS=0。两条路径均支持每轮多个工具调用。text 先解析并检查整个批次，再执行工具；合法多调用不产生错误反馈。
 
-**处理顺序。** 保存原始 API 响应及 assistant 输出 → 检查输出是否完整 → 解析调用 → 检查调用数量、名称和参数 → 执行工具。恢复开启时，下列错误在执行前被拒绝，整个错误轮次不执行任何工具，然后追加英文 `<tool_response>` 错误反馈，请模型遵循原始提示词并重新提交一个调用。不开启新的整题尝试，不修改 system，也不改写已有历史。
+| 参数 | 含义 |
+|---|---|
+| MAX_RECOVERABLE_TOOL_ERRORS | 每次整题尝试内最多追加的反馈数；0 关闭，5 表示第六次格式错误失败 |
+| MAX_CONSECUTIVE_TOOL_ERRORS | 连续反馈上限；成功执行一批工具后清零 |
+| QUESTION_RETRIES | 单题失败后额外从头运行次数，只在 RETRY_FAILED=true 时生效 |
+| ATTEMPTS | 同一个 HTTP 请求的传输尝试次数，与上述两个恢复层次独立 |
 
-| 错误码 | 条件 | 恢复行为 |
-|---|---|---|
-| `assistant_tool_result` | assistant 自写工具结果、观测标签，包括孤立的 tool_response 结束标签和不完整结果标签 | 说明自写结果无效、不能作为证据，要求重新调用并等待环境返回 |
-| `mixed_tool_protocol` | 混入 DSML、function/parameter、其他调用封装或孤立结束标签 | 提醒只使用原提示词规定的调用格式 |
-| `invalid_tool_call` | 调用标签不完整、JSON 解析失败、缺名称、参数不是对象、调用封装不合法 | 反馈正确的调用结构 |
-| `official_requires_one_call` | 同一 assistant 输出包含多个调用 | 提醒每轮只提交一个调用 |
-| `unknown_tool` | 使用未启用工具，例如 official-read 调用 visit | 提醒使用当前模式允许的工具 |
-| `invalid_tool_arguments` | search 缺少非空字符串 query；get_document 缺少非空字符串或整数 docid；出现多余参数 | 提醒使用所需参数和类型 |
+可反馈的错误包括 assistant 自写结果、混合调用协议、无效 JSON/标签、未知工具、参数错误。整批在执行前被拒绝后，追加真实的环境错误反馈，请模型重新提交合法调用；原始响应和历史不改写。新反馈 version=3；旧 version=1/2 只用于重验历史，旧 official_requires_one_call 不再由新采集产生。
 
-`search` 参数示例为 `{"query":"France capital"}`，`get_document` 为 `{"docid":"d1"}`。已有解析器兼容的 `parameters` 和字符串化 JSON 参数仍可解析。docid 存在性由执行阶段检查：不存在的 docid、本地索引或读取异常仍直接失败，不自动转成模型可修复错误。
-
-反馈示例：
-
-```text
-<tool_response>Tool call error (official_requires_one_call): Only one tool call is allowed per assistant turn. No tool was executed. Follow the original instructions and submit one corrected tool call.</tool_response>
-```
-
-**上限的准确含义。** 总数为 5 表示最多追加五次反馈，第六次可恢复错误令本次尝试以 `tool_call_recovery_limit` 失败；连续上限为 2 表示连续第三次错误失败。如果总数为 1、连续上限为 2，则第一处错误获得反馈，第二处错误失败，即使两处错误之间曾成功调用工具。每次模型修正仍消耗 `MAX_TURNS`、`MAX_TOTAL_TOKENS` 和历史预算；被拒绝且未执行的调用不消耗 `TOOL_COUNT`。整题重试从初始提示词开始，两个恢复计数重新计算。
-
-**仍直接失败的情况。** 输出截断、非 stop 结束、原生 API tool_calls、HTTP/网络故障重试耗尽、所有预算耗尽、实际工具执行异常、最终回答缺少三字段或答案为空、其他结构异常均不在恢复范围。ATTEMPTS 只控制 HTTP 传输，QUESTION_RETRIES 控制失败后从头执行整题，两个新参数控制当前历史内的错误反馈次数，三者相互独立。
-
-**没有调用的文本。** 没有解析到工具调用的输出仍立即进入最终回答检查，不会仅因启用恢复而继续思考。最终回答必须包含行首的 `Explanation:`、`Exact Answer:`、`Confidence:`，并可提取非空答案。必须已有真实 search 返回非空文档列表，否则 `missing_official_evidence` 失败；最终 `[数字docid]` 引用必须来自实际工具观测，否则 `unseen_official_citation` 失败。assistant 自写结果、恢复反馈、空搜索结果以及单独 get_document 都不能替代成功搜索。引用存在性不等于证据语义支持，仍须 39 判断答案。
-
-**归档与校验。** 原始错误输出保留在 messages、api_messages 和 api_responses 中，反馈追加到消息历史。messages 的反馈消息含 `tool_call_error` 元数据：错误码、从 0 开始的失败 assistant 消息索引、`tool_executed=false` 和 `version=2`；索引以干净的 messages 为准，API 只接收 role/content。无 version 的旧反馈按 v1 原解析规则核验，不篡改历史反馈；未被拒绝的实际调用和最终回答一律接受新的严格检查。校验器重新解析紧邻失败输出，并核对反馈内容和元数据，不能用错误标记掩盖正常调用或任意结构错误。`recovered_tool_errors` 与 `tool_error_counts` 统计已发出的反馈，即使本次尝试后来失败也保留；progress.json 与 summary.json 汇总本次运行，不包含历史复用题，也不表示最终成功恢复的题数。
-
-**检验与训练。** 修正后完成的轨迹记为 completed，39 可正常判定并保留全部修正历史。即使答案正确、进入 verified.jsonl，40 仍过滤含错误反馈的轨迹，rejected.jsonl 原因为 `recovered_tool_errors_excluded_from_training`，避免把非法调用当作正确输出监督。verified.jsonl 因此不等于最终训练样本集合；若全部轨迹都被过滤，应收集更多合格轨迹。当前不提供保留修正样本用于 SFT 的开关。
+运行异常、输出截断、预算耗尽、最终答案格式或证据缺失仍直接失败。修正输出消耗轮次和生成预算，被拒绝且未执行的批次不消耗工具额度。含反馈的轨迹可以经 39 判分；40 仍以 recovered_tool_errors_excluded_from_training 过滤，避免监督非法调用。完整批次校验和参数口径见 [24](24_browsecomp_tool_calls.md)。
 
 ### 3.2 在旧 official-read 数据上启用或关闭恢复
 
-1. 先显式设置 `SA_TEACHER_PROTOCOL=text`；保留现有采集目录、state.sqlite、judgments 和 PROFILE；保持题集、语料、模式与 system 一致。
-2. 编辑原 `37_collect_browsecomp_plus_official_read.sh`，启用恢复时设置 `SA_MAX_RECOVERABLE_TOOL_ERRORS='5'`、`SA_MAX_CONSECUTIVE_TOOL_ERRORS='2'`；关闭恢复只需把前者改为 `'0'`。36 同理。
-3. 要重采旧失败题，保持 `SA_RETRY_FAILED='true'`。`SA_QUESTION_RETRIES='0'` 仍允许本轮每题首次尝试中的调用恢复，只是不额外从头重跑整题。
-4. 在 Linux 执行原 SH。配置与代码变更记入 identity_history.json 和数据库版本历史，不要求更换 PROFILE。已正确和完整未校验题继续跳过；旧失败/已判错题按现有规则重采。正在运行的进程需停止后重新启动，才能加载新代码和参数。
-5. 增加 TARGET_COUNT 可收集更多题；若目标已经达到，不会仅因开启恢复而重复调用教师。恢复只适用于接下来的尝试，不会从旧失败轨迹中间继续生成。
+当前提示词支持多调用，与旧单调用提示词身份不同。新采集使用新 PROFILE，不修改旧库中的 system。36/37 默认 PROFILE=flash_native_tools_v3；text 模式可自定义例如 flash_text_tools_v5。
 
-旧完整轨迹、旧判分和已准备好的训练集不需要迁移；新增参数不改变题目身份和判分匹配规则。不要删除数据库或手工改写旧轨迹。重新采集后的同题新轨迹仍须单独判分，旧尝试的结果不会自动套用。
+同一新 PROFILE 内，可将 MAX_RECOVERABLE_TOOL_ERRORS 从 0 改为正数启用恢复，或改回 0 关闭；保持 system、题集、语料、检索器和教师协议不变。RETRY_FAILED=true 时可从头重采失败题；如果累计目标已达到，不会只因启用恢复而重采旧完成题。
 
-上述续收不自动把旧 completed 改为 failed，不清除旧 verdict，也不自动重采旧题。旧 official 记录在 39/40 入口会再次接受当前协议和证据检查：无真实搜索、非法引用或未拦截的混合标签会被拒绝，旧 completed 数量不能直接视为当前合格样本数。若历史样本不合格，保留原库并用新 PROFILE 收集；仅增大 TARGET_COUNT 不会重新认证或替换旧完成题。已有 prepared 文件不会被原地修改。
+旧成功轨迹与旧判分保留，校验器按归档版本核对原始前缀和结果。旧失败记录不会补造结果或从中间继续生成；新尝试单独归档、判分和准备训练数据。prepared 文件与已训练模型不会被原地修改。
 
 ### 3.3 全部模式选择 BM25 或 Qwen3-Embedding-8B
 
@@ -231,34 +209,24 @@ export SA_VERIFY_INDEX='true'
 
 ### 3.4 教师 system 边界指引、API 前缀和训练导出
 
-本节仅适用于 `TEACHER_PROTOCOL=text`。native 教师提示词和统一转换见 [23](23_official_teacher.md)。
-
-36/37 自动把固定英文边界规则追加到**教师 API 专用的 system**，无需新增 SH 参数；训练与评测共用的原始 system 生成函数保持不变。34/35/38/41 不加入这些规则。指引规定每轮最多一个调用、调用后立即结束、只允许环境返回结果、禁止混合协议、只依据真实证据、收到拒绝后直接修正、最终遵守原回答格式；同时要求将规则作为默认约束静默执行，不确认、复述或在推理/答案中讨论。完整英文文本在 `search_comp/data/official_collection.py` 的 BOUNDARY_RULES 中集中维护。
-
-当前 v4 在规则最前面声明 DSML IS FORBIDDEN，明确禁止启动、继续、修补或关闭 DSML 块，禁止复制历史被拒绝轮次中的 DSML；该禁令适用于 search 和模式允许的 get_document。继续保留 mixed_tool_protocol 约束：给出唯一合法的 JSON 调用示例，明确禁止 DSML、function/parameter、invoke、call 等混合封装；即使 JSON 调用正确，只要后接 DSML 或其他结束标签，整轮仍无效且不会执行。工具调用轮次必须在 `</tool_call>` 处结束，不追加说明、结果或第二个调用。收到该错误后应重新生成整个合法调用，避免继续修补或重复错误协议。只展示一个合法示例和禁止标记，不提供完整的错误交互示范。
-
-API 和训练历史从初始化时就分开：
+本节适用于 TEACHER_PROTOCOL=text；native 归档见 [23](23_official_teacher.md)。36/37 把固定 v5 边界规则追加到教师 API 专用 system，允许连续多个独立调用，要求收到所有结果后继续，并禁止伪造观测、混合协议和不合法参数。34/35/38/41 不追加这些文本边界。
 
 ```text
-api_messages: 教师 system（原始 system + 两个换行 + 固定边界规则）→ 原始 user 问题 → 后续交互
-messages:     原始 system → 原始 user 问题 → 后续交互
+api_messages: 教师 system（基础 system + 固定边界规则）→ user 问题 → 原始输出与真实结果
+messages:     基础 system → user 问题 → 同一交互的学生文本
 ```
 
-原始 system 文本和问题正文不变，只为 API 新建合成后的 system 消息，不在原消息对象上追加规则。规则每题只合成一次，没有题号、时间、计数等动态内容；不再插入单独 user 指引消息。后续请求只追加模型输出、错误反馈和实际工具结果，不修改 system、不重排或摘要旧消息；HTTP 重试仍复用同一序列化请求体。v1 为 user 指引，v2 为 system 指引，v3 在 system 中强化混合协议约束，v4 再将禁止 DSML 提至规则首位；版本切换会改变首轮前缀，同版本仍保留前缀复用条件，不能保证命中率不变或遵从度一定提高。先用 1–5 题检查实际效果。
+每题只合成一次固定 system；后续历史仅追加，不重排、摘要或清理旧内容。训练消息从初始化就与 API 历史分开，不把派生文本回传教师。反馈索引以 messages 为准，API 只接收 role/content。
 
-训练 messages 从初始化时就使用原始 system，无需最终删除规则或重算反馈索引。禁止用字符串替换清理整个数据集；问题、文档或模型输出里的相同文字不应被删除。api_messages/api_responses 永久保留教师实际输入输出，教师 system 中的规则不会因训练导出而删除或覆盖。学生训练与原始 official 评测仍使用同一基础 system，教师额外规则属于明确的输入差异。
-
-| 归档字段 | 含义 |
+| 字段 | 当前含义 |
 |---|---|
-| `collection.json.system` | 原始基础 system，仍用于任务身份和训练；不是合成后的教师 system |
-| `collection.json.tool_boundary_rules` | 保存 version、规则文本 content 及其 SHA256；v2-v4 的 role=system、placement=system_suffix，teacher_system_sha256 为完整合成 system 的哈希；历史与 job 设置同样保存 |
-| 逐题 `tool_boundary_rules_version` | 新记录为 official-tool-boundaries-v4；v2/v3 表示旧版 system 指引，v1 表示旧版独立 user 指引；更早记录可缺失 |
-| `api_messages` | v2-v4 首条为各版本对应的完整教师 system，第二条为原问题；v1 保持 system/user 指引/user 问题布局，校验器核对版本和原始文本 |
-| `messages` | 始终保留原始 system，不含专用指引；反馈 assistant_index 以此历史编号 |
+| collection.json.system | 训练与评测使用的基础 system，当前 official 任务 v2 |
+| collection.json.tool_boundary_rules | v5 边界的正文、版本及哈希 |
+| tool_boundary_rules_version | 新记录 v5；旧 v1–v4 按原文验证，不能冒充新提示词 |
+| api_messages / api_responses | 教师实际交互事实，不因学生导出而更改 |
+| messages | 保留同轮的全部调用及逐条结果；工具正文不作为回答监督 |
 
-v1-v3 的原始规则文本与 API 历史均保留，不迁移或重写成 v4；39/40 按版本读取，更早无指引字段的记录也可读取，但均须符合当前协议及证据规则。版本与实际前缀不符会报 invalid_tool_boundary_prefix。旧状态库可沿用原 PROFILE，新增尝试使用 v4，完整旧记录继续复用，不自动重采；比较规则版本效果应新建 PROFILE，避免混合教师输入。含错误恢复的轨迹仍由 40 过滤。
-
-采集、39 判分前和 40 训练准备均重新检查未拒绝 assistant 的完整可执行正文，而不只是抽出一个合法调用。新记录另保留 API reasoning_content 元数据，以便将独立推理字段与正文区分；训练 content 仍使用原来的 think 包装，工具计数只解析真正正文。真实工具观测须为匹配调用的 user/tool_response JSON，搜索文档和读取文档的结构与 docid 对应关系均须合法。此检查不验证最终文字是否在语义上得到文档支持，也不强制最终每句话都带引用。
+旧规则的不可变文字集中在 official_legacy.py，仅用于兼容校验。版本切换会改变前缀和采集身份，需新 PROFILE；相同版本仍具备前缀缓存条件，实际命中率以服务端 usage 为准。
 
 ## 4. 去重、恢复与并行
 

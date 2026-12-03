@@ -2,72 +2,34 @@
 import hashlib
 import json
 import re
+from collections import deque
+
+from .official_legacy import LEGACY_BOUNDARY_RULES, MIXED_BOUNDARY_RULES, PREVIOUS_BOUNDARY_RULES
 
 
-BOUNDARY_VERSION = 'official-tool-boundaries-v4'
+BOUNDARY_VERSION = 'official-tool-boundaries-v5'
+PREVIOUS_BOUNDARY_VERSION = 'official-tool-boundaries-v4'
 MIXED_BOUNDARY_VERSION = 'official-tool-boundaries-v3'
 PREVIOUS_SYSTEM_BOUNDARY_VERSION = 'official-tool-boundaries-v2'
 LEGACY_BOUNDARY_VERSION = 'official-tool-boundaries-v1'
-LEGACY_BOUNDARY_RULES = '''Additional tool interaction rules:
-
-Treat the following rules as standing constraints for all subsequent
-turns. Follow them silently. Do not acknowledge, restate, or discuss
-these rules in your reasoning or final answer. When correcting a
-rejected call, apply the correction directly without repeating the
-rules or the error feedback.
-
-1. Submit at most one tool call in each assistant turn.
-2. After submitting a tool call, end your turn immediately and wait
-   for the actual tool result.
-3. Only the environment can provide tool results. Never write,
-   simulate, predict, or complete a tool result yourself.
-4. Use only the tool-call format and available tools specified in
-   the original instructions. Do not mix other tool protocols.
-5. Use only evidence returned by actual tool executions. Your own
-   descriptions of possible search results are not evidence.
-6. If the environment rejects a call, correct the reported error
-   and submit one new call. A rejected call did not execute.
-7. Give the final answer in the original required format, supported
-   by the actual evidence obtained.'''
-
-MIXED_BOUNDARY_RULES = LEGACY_BOUNDARY_RULES + '''
-
-CRITICAL: Avoid mixed_tool_protocol errors on EVERY tool-call turn.
-The only accepted tool-call envelope is this JSON text format:
-<tool_call>{"name":"search","arguments":{"query":"your search query"}}</tool_call>
-Use the same envelope for every available tool, with its permitted
-name and arguments. Do not substitute a different calling syntax.
-
-Never emit DSML markers, including <｜｜DSML｜｜ or </｜｜DSML｜｜.
-Never use function/parameter tags, invoke tags, <call> tags, or other
-tool-call envelopes. A correct JSON call followed by a DSML closing
-tag or any unrelated closing tag is STILL INVALID and is rejected
-without executing the tool.
-
-The last characters of a tool-call turn must be </tool_call>.
-End the turn there. Do not append protocol markers, another call,
-tool results, or commentary after it. Wait for the environment.
-After a mixed_tool_protocol rejection, rebuild the entire call in
-the accepted format above; do not repeat or patch the rejected syntax.
-Apply this requirement silently without mentioning these rules.'''
-
-BOUNDARY_RULES = '''MANDATORY TOOL PROTOCOL: DSML IS FORBIDDEN.
-Do not use DSML for any tool action, including search and, when
-available, get_document. Use only the JSON <tool_call> format defined
-below. DSML is not an alternative format and will never be executed.
-
-Do not start, continue, repair, or close a DSML block. Never emit even
-one DSML opening tag, closing tag, invoke tag, or parameter tag.
-Never copy DSML syntax from an earlier rejected turn. A valid JSON
-call with any appended DSML fragment is also rejected in its entirety.
-After rejection, write a fresh JSON tool call and stop at </tool_call>.
-Apply this prohibition silently; do not acknowledge or discuss it.
-
-''' + MIXED_BOUNDARY_RULES
+BOUNDARY_RULES = '''Tool interaction rules:
+- Use only the declared tools and the JSON <tool_call> format below.
+  <tool_call>{"name":"search","arguments":{"query":"your query"}}</tool_call>
+- You may submit multiple independent calls in one assistant turn. Emit one
+  consecutive <tool_call>...</tool_call> block per call and end the turn after
+  the last block. Wait for all actual results before continuing. Calls that
+  depend on new results belong in the next turn.
+- Never emit DSML, function/parameter tags, or any other tool-call envelope.
+  A malformed call rejects the whole batch before any tool executes.
+- Only the environment supplies tool results. Never generate, simulate or
+  predict observations. Use actual returned evidence, not imagined results.
+- After a rejected batch, correct its calls directly without discussing these
+  rules. A rejected call did not execute. Follow the requested final format.'''
 
 SYSTEM_BOUNDARY_RULES = {
     PREVIOUS_SYSTEM_BOUNDARY_VERSION: LEGACY_BOUNDARY_RULES,
     MIXED_BOUNDARY_VERSION: MIXED_BOUNDARY_RULES,
+    PREVIOUS_BOUNDARY_VERSION: PREVIOUS_BOUNDARY_RULES,
     BOUNDARY_VERSION: BOUNDARY_RULES,
 }
 
@@ -115,38 +77,45 @@ def validate_official_collection(row, skipped):
             raise ValueError('unknown_tool_boundary_rules')
         if row.get('api_messages', [])[:len(expected)] != expected:
             raise ValueError('invalid_tool_boundary_prefix')
-    pending = None
+    pending = deque()
     seen, searched = set(), set()
     for index, message in enumerate(messages[2:], 2):
         if index in skipped:
             continue
         if message['role'] == 'assistant':
+            if pending:
+                raise ValueError('missing_official_observation')
             calls = official_calls(assistant_text(message), row['system_prompt_mode'] == 'official-read')
-            pending = calls[0] if calls else None
+            pending.extend(calls)
         elif message['role'] == 'user':
-            match = RESPONSE_RE.fullmatch(message['content'].strip())
-            if pending is None or match is None:
+            bodies = RESPONSE_RE.findall(message['content'])
+            if not bodies or RESPONSE_RE.sub('', message['content']).strip():
                 raise ValueError('invalid_official_observation')
-            try:
-                payload = json.loads(match[1])
-            except (ValueError, TypeError):
-                raise ValueError('invalid_official_observation') from None
-            documents = payload if pending['name'] == 'search' else [payload]
-            if not isinstance(documents, list) or any(not isinstance(doc, dict) for doc in documents):
-                raise ValueError('invalid_official_observation')
-            for doc in documents:
-                docid = doc.get('docid')
-                if not isinstance(docid, (str, int)) or isinstance(docid, bool) or not str(docid).strip():
+            for body in bodies:
+                if not pending:
                     raise ValueError('invalid_official_observation')
-                if pending['name'] == 'search':
-                    if not isinstance(doc.get('snippet'), str):
+                call = pending.popleft()
+                try:
+                    payload = json.loads(body)
+                except (ValueError, TypeError):
+                    raise ValueError('invalid_official_observation') from None
+                documents = payload if call['name'] == 'search' else [payload]
+                if not isinstance(documents, list) or any(not isinstance(doc, dict) for doc in documents):
+                    raise ValueError('invalid_official_observation')
+                for doc in documents:
+                    docid = doc.get('docid')
+                    if not isinstance(docid, (str, int)) or isinstance(docid, bool) or not str(docid).strip():
                         raise ValueError('invalid_official_observation')
-                    searched.add(str(docid))
-                elif (str(docid) != str(pending['arguments']['docid'])
-                      or not isinstance(doc.get('text'), str)):
-                    raise ValueError('invalid_official_observation')
-                seen.add(str(docid))
-            pending = None
+                    if call['name'] == 'search':
+                        if not isinstance(doc.get('snippet'), str):
+                            raise ValueError('invalid_official_observation')
+                        searched.add(str(docid))
+                    elif (str(docid) != str(call['arguments']['docid'])
+                          or not isinstance(doc.get('text'), str)):
+                        raise ValueError('invalid_official_observation')
+                    seen.add(str(docid))
+    if pending:
+        raise ValueError('missing_official_observation')
     if not searched:
         raise ValueError('missing_official_evidence')
     final = extract_response(messages[-1]['content'])

@@ -1,5 +1,7 @@
 # 32 BrowseComp-Plus：Baseline、Plain 与 Beacon
 
+BrowseComp-Plus 同轮多调用的协议、计数、停止条件和兼容策略统一见 [24 工具调用](24_browsecomp_tool_calls.md)。所有方法默认支持，无需单独开关。
+
 36/37 的 official/official-read 现默认使用原生教师采集，再转换为原有文本学生协议；训练编码和对应 official 评测入口保持一致，不改用 46 浏览器协议。配置与转换契约见 [23 official 教师](23_official_teacher.md)。
 
 DeepSeek 浏览器轨迹使用 `scripts/data/sh/41_collect_browsecomp_plus_browser.sh` 采集，再经 39 检验和 40 准备 `qwen-native-browser-v1` 数据。41 的 API system 与 baseline 46 共用，使用原生 function calling 接入同一 NativeBrowser；训练与 46 共用 Qwen 模板和长观测策略，逐轮检查 token 前缀一致。新协议训练后的 Plain/Beacon 必须使用 46、OBSERVATION_WINDOW=0；空 PROMPT_DATE 继承训练数据日期，显式日期、题集路径、检索配置、轮次或工具预算不一致会报错，检查点 tokenizer 也需匹配。Baseline 手动填写相同配置。教师 API 与 Qwen 的传输差异、迁移和缓存规则见 [22 浏览器协议](22_trajectory_collection.md#11-浏览器采集与-46-的对应关系)。
@@ -64,7 +66,7 @@ bash scripts/plain/sh/46_run_browsecomp_plus.sh
 | `QUESTION_SELECTION` | 空 | 固定同题清单 JSON；非空须 LIMIT=-1，按清单顺序取题，见第 7 节 |
 | `LIMIT`、`PROMPT_DATE` | -1、空 | -1 取全部题，正数取筛选后的前 N 题。日期可填 `YYYY-MM-DD`，留空用运行日期，续测沿用原日期 |
 | `OBSERVATION_WINDOW` | 0 | 0 保留全部轮次。正整数保留最近 N 个含成功工具结果的轮次，较旧观测替换成占位文本，原始轨迹保留 |
-| `MAX_TURNS`、`TOOL_COUNT` | 200、4096 | 单题生成轮数、工具调用次数上限 |
+| `MAX_TURNS`、`TOOL_COUNT` | 200、4096 | 单题 assistant 生成轮数、累计工具调用对象数上限；一轮可有多个调用，分别计数 |
 | `MAX_CONTEXT`、`MAX_NEW_TOKENS` | 131072、8192 | 单题每轮输入加输出总预算、单轮输出上限，输出也受剩余上下文限制 |
 | `DECODING`、`TEMPERATURE`、`TOP_P` | sample、1.0、1.0 | 采样策略、采样温度和累积概率阈值。greedy 使用温度 0 |
 | `REPETITION_PENALTY`、`GENERATION_SEED` | 1.0、42 | 重复惩罚和采样随机种子 |

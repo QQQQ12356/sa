@@ -115,11 +115,11 @@ def test_invalid_calls_do_not_execute_and_raw_response_is_retained(bad):
     assert not row['tool_executions']
 
 
-def test_multiple_calls_are_rejected_before_execution():
+def test_duplicate_ids_in_a_batch_are_rejected_before_execution():
     bad = reply('search', {'query': 'France'})
     bad['choices'][0]['message']['tool_calls'] *= 2
     row, _, tools = rollout([bad])
-    assert row['error'] == 'official_requires_one_call'
+    assert row['error'] == 'duplicate_official_call_id'
     assert not sum(tools.counts.values())
 
 
@@ -209,7 +209,10 @@ def test_native_archive_is_judged_measured_and_matched_on_resume(tmp_path, monke
     from search_comp.experiments.runtime import write_json
     from search_comp.workflows import prepare_openseeker as preparation
 
-    row, _, _ = rollout()
+    multiple = reply('search', {'query': 'France'})
+    multiple['choices'][0]['message']['tool_calls'].extend(
+        reply('search', {'query': 'Paris'}, call_id='call_2')['choices'][0]['message']['tool_calls'])
+    row, _, _ = rollout([multiple, reply(content=FINAL)])
     identity = dict(source=SOURCE, mode='official-read', system=system_prompt(True), teacher_protocol='native')
     store = CollectionStore(tmp_path / 'state.sqlite', identity)
     try:

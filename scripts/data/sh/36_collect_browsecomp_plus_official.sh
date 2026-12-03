@@ -12,8 +12,8 @@ cd -- "$PROJECT_ROOT"
 export HF_HUB_OFFLINE=1
 
 # PROFILE：采集版本名；原目录自动续收。代码/采样/预算变化记录历史；模式、system、题集/语料或检索来源变化需新版本。
-# v2 使用 search-agent 提示词；旧 v1 目录保留，不能在原库混入新提示词。
-export SA_PROFILE='flash_native_tools_v2'
+# v3 允许同轮多个独立工具调用；保留旧 v1/v2 目录，新提示词不能混入旧库。
+export SA_PROFILE='flash_native_tools_v3'
 
 # BENCHMARK_DIR：31 脚本准备的题集与本地 BM25 索引根目录。
 export SA_BENCHMARK_DIR='artifacts/benchmarks/browsecomp-plus/v1'
@@ -109,7 +109,7 @@ export SA_SNIPPET_TOKENS='512'
 # READ_TOKENS：original-read/openseeker 文档读取上限；official-read 按既有官方工具返回全文。
 export SA_READ_TOKENS='4096'
 
-# TOOL_COUNT：单题最多执行工具调用数；超额整批拒绝。
+# TOOL_COUNT：单题累计调用对象数；同轮 N 个计 N 次，无单调用限制，超额整批拒绝。
 export SA_TOOL_COUNT='200'
 
 # 内部入口身份，无需修改。

@@ -2,18 +2,16 @@
 import copy
 import json
 import re
+from collections import deque
 
-from .browsecomp_plus_official import system_prompt, task_prompt, tool_schemas
-from .tool_recovery import RecoverableToolError, assistant_text, official_calls
+from .browsecomp_plus_official import LEGACY_VERSION, VERSION, system_prompt, task_prompt, tool_schemas
+from .official_legacy import LEGACY_TEACHER_SYSTEM, PREVIOUS_TEACHER_SYSTEM
+from .tool_recovery import RecoverableToolError, assistant_text, validate_official_calls
 
 API_HISTORY_VERSION = 'deepseek-official-tools-v1'
-CONVERSION_VERSION = 'official-native-to-text-v1'
-LEGACY_TEACHER_SYSTEM = '''You are a helpful research assistant.
-Use the provided tools to answer the user's question.
-Submit at most one tool call per assistant turn, then wait for its actual result.
-Never fabricate tool results or evidence. Use only evidence returned by tools.
-Follow the final answer format specified in the user message.'''
-TEACHER_PROMPT_VERSION = 'official-search-agent-v2'
+CONVERSION_VERSION = 'official-native-to-text-v2'
+LEGACY_CONVERSION_VERSION = 'official-native-to-text-v1'
+TEACHER_PROMPT_VERSION = 'official-search-agent-v3'
 TEACHER_SYSTEM = '''You are a search agent answering research questions using a local document corpus.
 Your task is to find and verify the answer through the provided tools, then give a
 concise answer supported by retrieved evidence. The tools search this corpus;
@@ -41,7 +39,8 @@ Research workflow:
 
 Tool interaction rules:
 - Use only the functions declared in the API tools and their documented arguments.
-  Submit at most one tool call per assistant turn, then wait for the actual result.
+  You may submit multiple independent tool calls per assistant turn. Wait for all
+  actual results before continuing; calls depending on new results belong in the next turn.
   Do not guess a result or continue as if a requested call has already executed.
 - Request tools through native API tool calls. Do not write tool-call markup,
   protocol tags, or simulated tool results in your response text.
@@ -58,6 +57,7 @@ Final response:
 - Keep Exact Answer succinct. Base Confidence on evidence quality and unresolved
   uncertainty; do not use confidence as a substitute for verification.'''
 TEACHER_SYSTEMS = {'official-search-agent-v1': LEGACY_TEACHER_SYSTEM,
+                   'official-search-agent-v2': PREVIOUS_TEACHER_SYSTEM,
                    TEACHER_PROMPT_VERSION: TEACHER_SYSTEM}
 
 
@@ -65,7 +65,7 @@ def api_tools(allow_read):
     return [dict(type='function', function=schema) for schema in tool_schemas(allow_read)]
 
 
-def native_call(message, allow_read):
+def native_calls(message, allow_read):
     """Validate the complete response before executing anything."""
     content = message.get('content')
     content = '' if content is None else content
@@ -76,29 +76,31 @@ def native_call(message, allow_read):
         raise ValueError('expected_native_official_calls')
     calls = message.get('tool_calls')
     calls = [] if calls is None else calls
-    if not isinstance(calls, list) or len(calls) > 1:
-        raise ValueError('official_requires_one_call')
-    if not calls:
-        return None
-    call = calls[0]
-    if (not isinstance(call, dict) or call.get('type') != 'function'
-            or not isinstance(call.get('id'), str) or not call['id'].strip()
-            or not isinstance(call.get('function'), dict)):
-        raise ValueError('invalid_official_native_call')
-    function = call['function']
-    try:
-        arguments = json.loads(function['arguments'])
-    except (KeyError, TypeError, ValueError):
-        raise ValueError('invalid_official_native_arguments') from None
-    if not isinstance(arguments, dict) or any(not isinstance(value, str) for value in arguments.values()):
-        raise ValueError('invalid_official_native_arguments')
-    # Reuse the student's tool whitelist and argument checks.
-    value = dict(name=function.get('name'), arguments=arguments)
-    try:
-        official_calls('<tool_call>' + json.dumps(value) + '</tool_call>', allow_read)
-    except RecoverableToolError as error:
-        raise ValueError(str(error)) from None
-    return dict(id=call['id'], function=value)
+    if not isinstance(calls, list):
+        raise ValueError('invalid_official_native_calls')
+    parsed, seen = [], set()
+    for call in calls:
+        if (not isinstance(call, dict) or call.get('type') != 'function'
+                or not isinstance(call.get('id'), str) or not call['id'].strip()
+                or not isinstance(call.get('function'), dict)):
+            raise ValueError('invalid_official_native_call')
+        if call['id'] in seen:
+            raise ValueError('duplicate_official_call_id')
+        seen.add(call['id'])
+        function = call['function']
+        try:
+            arguments = json.loads(function['arguments'])
+        except (KeyError, TypeError, ValueError):
+            raise ValueError('invalid_official_native_arguments') from None
+        if not isinstance(arguments, dict) or any(not isinstance(value, str) for value in arguments.values()):
+            raise ValueError('invalid_official_native_arguments')
+        value = dict(name=function.get('name'), arguments=arguments)
+        try:
+            validate_official_calls([value], allow_read)
+        except RecoverableToolError as error:
+            raise ValueError(str(error)) from None
+        parsed.append(dict(id=call['id'], function=value))
+    return parsed
 
 
 def student_messages(row):
@@ -114,33 +116,38 @@ def student_messages(row):
             or history[:2] != [dict(role='system', content=TEACHER_SYSTEMS[prompt_version]),
                               dict(role='user', content=task_prompt(row['question'], allow_read))]):
         raise ValueError('invalid_official_native_prefix')
-    messages = [dict(role='system', content=system_prompt(allow_read)), copy.deepcopy(history[1])]
-    pending, seen, executions = None, set(), []
+    conversion = row.get('conversion_version')
+    if conversion not in {CONVERSION_VERSION, LEGACY_CONVERSION_VERSION}:
+        raise ValueError('unknown_official_conversion_version')
+    student_version = LEGACY_VERSION if conversion == LEGACY_CONVERSION_VERSION else VERSION
+    messages = [dict(role='system', content=system_prompt(allow_read, version=student_version)),
+                copy.deepcopy(history[1])]
+    pending, seen, executions = deque(), set(), []
     for message in history[2:]:
         if message['role'] == 'assistant':
             if pending:
                 raise ValueError('missing_official_native_result')
-            pending = native_call(message, allow_read)
+            pending.extend(native_calls(message, allow_read))
             reasoning = message.get('reasoning_content') or ''
             content = message.get('content') or ''
-            if pending:
-                if pending['id'] in seen:
+            for call in pending:
+                if call['id'] in seen:
                     raise ValueError('duplicate_official_call_id')
-                seen.add(pending['id'])
+                seen.add(call['id'])
                 content += ('\n' if content else '') + '<tool_call>' + json.dumps(
-                    pending['function'], ensure_ascii=False, separators=(',', ':')) + '</tool_call>'
+                    call['function'], ensure_ascii=False, separators=(',', ':')) + '</tool_call>'
             text = ('<think>' + reasoning + '</think>\n' if reasoning else '') + content
             messages.append(dict(role='assistant', content=text, reasoning_content=reasoning))
         elif message['role'] == 'tool':
-            if not pending or message.get('tool_call_id') != pending['id']:
+            if not pending or message.get('tool_call_id') != pending[0]['id']:
                 raise ValueError('orphan_official_native_result')
+            call = pending.popleft()
             body = message.get('content')
             if not isinstance(body, str):
                 raise ValueError('invalid_official_native_result')
             json.loads(body)
-            executions.append(dict(tool_call_id=pending['id'], **pending['function'], result=body))
+            executions.append(dict(tool_call_id=call['id'], **call['function'], result=body))
             messages.append(dict(role='user', content='<tool_response>' + body + '</tool_response>'))
-            pending = None
         else:
             raise ValueError('invalid_official_native_role')
     if executions != row.get('tool_executions'):
@@ -155,8 +162,6 @@ def from_api(row):
     if row.get('api_history_version') != API_HISTORY_VERSION:
         return row
     messages = student_messages(row)
-    if row.get('conversion_version') != CONVERSION_VERSION:
-        raise ValueError('unknown_official_conversion_version')
     if row.get('messages') is not None and row['messages'] != messages:
         raise ValueError('official_student_archive_mismatch')
     from search_comp.offline.browsecomp_plus import extract_exact_answer

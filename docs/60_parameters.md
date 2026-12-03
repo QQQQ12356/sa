@@ -1,8 +1,10 @@
 # 60 脚本参数与修改手册
 
+BrowseComp-Plus 同轮多调用的协议、计数、停止条件和兼容策略统一见 [24 工具调用](24_browsecomp_tool_calls.md)。所有方法默认支持，无需单独开关。
+
 六种采集入口的 `SA_MAX_QUESTIONS`（默认 0=全部）支持终端预先 export，SH 未设置环境值时使用默认 0；更新旧脚本并重启后生效。该参数控制可参与采集的不同问题范围；正数取按题集顺序去重后的前 N 题。它与累计完整目标 `SA_TARGET_COUNT` 分开，TARGET_COUNT 不得超过所选题数。失败重试不扩展范围，变更范围须新 PROFILE；例子与归档说明见 [22 限定问题数](22_trajectory_collection.md#限定参与采集的问题数)。
 
-36/37 默认采用原生教师 → 当前文本协议学生：TEACHER_PROTOCOL=native，将 schema 放入 API tools，保存原始调用与本地执行记录，再统一转换为原有 official 学生文本。使用新 PROFILE=flash_native_tools_v2，MAX_RECOVERABLE_TOOL_ERRORS 必须为 0；旧文本采集需显式设 text 并恢复旧 PROFILE。完整参数、提示词、转换、归档和兼容操作集中见 [23 official 教师](23_official_teacher.md)。
+36/37 默认采用原生教师 → 当前文本协议学生：TEACHER_PROTOCOL=native，将 schema 放入 API tools，保存原始调用与本地执行记录，再统一转换为原有 official 学生文本。使用新 PROFILE=flash_native_tools_v3，MAX_RECOVERABLE_TOOL_ERRORS 必须为 0；旧文本采集需显式设 text 并恢复旧 PROFILE。完整参数、提示词、转换、归档和兼容操作集中见 [23 official 教师](23_official_teacher.md)。
 
 `scripts/data/sh/34`–`38`、`41` 的完整采集参数表统一维护在 [22 轨迹采集与本地校验](22_trajectory_collection.md#3-采集参数)。六种模式均支持顶层 `SA_RETRIEVER=bm25|qwen3-embedding-8b`，以及 `SA_VECTOR_INDEX_DIR`、`SA_EMBEDDING_MODEL_PATH`、`SA_EMBEDDING_DEVICE`、`SA_VERIFY_INDEX`；向量模式两个路径必填。采集与评测参数前缀不同，配置示例和续收边界见 [22 全模式检索配置](22_trajectory_collection.md#33-全部模式选择-bm25-或-qwen3-embedding-8b)，索引准备见 [35 检索手册](35_browsecomp_plus_dense.md)。39 检验、40 训练准备不加载检索器。41 另提供日期参数，使用固定 baseline 浏览器提示词和原生调用，不提供旧工具的 tokenizer/片段裁剪参数。Plain/Beacon 的 `DATASET_NAME` 支持 `browsecomp-plus-deepseek-trajectories`，须配套该来源 prepared 目录。
 
@@ -95,8 +97,8 @@ BrowseComp-Plus SFT 默认 `SA_SYSTEM_PROMPT_MODE=by-shard`，`SA_MAIN_PROMPT_MO
 | limit | int；-1 | -1 全量；正数取筛选后题集前 N 题；0 不合法；续测表示累计题数 |
 | max_context | int；BCP=131072，HotpotQA=32768 | 每轮输入加输出 token 上限。Beacon 同样按压缩前输入检查，不因压缩扩大题目预算 |
 | max_new_tokens | int；8192 | 单轮 assistant 输出 token 上限，还受剩余 max_context 限制 |
-| max_turns | int；200 | 每题最多 assistant 生成轮数，包含思考与工具调用轮次 |
-| tool_count | int；BCP=4096，HotpotQA=200 | 每题工具调用对象预算。原生协议将 query 列表拆成多次 search 并分别计数；旧 search 协议的批量 query 为一个对象 |
+| max_turns | int；200 | 每题最多 assistant 生成轮数，包含思考与工具调用轮次；同轮 N 个调用只占 1 轮 |
+| tool_count | int；BCP=4096，HotpotQA=200 | 每题累计工具调用对象预算，不是每轮上限；同轮 N 个对象计 N 次，超预算整批拒绝。浏览器将 query 列表拆成多次 search；旧 search 协议的单个数组参数仍属于一次调用 |
 | decoding | str；sample | greedy 确定性解码或 sample 采样 |
 | repetition_penalty | float；1.0 | 正有限值，1.0 无额外惩罚；Beacon 对当前可见 token 应用惩罚 |
 | temperature | float；1.0 | sample 采样温度，须正且有限；greedy 忽略采样温度 |
@@ -120,7 +122,7 @@ BrowseComp-Plus SFT 默认 `SA_SYSTEM_PROMPT_MODE=by-shard`，`SA_MAIN_PROMPT_MO
 | vLLM 字段（仅 Baseline/Plain） | 类型 / 默认 | 含义 |
 |---|---|---|
 | vllm_urls | str；脚本预设本机端口 | 逗号分隔的本机 http://127.0.0.1:PORT/v1；每个地址对应已启动的服务 |
-| vllm_concurrency | int；32 | 每副本并发题数，须正数；不同题的浏览器和轨迹隔离 |
+| vllm_concurrency | int；32 | 每副本并发题数，须正数；不同题的浏览器和轨迹隔离，不控制同题工具调用数量 |
 | vllm_timeout | float；300 | 单次请求超时秒数，须正且有限 |
 
 服务端环境变量 `SA_VLLM_BIN`、`VLLM_GPU_MEMORY_UTILIZATION`、`SA_VLLM_TP` 和端口说明见 [32](32_browsecomp_plus_vllm.md) / [37](37_hotpotqa_vllm.md)。Beacon 本地压缩配置由训练权重读取，不通过上述服务变量配置。在线 BrowseComp 使用上游工具，逐题执行，离线检索参数不适用。

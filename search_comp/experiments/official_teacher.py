@@ -6,7 +6,7 @@ import re
 from search_comp.data.collected import SOURCE
 from search_comp.data.official_native import (
     API_HISTORY_VERSION, CONVERSION_VERSION, TEACHER_PROMPT_VERSION, TEACHER_SYSTEM,
-    api_tools, native_call, student_messages,
+    api_tools, native_calls, student_messages,
 )
 from search_comp.data.browsecomp_plus_official import task_prompt
 from search_comp.data.openseeker import VERSION, question_key, validate
@@ -59,27 +59,28 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
             result['generated_tokens'] += tokens
             if choice['finish_reason'] not in {'stop', 'tool_calls'}:
                 raise ValueError('incomplete_generation')
-            call = native_call(message, allow_read)
-            if bool(call) != (choice['finish_reason'] == 'tool_calls'):
+            calls = native_calls(message, allow_read)
+            if bool(calls) != (choice['finish_reason'] == 'tool_calls'):
                 raise ValueError('invalid_official_finish_reason')
-            if call:
-                if call['id'] in seen:
+            if calls:
+                if any(call['id'] in seen for call in calls):
                     raise ValueError('duplicate_official_call_id')
-                seen.add(call['id'])
-                if sum(tools.counts.values()) + 1 > tools.max_calls:
+                seen.update(call['id'] for call in calls)
+                if sum(tools.counts.values()) + len(calls) > tools.max_calls:
                     raise ValueError('tool_budget')
                 report('tools', turn=turn)
-                observations = tools.execute([call['function']])
-                if len(observations) != 1:
-                    raise ValueError('invalid_official_tool_result')
-                wrapped = observations[0]['content']
-                match = re.fullmatch(r'<tool_response>(.*)</tool_response>', wrapped, re.S)
-                if not match:
-                    raise ValueError('invalid_official_tool_result')
-                body = match[1]
-                json.loads(body)
-                result['tool_executions'].append(dict(tool_call_id=call['id'], **call['function'], result=body))
-                history.append(dict(role='tool', tool_call_id=call['id'], content=body))
+                for call in calls:
+                    observations = tools.execute([call['function']])
+                    if len(observations) != 1:
+                        raise ValueError('invalid_official_tool_result')
+                    wrapped = observations[0]['content']
+                    match = re.fullmatch(r'<tool_response>(.*)</tool_response>', wrapped, re.S)
+                    if not match:
+                        raise ValueError('invalid_official_tool_result')
+                    body = match[1]
+                    json.loads(body)
+                    result['tool_executions'].append(dict(tool_call_id=call['id'], **call['function'], result=body))
+                    history.append(dict(role='tool', tool_call_id=call['id'], content=body))
                 report('tools_done', turn=turn)
                 continue
             content = message.get('content') or ''

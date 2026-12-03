@@ -1,5 +1,7 @@
 # 30 Plain 完整实验指南
 
+BrowseComp-Plus 同轮多调用的协议、计数、停止条件和兼容策略统一见 [24 工具调用](24_browsecomp_tool_calls.md)。所有方法默认支持，无需单独开关。
+
 36/37 的 official/official-read 现默认使用原生教师采集，再转换为原有文本学生协议；训练编码和对应 official 评测入口保持一致，不改用 46 浏览器协议。配置与转换契约见 [23 official 教师](23_official_teacher.md)。
 
 与 46 浏览器评测对齐的数据使用 41 采集（qwen-native，DeepSeek 原生工具调用接入 search/open/find），经 39 检验、40 计长划分后训练；40 默认版本名为 `qwen_native_v1_flash_qwen35_L16384_s42`。新协议保存结构化消息，训练与 46 共用 Qwen 模板和长观测处理，逐轮验证输入前缀。训练后使用 Plain 的 46，设置 `SA_OVERLAP=filter`，排除实际训练题；空 PROMPT_DATE 继承训练数据日期，检索、预算与模板不一致时报错。旧文本 prepared 必须重建，见 [22 采集手册](22_trajectory_collection.md)。

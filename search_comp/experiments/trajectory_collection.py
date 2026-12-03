@@ -211,8 +211,6 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
                 else:
                     calls = parse_calls(content, protocol)
             if calls:
-                if args.prompt_profile == 'official' and len(calls) != 1:
-                    raise ValueError('official_requires_one_call')
                 report('tools', turn=turn)
                 if native:
                     if sum(tools.counts.values()) + len(calls) > tools.max_calls:

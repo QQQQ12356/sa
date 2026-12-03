@@ -16,7 +16,8 @@ from search_comp.workflows import offline_benchmark
 
 @pytest.mark.parametrize("origin", ["base-qwen35", "checkpoint"])
 @pytest.mark.parametrize("retriever", ["bm25", "qwen3-embedding-8b"])
-def test_vllm_uses_native_tools_and_preserves_question_order(tmp_path, monkeypatch, origin, retriever):
+@pytest.mark.parametrize("batch_size", [1, 2])
+def test_vllm_uses_native_tools_and_preserves_question_order(tmp_path, monkeypatch, origin, retriever, batch_size):
     args = offline_benchmark.make_parser().parse_args([
         "run", "--benchmark", "browsecomp-plus", "--root", str(tmp_path),
         "--prompt-profile", "qwen-native", "--prompt-date", "2026-11-25",
@@ -33,7 +34,7 @@ def test_vllm_uses_native_tools_and_preserves_question_order(tmp_path, monkeypat
             assert kwargs["tools"][0]["function"]["name"] == "browser.search"
             question = int(messages[1]["content"])
             if len(messages) > 2:
-                assert messages[-1]["content"].startswith(f"[0] bridge-{question}")
+                assert messages[-1]["content"].startswith(f"[{batch_size - 1}] bridge-{question}")
             return [question, len(messages)]
 
         def encode(self, prompt, *, add_special_tokens):
@@ -50,7 +51,7 @@ def test_vllm_uses_native_tools_and_preserves_question_order(tmp_path, monkeypat
         assert payload["seed"] == 42 and "<tool_response>" in payload["stop"]
         seen.append((question, message_count))
         if message_count == 2:
-            reply = f'<tool_call>{{"name":"browser.search","arguments":{{"query":"bridge-{question}"}}}}</tool_call>'
+            reply = f'<tool_call>{{"name":"browser.search","arguments":{{"query":"bridge-{question}"}}}}</tool_call>' * batch_size
         else:
             reply = f"Explanation: see bridge.\nExact Answer: {question}\nConfidence: 90%"
         return httpx.Response(200, json=dict(choices=[dict(text=reply, finish_reason="stop")],
@@ -80,8 +81,9 @@ def test_vllm_uses_native_tools_and_preserves_question_order(tmp_path, monkeypat
     assert [row["sample_index"] for row in predictions] == list(range(4))
     assert all(row["retrieved_docids"] == ["1"] and row["generation_config"]["served_model"] == name
                for row in predictions)
-    assert sorted(seen) == [(i, n) for i in range(4) for n in (2, 4)]
-    assert rankers == [retriever] * 4
+    assert sorted(seen) == [(i, n) for i in range(4) for n in (2, 3 + batch_size)]
+    assert rankers == [retriever] * (4 * batch_size)
+    assert all(row['tool_call_counts'] == {'browser.search': batch_size} for row in predictions)
 
 
 def test_vllm_rejects_remote_endpoint_and_mismatched_checkpoint(tmp_path):

@@ -7,7 +7,7 @@ import pytest
 from search_comp.data.collected import normalize_collected
 from search_comp.data.official_collection import (
     BOUNDARY_RULES, BOUNDARY_VERSION, LEGACY_BOUNDARY_VERSION, PREVIOUS_SYSTEM_BOUNDARY_VERSION,
-    MIXED_BOUNDARY_VERSION,
+    MIXED_BOUNDARY_VERSION, PREVIOUS_BOUNDARY_VERSION,
     legacy_boundary_message, teacher_system_message,
 )
 from search_comp.data.openseeker import validate
@@ -64,7 +64,7 @@ def test_entire_mixed_turn_is_rejected_then_corrected(bad, code):
     assert row['status'] == 'completed'
     assert row['tool_call_counts'] == {'search': 1}
     assert row['tool_error_counts'] == {code: 1}
-    assert row['messages'][3]['tool_call_error']['version'] == 2
+    assert row['messages'][3]['tool_call_error']['version'] == 3
     assert row['messages'][2]['content'] == bad
     assert snapshots[1][2]['content'] == bad
     validate(row)
@@ -167,7 +167,7 @@ def test_v1_user_boundary_archive_remains_unchanged_and_trainable():
     assert row == original
 
 
-@pytest.mark.parametrize('version', [PREVIOUS_SYSTEM_BOUNDARY_VERSION, MIXED_BOUNDARY_VERSION])
+@pytest.mark.parametrize('version', [PREVIOUS_SYSTEM_BOUNDARY_VERSION, MIXED_BOUNDARY_VERSION, PREVIOUS_BOUNDARY_VERSION])
 def test_previous_system_boundary_archive_remains_unchanged_and_trainable(version):
     import hashlib
 
@@ -186,22 +186,21 @@ def test_previous_system_boundary_archive_remains_unchanged_and_trainable(versio
 def test_current_rules_emphasize_the_exact_call_format_and_reject_v2_prefix():
     row, _ = rollout([CALL, FINAL])
     system = row['api_messages'][0]['content']
-    assert 'CRITICAL: Avoid mixed_tool_protocol' in system
-    assert '<tool_call>{"name":"search","arguments":{"query":"your search query"}}</tool_call>' in system
-    assert 'STILL INVALID' in system and 'last characters of a tool-call turn' in system
+    assert 'multiple independent calls' in system
+    assert '<tool_call>{"name":"search","arguments":{"query":"your query"}}</tool_call>' in system
+    assert 'rejects the whole batch before any tool executes' in system
     row['api_messages'][0] = teacher_system_message(row['messages'][0]['content'],
                                                    version=PREVIOUS_SYSTEM_BOUNDARY_VERSION)
     with pytest.raises(ValueError, match='invalid_tool_boundary_prefix'):
         validate(row)
 
 
-def test_dsml_prohibition_is_first_and_preserves_v3_history():
+def test_current_rules_forbid_mixed_protocols_and_preserve_v3_history():
     row, _ = rollout([CALL, FINAL])
     system = row['api_messages'][0]['content']
-    assert system.startswith('unchanged system\n\nMANDATORY TOOL PROTOCOL: DSML IS FORBIDDEN.')
-    assert 'Do not start, continue, repair, or close a DSML block.' in system
-    assert 'including search and, when\navailable, get_document' in system
-    assert 'Never copy DSML syntax from an earlier rejected turn.' in system
+    assert system.startswith('unchanged system\n\nTool interaction rules:')
+    assert 'Never emit DSML, function/parameter tags' in system
+    assert 'Wait for all actual results' in system
     row['api_messages'][0] = teacher_system_message(row['messages'][0]['content'], version=MIXED_BOUNDARY_VERSION)
     with pytest.raises(ValueError, match='invalid_tool_boundary_prefix'):
         validate(row)

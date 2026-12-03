@@ -60,13 +60,12 @@ class VllmClient:
     def __call__(self, inputs, budget, *, stop_texts=None):
         import httpx
 
-        include_stop = stop_texts is None or '</tool_call>' in stop_texts
         if stop_texts is None:
             from search_comp.data.openseeker import CALL_END
 
             stop_texts = (CALL_END, "</answer>")
         body = dict(model=self.model, prompt=inputs["input_ids"], max_tokens=budget,
-                    stop=list(stop_texts), include_stop_str_in_output=include_stop,
+                    stop=list(stop_texts), include_stop_str_in_output=True,
                     skip_special_tokens=False, **self.sampling)
         for attempt in range(3):
             try:
@@ -79,5 +78,5 @@ class VllmClient:
                 if attempt == 2:
                     raise
         choice = result["choices"][0]
-        text = choice["text"].removesuffix("<|im_end|>")
+        text = choice["text"].split('<|im_end|>', 1)[0].split('<tool_response>', 1)[0].rstrip()
         return text, choice["finish_reason"] != "length", result["usage"]["completion_tokens"]

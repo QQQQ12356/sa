@@ -56,7 +56,7 @@ export SA_GENERATION__LIMIT=10
 | `SA_GENERATION__MAX_NEW_TOKENS` | `4096` | 每轮模型生成的最大 token 数，还受剩余上下文约束。 |
 | `SA_GENERATION__MAX_TURNS` | `20` | 每题最大生成轮数。 |
 | `SA_GENERATION__MAX_TOOL_TOKENS` | `16384` | 完整单条工具返回的 token 预算。超出时结束该题并记录 `tool_budget`。 |
-| `SA_GENERATION__TOOL_COUNT` | `20` | 每题最多执行的工具调用对象数。批量 search 仍按一个调用对象计。 |
+| `SA_GENERATION__TOOL_COUNT` | `20` | 单题累计调用对象数；同轮 N 个调用计 N 次。单个 search 携带 query 数组仍计一次；协议与停止边界见 [24 工具调用](24_browsecomp_tool_calls.md)。 |
 | `SA_GENERATION__TOOL_CALL_RETRIES` | `1` | 非法调用格式的修正次数，可设 0。 |
 | `SA_GENERATION__DECODING` | `greedy` | Plain 和 Beacon 都支持 `greedy` 与 `sample`。 |
 | `SA_GENERATION__REPETITION_PENALTY` | `1.0` | 正有限值，1.0 表示无额外重复惩罚。 |
