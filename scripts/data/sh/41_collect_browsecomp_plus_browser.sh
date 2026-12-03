@@ -16,6 +16,9 @@ export SA_BENCHMARK_DIR='artifacts/benchmarks/browsecomp-plus/v2'
 export SA_PROMPT_DATE=''
 # 累计可复用完整轨迹目标（已正确 + 未校验，不含已判错），不是本次新增数。
 export SA_TARGET_COUNT='100'
+# 可参与采集的不同问题上限；0=全部，200=按题集顺序去重后的前200题。
+# TARGET_COUNT 不得超过所选题数；改变范围须新 PROFILE，重试不会扩展范围。
+export SA_MAX_QUESTIONS='0'
 export SA_WORKERS='8'                  # 同时采集题数；每题独立浏览器，共享检索锁。
 export SA_PROGRESS_INTERVAL='10'       # 进度心跳秒数。
 export SA_RETRY_FAILED='true'          # 允许重试失败/已判错题；跳过已正确/完整未校验题。

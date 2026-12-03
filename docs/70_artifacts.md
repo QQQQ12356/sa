@@ -1,6 +1,8 @@
 # 70 产物目录、命名与归档规范
 
-36/37 默认采用原生教师 → 当前文本协议学生：TEACHER_PROTOCOL=native，将 schema 放入 API tools，保存原始调用与本地执行记录，再统一转换为原有 official 学生文本。使用新 PROFILE=flash_native_tools_v1，MAX_RECOVERABLE_TOOL_ERRORS 必须为 0；旧文本采集需显式设 text 并恢复旧 PROFILE。完整参数、提示词、转换、归档和兼容操作集中见 [23 official 教师](23_official_teacher.md)。
+采集范围记录在 `collection.json.question_selection`：限定时保存选题策略、MAX_QUESTIONS 和题目哈希列表，全部题目时为 null（旧库缺字段同义）。jobs 和 summary.json 记录可用题数、所选题数和上限；state.sqlite 只加入所选题目，范围变化须新 PROFILE。规则见 [22 限定问题数](22_trajectory_collection.md#限定参与采集的问题数)。
+
+36/37 默认采用原生教师 → 当前文本协议学生：TEACHER_PROTOCOL=native，将 schema 放入 API tools，保存原始调用与本地执行记录，再统一转换为原有 official 学生文本。使用新 PROFILE=flash_native_tools_v2，MAX_RECOVERABLE_TOOL_ERRORS 必须为 0；旧文本采集需显式设 text 并恢复旧 PROFILE。完整参数、提示词、转换、归档和兼容操作集中见 [23 official 教师](23_official_teacher.md)。
 
 41 的默认目录为 `collections/qwen-native/flash_browser_tools/`；归档保存 baseline 基础 system、提示词日期、浏览器 schema、实际 API tools、上下文策略、检索配置和高亮资源指纹。`api_messages` 保留 DeepSeek 原生调用历史，`messages` 为 `qwen-native-browser-v1` 结构化轨迹。prepared manifest 另存 native_system、native_encoding、native_environment，Plain/Beacon 训练和 46 据此核对模板及环境。旧 v3 API 记录可转换，但旧文本 prepared 须重建为新版本；默认新名称为 `qwen_native_v1_flash_qwen35_L16384_s42`。完整字段见 [22 采集手册](22_trajectory_collection.md)。
 

@@ -35,6 +35,22 @@ def positive(value, name):
         raise ValueError(f'{name} must be positive and finite')
 
 
+def select_questions(rows, max_questions):
+    """Select a stable prefix of unique questions, before scheduling any attempts."""
+    if type(max_questions) is not int or max_questions < 0:
+        raise ValueError('MAX_QUESTIONS must be a nonnegative integer; 0 means all questions')
+    unique = {}
+    for row in rows:
+        unique.setdefault(question_key(row['query']), row)
+    selected = list(unique.values())
+    if max_questions:
+        selected = selected[:max_questions]
+    selection = (dict(policy='first-unique-v1', max_questions=max_questions,
+                      question_keys=[question_key(row['query']) for row in selected])
+                 if max_questions else None)
+    return selected, len(unique), selection
+
+
 class TeacherClient:
     """Stable request bodies; browser collection supplies native function schemas."""
     def __init__(self, url, model, key, *, thinking, effort, temperature, top_p,
@@ -251,8 +267,11 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
             timeout, attempts, topk, snippet_tokens, read_tokens, tool_count, environment,
             progress_interval=10, question_retries=0, prompt_date=None, retriever='bm25',
             vector_index_dir=None, embedding_model_path=None, embedding_device='cuda:0', verify_index=True,
-            max_recoverable_tool_errors=0, max_consecutive_tool_errors=2, teacher_protocol='text'):
+            max_recoverable_tool_errors=0, max_consecutive_tool_errors=2, teacher_protocol='text',
+            max_questions=0):
     configure(environment)
+    if type(max_questions) is not int or max_questions < 0:
+        raise ValueError('MAX_QUESTIONS must be a nonnegative integer; 0 means all questions')
     if teacher_protocol not in {'text', 'native'}:
         raise ValueError('TEACHER_PROTOCOL must be text or native')
     official_native = teacher_protocol == 'native'
@@ -309,8 +328,12 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
     if mode.startswith('official') and prompt_data:
         raise ValueError('official modes use the fixed official task; leave PROMPT_DATA empty')
     rows, manifest = prepared_questions(args.root, 'browsecomp-plus')
-    if target_count > len({question_key(row['query']) for row in rows}):
-        raise ValueError('target exceeds the number of unique benchmark questions')
+    rows, available_questions, question_selection = select_questions(rows, max_questions)
+    if target_count > len(rows):
+        raise ValueError('TARGET_COUNT exceeds selected unique questions; reduce TARGET_COUNT '
+                         'or increase MAX_QUESTIONS (0 means all questions)')
+    print(f'[collect questions] available={available_questions} selected={len(rows)} '
+          f'max_questions={max_questions} target={target_count}', flush=True)
     system, prompt_source = agent_prompt(args)
     teacher_tools = {}
     if official_native:
@@ -328,6 +351,8 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
     tokenizer = None if native else load_snippet_tokenizer(path(tokenizer_path))
     directory = ROOT / 'artifacts/datasets' / SOURCE / 'collections' / slug(mode) / slug(profile)
     identity = dict(source=SOURCE, mode=mode, system=system, prompt_source=prompt_source,
+        max_questions=max_questions, question_selection=question_selection, available_questions=available_questions,
+        selected_question_count=len(rows),
         api_history_version=browser_history_version if native else API_HISTORY_VERSION,
         prompt_data_sha256=digest(path(prompt_data)) if prompt_data else None,
         benchmark_dir=str(args.root), benchmark_manifest=manifest, index=index_metadata,
@@ -347,10 +372,12 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         code_sha256={str(p.relative_to(ROOT)): digest(p) for p in sorted((ROOT / 'search_comp').rglob('*.py'))})
     if official_native:
         from search_comp.data.official_native import (
-            API_HISTORY_VERSION as official_history_version, CONVERSION_VERSION, TEACHER_SYSTEM,
+            API_HISTORY_VERSION as official_history_version, CONVERSION_VERSION,
+            TEACHER_PROMPT_VERSION, TEACHER_SYSTEM,
         )
         identity.update(teacher_protocol=teacher_protocol, api_history_version=official_history_version,
                         conversion_version=CONVERSION_VERSION,
+                        teacher_prompt_version=TEACHER_PROMPT_VERSION,
                         native_teacher=dict(system=TEACHER_SYSTEM, tools=teacher_tools['tools']))
     elif mode in {'official', 'official-read'}:
         from search_comp.data.official_collection import boundary_identity
@@ -406,9 +433,12 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                                progress=lambda event, **fields: progress.event(question_key(row['query']), event, **fields))
 
         settings = dict(collection=str(directory), target_count=target_count, workers=workers,
+                        max_questions=max_questions, selected_question_count=len(rows),
+                        available_questions=available_questions, question_selection=question_selection,
                         teacher_protocol='native' if native else teacher_protocol,
                         native_teacher=identity.get('native_teacher'),
                         conversion_version=identity.get('conversion_version'),
+                        teacher_prompt_version=identity.get('teacher_prompt_version'),
                         retriever=retriever, vector_index_dir=identity['vector_index_dir'],
                         embedding_model_path=identity['embedding_model_path'],
                         embedding_device=embedding_device, verify_index=verify_index,
@@ -458,6 +488,8 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                     store.export(directory)
                     progress.tick(force=True, status='complete' if store.count() >= target_count else 'failed')
                     write_json(directory / 'summary.json', dict(completed=store.count(), target=target_count,
+                               max_questions=max_questions, selected_question_count=len(rows),
+                               available_questions=available_questions,
                                target_reached=store.count() >= target_count,
                                judgments=store.judgment_counts(),
                                attempts_this_run=sum(run_attempts.values()),

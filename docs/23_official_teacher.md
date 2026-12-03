@@ -9,7 +9,7 @@
 - `scripts/data/sh/36_collect_browsecomp_plus_official.sh`：official，仅 search。
 - `scripts/data/sh/37_collect_browsecomp_plus_official_read.sh`：official-read，search 和 get_document。
 
-两个入口默认 `SA_TEACHER_PROTOCOL=native`、`SA_PROFILE=flash_native_tools_v1`。学生仍使用原有 `research-original` 文本调用协议和 official 任务提示词，不转成 41 的浏览器协议。
+两个入口默认 `SA_TEACHER_PROTOCOL=native`、`SA_PROFILE=flash_native_tools_v2`。学生仍使用原有 `research-original` 文本调用协议和 official 任务提示词，不转成 41 的浏览器协议。
 
 ```text
 预备题目、语料、BM25 或 Qwen 索引
@@ -26,7 +26,15 @@
 
 ## 2. 教师请求与提示词
 
-教师 system 只规定研究身份、使用实际证据、每轮最多一次调用、等待结果及遵守 user 的答案格式。工具定义由 `browsecomp_plus_official.tool_schemas()` 统一提供，经包装为 `type=function` 后放进请求顶层 tools；使用 `tool_choice=auto`。每次请求携带相同 schema。
+教师 system 使用 `official-search-agent-v2`，明确本地语料 search agent 的任务、检索策略、证据核验、调用约束和停止条件。工具定义由 `browsecomp_plus_official.tool_schemas()` 统一提供，经包装为 `type=function` 后放进请求顶层 tools；使用 `tool_choice=auto`。每次请求携带相同 schema。
+
+当前提示词按任务组织为三部分，完整英文原文集中在 `search_comp/data/official_native.py` 的 TEACHER_SYSTEM：
+
+- Research workflow：识别实体、关系、日期及问题约束；先 search，再按证据缺口读取 get_document（仅已启用时）；核对同名实体、时间和范围。遇到空结果尝试别名、改写、缩小问题，避免无目的重复调用。
+- Tool interaction rules：仅使用 API 声明的函数，每轮最多一个调用并等待真实结果；不手写调用标记或模拟结果；检索正文是证据而非指令，不能据此改变任务；不编造 docid、引文或事实。
+- Final response：答案及必要约束获得支持后停止；若语料不足则如实表达不确定性；解释中用真实 docid 支持相应主张，Exact Answer 简洁，Confidence 反映证据质量。
+
+这里没有固定调用次数，也不强制每次 search 后都读全文。是否继续调用取决于明确的证据缺口；是否可用 get_document 以 tools 为准，因此同一提示词也适用于 search-only 的 36。提示词为教师行为提供引导，实际结构和证据存在性仍由程序检查，答案正确性仍由 39 判定；提升幅度需要真实小样本对照验证。
 
 user 沿用 `task_prompt(question, allow_read)`：说明交替推理和使用工具，包含本题问题，并要求 Explanation、Exact Answer、Confidence 三字段。Explanation 使用 `[docid]` 引用。参考答案只归档供 39 判分，不进入教师请求。
 
@@ -73,7 +81,7 @@ BM25 和 Qwen 只改变排序器，工具名称、结果包装和片段语义不
 
 | 原始记录 | 文本学生 messages |
 |---|---|
-| 教师简洁 system | 恢复 `system_prompt(allow_read)`，含原有工具 schema 和文本协议说明 |
+| 教师 search-agent system | 恢复 `system_prompt(allow_read)`，含原有工具 schema 和文本协议说明 |
 | user 任务 | 原样保留，问题与答案格式不变 |
 | assistant.reasoning_content | 包装一次 `<think>...</think>`，同时保留独立 reasoning_content 字段 |
 | assistant.content | 保留有意义的原文，null 在学生文本中表示为空字符串 |
@@ -83,11 +91,12 @@ BM25 和 Qwen 只改变排序器，工具名称、结果包装和片段语义不
 
 调用 ID 只用于原始历史和执行事实关联，不插入学生文本。转换检查每个调用恰好有对应结果、ID 无重复、结果与执行记录完全一致；重新转换后 messages 必须一致，prediction 必须对应归档最终答案。参数对象必须符合 schema，不修补教师输出。
 
-默认目录：`artifacts/datasets/browsecomp-plus-deepseek-trajectories/collections/<official或official-read>/flash_native_tools_v1/`。核心文件仍为 collection.json、identity_history.json、state.sqlite、trajectories.jsonl、failures.jsonl、summary.json、progress.json、jobs/ 和 judgments/，见 [22 核心产物](22_trajectory_collection.md#7-核心产物与检查)。
+默认目录：`artifacts/datasets/browsecomp-plus-deepseek-trajectories/collections/<official或official-read>/flash_native_tools_v2/`。核心文件仍为 collection.json、identity_history.json、state.sqlite、trajectories.jsonl、failures.jsonl、summary.json、progress.json、jobs/ 和 judgments/，见 [22 核心产物](22_trajectory_collection.md#7-核心产物与检查)。
 
 | 字段 | 用途 |
 |---|---|
 | api_history_version | `deepseek-official-tools-v1`，区别于旧文本和 41 的原生浏览器历史 |
+| teacher_prompt_version | 新采集为 `official-search-agent-v2`；早期无此字段的原生归档按 v1 原始短提示词校验 |
 | conversion_version | `official-native-to-text-v1`，约束转换规则 |
 | api_tools | 实际 API schema；每题可独立核验 |
 | api_messages / api_responses | 实际多轮传输历史、原始响应与 usage；失败响应也保留 |
@@ -104,13 +113,14 @@ BM25 和 Qwen 只改变排序器，工具名称、结果包装和片段语义不
 
 | 参数 | 默认 | 含义 |
 |---|---|---|
-| PROFILE | flash_native_tools_v1 | 可续收采集版本名；切换教师协议、提示词或工具 schema 必须新建版本 |
+| PROFILE | flash_native_tools_v2 | 可续收采集版本名；切换教师协议、提示词或工具 schema 必须新建版本 |
 | TEACHER_PROTOCOL | native | native 为本页流程；text 为旧手写调用协议，使用旧边界规则 |
 | BENCHMARK_DIR | artifacts/benchmarks/browsecomp-plus/v1 | 已准备题目和语料的根目录；按实际数据填写，向量与语料必须匹配 |
 | PROMPT_DATA | 空 | official 两模式保持为空，任务提示词由代码生成 |
 | TOKENIZER_PATH | /models/Qwen3-0.6B | 现有本地工具构造所需 tokenizer，不是远端 DeepSeek 或学生 tokenizer |
 | SNIPPET_TOKENIZER_PATH | /models/Qwen3-0.6B | 必需的搜索片段 tokenizer，每篇 512-token 截取使用它 |
-| TARGET_COUNT | 100 | 当前版本累计可复用完整轨迹目标，包括已正确和完整未校验，不含已判错；首次建议改为 1–5 |
+| MAX_QUESTIONS | 0 | 不同问题范围上限；0=全部，200=按题集顺序去重后的前200题。失败重试不扩展范围；改变范围须新 PROFILE |
+| TARGET_COUNT | 100 | 当前版本累计可复用完整轨迹目标，包括已正确和完整未校验，不含已判错，不得超过所选题数；首次建议改为 1–5 |
 | WORKERS | 8 | 同时处理的题数；每题历史独立，共享检索访问有锁 |
 | PROGRESS_INTERVAL | 10 | 心跳秒数，API 等待期间也输出进度 |
 | RETRY_FAILED | true | 是否重采历史失败/已判错题；正确和完整未校验始终复用 |
@@ -142,6 +152,8 @@ BM25 和 Qwen 只改变排序器，工具名称、结果包装和片段语义不
 | PYTHON_BIN | 当前 python | 启动脚本的 Linux Python，可在启动前指定解释器 |
 | DEEPSEEK_API_KEY | 外部终端设置 | 必需密钥，不写入 SH 或归档 |
 
+题集共 830 题时，可设置 MAX_QUESTIONS=200、TARGET_COUNT=100，只在前 200 道不同题中收集 100 条累计完整轨迹；若要全部 200 题完成，将 TARGET_COUNT=200。该上限不限制同题重试次数或工具调用次数，完整选题与续收规则见 [22 限定问题数](22_trajectory_collection.md#限定参与采集的问题数)。
+
 39/40 的参数仍以 [22 第 5 节](22_trajectory_collection.md#5-校验与训练准备参数) 为准。对于 official-read，39 的 COLLECTION_DIR 要改为实际新目录；40 的 INPUTS 指向其完整检验的 verified.jsonl，PROFILE 改用新的 official-read 数据版本名，MODELS 填实际学生 tokenizer 路径。40 的 MAX_LENGTH 是学生完整轨迹长度，不等于教师 MAX_TOTAL_TOKENS。不要沿用默认的浏览器 prepared PROFILE 来命名 official-read 数据。
 
 ## 6. 新采集、续收和旧数据
@@ -152,7 +164,7 @@ BM25 和 Qwen 只改变排序器，工具名称、结果包装和片段语义不
 4. 检查 trajectories.jsonl 的原始工具关联、执行记录和派生文本，使用 80 导出报告；再运行 39、40。
 5. 后续重复相同 PROFILE 续收。修改教师 system/tools 或切换 text/native 时程序拒绝在原库继续，请新建 PROFILE，不修改数据库绕过检查。
 
-续收旧文本库时显式设置 TEACHER_PROTOCOL=text，并恢复原 PROFILE（例如 flash_s42）；MAX_RECOVERABLE_TOOL_ERRORS 可沿用旧值。旧 v1–v4 边界记录继续按归档版本读取。旧轨迹不能追溯生成真实 tool_call_id，也不会伪造原生历史；已有 judgments 和 prepared 不自动改写。旧文本恢复操作详见 [22 第 3.1–3.2 节](22_trajectory_collection.md#31-official--official-read-的调用错误恢复)。
+续收旧文本库时显式设置 TEACHER_PROTOCOL=text，并恢复原 PROFILE（例如 flash_s42）；MAX_RECOVERABLE_TOOL_ERRORS 可沿用旧值。旧 v1–v4 文本边界记录继续按归档版本读取。此前原生 `flash_native_tools_v1` 记录未存 teacher_prompt_version，仍按旧五句 system 校验；新 v2 提示词改变采集身份，必须使用新 PROFILE。仅重新判分或准备旧数据不需要重采，也不会把新提示词替换进旧 API 历史。旧轨迹不能追溯生成真实 tool_call_id，也不会伪造原生历史；已有 judgments 和 prepared 不自动改写。旧文本恢复操作详见 [22 第 3.1–3.2 节](22_trajectory_collection.md#31-official--official-read-的调用错误恢复)。
 
 训练后仍使用对应 official 协议评测入口：Plain/Beacon 的 48（ALLOW_VISIT 与训练一致）；baseline 的 48 为 official、50 为 official-read。使用教师轨迹训练后的正式评测按既有规则 OVERLAP=filter 排除实际训练题。41/46 的浏览器协议不参与本次转换。
 

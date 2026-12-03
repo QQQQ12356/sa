@@ -12,7 +12,8 @@ cd -- "$PROJECT_ROOT"
 export HF_HUB_OFFLINE=1
 
 # PROFILE：采集版本名；原目录自动续收。代码/采样/预算变化记录历史；模式、system、题集/语料或检索来源变化需新版本。
-export SA_PROFILE='flash_native_tools_v1'
+# v2 使用 search-agent 提示词；旧 v1 目录保留，不能在原库混入新提示词。
+export SA_PROFILE='flash_native_tools_v2'
 
 # BENCHMARK_DIR：31 脚本准备的题集与本地 BM25 索引根目录。
 export SA_BENCHMARK_DIR='artifacts/benchmarks/browsecomp-plus/v1'
@@ -28,6 +29,9 @@ export SA_SNIPPET_TOKENIZER_PATH='/models/Qwen3-0.6B'
 
 # TARGET_COUNT：累计可复用完整轨迹数（已正确 + 未校验，不含已判错）；不是纯正确数；增大可续收。
 export SA_TARGET_COUNT='100'
+# 可参与采集的不同问题上限；0=全部，200=按题集顺序去重后的前200题。
+# TARGET_COUNT 不得超过所选题数；改变范围须新 PROFILE，重试不会扩展范围。
+export SA_MAX_QUESTIONS='0'
 
 # WORKERS：并发问题数；每题独立工具状态；共享 BM25 查询串行，远端生成并行。
 export SA_WORKERS='8'

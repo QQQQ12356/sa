@@ -152,6 +152,23 @@ def test_answer_fields_inside_reasoning_are_not_treated_as_final_answer():
     assert from_api(row) == row
 
 
+def test_old_teacher_prompt_archive_remains_readable_and_versions_are_checked():
+    from search_comp.data.official_native import LEGACY_TEACHER_SYSTEM, TEACHER_PROMPT_VERSION
+    row, _, _ = rollout()
+    assert row['teacher_prompt_version'] == TEACHER_PROMPT_VERSION
+    legacy = copy.deepcopy(row)
+    legacy.pop('teacher_prompt_version')
+    legacy['api_messages'][0]['content'] = LEGACY_TEACHER_SYSTEM
+    assert from_api(legacy)['messages'] == row['messages']
+    validate(legacy)
+    legacy['teacher_prompt_version'] = TEACHER_PROMPT_VERSION
+    with pytest.raises(ValueError, match='invalid_official_native_prefix'):
+        from_api(legacy)
+    legacy['teacher_prompt_version'] = 'unknown'
+    with pytest.raises(ValueError, match='unknown_official_teacher_prompt_version'):
+        from_api(legacy)
+
+
 def test_profile_cannot_switch_transport_and_judgments_use_raw_facts(tmp_path):
     identity = dict(mode='official-read', system=system_prompt(True))
     store = CollectionStore(tmp_path / 'state.sqlite', identity)

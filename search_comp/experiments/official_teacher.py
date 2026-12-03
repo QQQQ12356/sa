@@ -5,7 +5,8 @@ import re
 
 from search_comp.data.collected import SOURCE
 from search_comp.data.official_native import (
-    API_HISTORY_VERSION, CONVERSION_VERSION, TEACHER_SYSTEM, api_tools, native_call, student_messages,
+    API_HISTORY_VERSION, CONVERSION_VERSION, TEACHER_PROMPT_VERSION, TEACHER_SYSTEM,
+    api_tools, native_call, student_messages,
 )
 from search_comp.data.browsecomp_plus_official import task_prompt
 from search_comp.data.openseeker import VERSION, question_key, validate
@@ -28,6 +29,7 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
                   final_response='', prediction='', correctness=None, generated_tokens=0,
                   api_messages=history, api_responses=[], api_tools=api_tools(allow_read),
                   api_history_version=API_HISTORY_VERSION, conversion_version=CONVERSION_VERSION,
+                  teacher_prompt_version=TEACHER_PROMPT_VERSION,
                   tool_executions=[])
     usage, seen = UsageCounter(), set()
 

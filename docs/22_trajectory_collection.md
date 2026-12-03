@@ -100,7 +100,8 @@ prepared manifest 保存 `native_system`、各 tokenizer 的 `native_encoding`�
 | `PROMPT_DATA` | 单一训练 system 的 prepared JSONL；original 必填，openseeker 可选；official 不使用此覆盖 |
 | `TOKENIZER_PATH` | 本地工具观测裁剪 tokenizer；不声称与远端 DeepSeek 分词完全一致 |
 | `SNIPPET_TOKENIZER_PATH` | official 必填的本地 Qwen3-0.6B tokenizer，用于官方片段语义及身份校验 |
-| `TARGET_COUNT` | **该版本累计可复用完整轨迹目标数**，正整数：包含已正确及完整未校验题，不包含已判错题。不是本次增量或纯正确数量；不超过规范化去重后的题数 |
+| `MAX_QUESTIONS` | 可参与采集的不同问题数上限，非负整数，默认 0=全部；正数按题集顺序取规范化去重后的前 N 题。范围在续收时固定，变更须新 PROFILE；失败和重试不会扩展到范围外 |
+| `TARGET_COUNT` | **该版本累计可复用完整轨迹目标数**，正整数：包含已正确及完整未校验题，不包含已判错题。不是本次增量或纯正确数量；不超过 MAX_QUESTIONS 选定的实际题数 |
 | `WORKERS` | 同时处理的问题数，正整数。每题独立消息和工具状态，远端生成并发；共享索引搜索通过锁串行，避免共享检索器状态冲突 |
 | `PROGRESS_INTERVAL` | 进度心跳秒数，正有限数，默认 10；即使所有题都在等待 API 也定时输出。完成一题时立即更新，可在同一版本续收时调整 |
 | `RETRY_FAILED` | true 时可重试历史采集失败和本地明确判错的题，并允许 QUESTION_RETRIES 控制本轮重试；false 只处理未开始及中断任务，且禁用本轮整题重试。已正确和完整未校验题始终跳过 |
@@ -128,6 +129,21 @@ prepared manifest 保存 `native_system`、各 tokenizer 的 `native_encoding`�
 41 不提供 PROMPT_DATA、TOKENIZER_PATH、SNIPPET_TOKENIZER_PATH、SNIPPET_TOKENS、READ_TOKENS：提示词固定，浏览器控制观测长度。40 仍需填写训练模型的 MODELS tokenizer 完成计长。
 
 DeepSeek 参数语义依据 [官方思考模式文档](https://api-docs.deepseek.com/guides/thinking_mode/)、[工具调用](https://api-docs.deepseek.com/guides/tool_calls/) 和 [Chat Completions API](https://api-docs.deepseek.com/api/create-chat-completion/)，核对日期为 2026-12-02。思考模式下不使用不支持的 `tool_choice=required`。归档保存**实际请求参数**；服务端忽略或映射的参数不能作为独立有效实验变量。脚本不提供不受该接口保证的随机种子。
+
+### 限定参与采集的问题数
+
+`MAX_QUESTIONS` 控制可参与采集的问题范围，`TARGET_COUNT` 控制累计可复用完整轨迹目标。两者适用于 34–38、41 六种模式，不能互相替代。题集若有 830 道不同题，以下设置仅从按题集原顺序去重后的前 200 题采集，累计目标为 100 条：
+
+```bash
+export SA_MAX_QUESTIONS='200'
+export SA_TARGET_COUNT='100'
+```
+
+如果希望这 200 题都完成，将 TARGET_COUNT 也设为 200；若保留 MAX_QUESTIONS=0，则允许使用全部题目，也可以显式设为 830（实际题集有 830 题时）。上限大于可用题数时使用全部可用题；TARGET_COUNT 超过选定题数会在创建教师客户端前报错。选题不随机抽样，不按模型表现补充范围外题目。
+
+例如所选 200 题中有 10 题失败，程序不会转而采集第 201–210 题以凑够目标。候选耗尽但目标未达到时，保存现有轨迹和失败记录并报告 target not reached。QUESTION_RETRIES 允许范围内同题多次尝试，因此 API 请求数、整题尝试次数可能超过 MAX_QUESTIONS；该参数限制的是不同问题数。
+
+范围写入 collection.json.question_selection（含策略、上限及题目哈希列表），启动日志打印 available/selected/max_questions/target；jobs 与 summary.json 同时记录 available_questions、selected_question_count 和 max_questions。重复相同 PROFILE 时保持范围；变更上限或由全部改为子集须新 PROFILE，以免旧库范围外任务被计入或继续采集。旧库未记录范围时按全部题目兼容，MAX_QUESTIONS=0 可沿用。
 
 ### 3.1 official / official-read 的调用错误恢复
 

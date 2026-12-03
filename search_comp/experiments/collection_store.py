@@ -79,6 +79,8 @@ class CollectionStore:
                 old = json.loads(previous[0])
                 required = ('source', 'mode', 'system')
                 conflicts = [key for key in required if old.get(key) != identity.get(key)]
+                if old.get('question_selection') != identity.get('question_selection'):
+                    conflicts.append('question_selection')
                 if old.get('teacher_protocol', 'text') != identity.get('teacher_protocol', 'text'):
                     conflicts.append('teacher_protocol')
                 if old.get('native_teacher') != identity.get('native_teacher'):
