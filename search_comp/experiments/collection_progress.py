@@ -40,6 +40,7 @@ class CollectionProgress:
         self.last_report = self.started
         self.events = SimpleQueue()
         self.active = {}
+        self.started_questions = set()
         self.usage = UsageCounter()
         self.tool_error_counts = {}
         self.emit = emit or (lambda line: print(line, flush=True))
@@ -50,6 +51,7 @@ class CollectionProgress:
         self.events.put((key, event, fields))
 
     def start(self, key, question_id):
+        self.started_questions.add(key)
         self.active[key] = dict(id=str(question_id), stage='queued', turn=0, since=self.clock())
 
     def finish(self, key, result):
@@ -80,6 +82,7 @@ class CollectionProgress:
         active = [dict(state, stage_seconds=max(0, now - state['since'])) for state in self.active.values()]
         usage = self.usage.snapshot()
         report = dict(status=status, completed=self.completed, target=self.target,
+                      unique_questions_this_run=len(self.started_questions),
                       reused=self.reused, finished_this_run=self.finished, failed_this_run=self.failed,
                       in_flight=len(active), elapsed_seconds=elapsed, eta_seconds=eta,
                       recovered_tool_errors=sum(self.tool_error_counts.values()),
@@ -92,6 +95,7 @@ class CollectionProgress:
         eta_text = f'{eta:.0f}s' if eta is not None else 'unknown'
         stages = ','.join(f'{s["id"]}:{s["stage"]}/t{s["turn"]}/{s["stage_seconds"]:.0f}s' for s in active[:5]) or '-'
         self.emit(f'[collect] completed={self.completed}/{self.target} ({min(1, self.completed / self.target):.1%}) '
+                  f'questions_this_run={len(self.started_questions)} '
                   f'reused={self.reused} finished={self.finished} failed={self.failed} in_flight={len(active)} '
                   f'elapsed={elapsed:.0f}s eta={eta_text} requests={usage["requests"]} '
                   f'input_tokens={usage["prompt_tokens"]} '

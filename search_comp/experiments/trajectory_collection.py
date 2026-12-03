@@ -493,6 +493,7 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                                target_reached=store.count() >= target_count,
                                judgments=store.judgment_counts(),
                                attempts_this_run=sum(run_attempts.values()),
+                               unique_questions_this_run=len(run_attempts),
                                retries_this_run=sum(max(0, count - 1) for count in run_attempts.values()),
                                 recovered_tool_errors=sum(progress.tool_error_counts.values()),
                                 tool_error_counts=dict(progress.tool_error_counts),

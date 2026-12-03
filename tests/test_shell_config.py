@@ -54,6 +54,15 @@ class ShellConfigTests(unittest.TestCase):
             self.assertEqual(result["MODEL_PATH"], "/models/$(never_execute)")
             self.assertEqual(result["ENVIRONMENT"]["SCORER_API_KEY"], "")
 
+    def test_static_inspection_reads_literal_fallback_without_inheriting_environment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            launcher = Path(directory) / 'entry.sh'
+            launcher.write_text('export SA_MAX_QUESTIONS="${SA_MAX_QUESTIONS:-0}"\n', encoding='utf-8')
+            with patch.dict(os.environ, {'SA_MAX_QUESTIONS': '100'}):
+                result = launcher_defaults(launcher, {
+                    'MAX_QUESTIONS': {'env': 'SA_MAX_QUESTIONS', 'type': 'int'}})
+            self.assertEqual(result['MAX_QUESTIONS'], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

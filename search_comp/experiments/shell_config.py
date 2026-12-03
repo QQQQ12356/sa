@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 import shlex
 
@@ -69,8 +70,9 @@ def launcher_defaults(filename, schema):
         if len(fields) != 2 or "=" not in fields[1]:
             continue
         key, value = fields[1].split("=", 1)
-        # Credential exports deliberately inherit values at run time; inspect with empty credentials.
+        # Read a literal fallback only; never expand environment values or execute shell text.
         if value.startswith("${"):
-            value = ""
+            fallback = re.fullmatch(r'\$\{[A-Za-z_][A-Za-z_0-9]*:-([^${}]*)\}', value)
+            value = fallback[1] if fallback else ""
         values[key] = value
     return assemble(schema, values)

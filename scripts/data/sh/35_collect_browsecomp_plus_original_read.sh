@@ -32,7 +32,8 @@ export SA_SNIPPET_TOKENIZER_PATH='/models/Qwen3-0.6B'
 export SA_TARGET_COUNT='100'
 # 可参与采集的不同问题上限；0=全部，200=按题集顺序去重后的前200题。
 # TARGET_COUNT 不得超过所选题数；改变范围须新 PROFILE，重试不会扩展范围。
-export SA_MAX_QUESTIONS='0'
+# 允许终端预先 export；未设置时使用默认 0。
+export SA_MAX_QUESTIONS="${SA_MAX_QUESTIONS:-0}"
 
 # WORKERS：并发问题数；每题独立工具状态；共享 BM25 查询串行，远端生成并行。
 export SA_WORKERS='8'

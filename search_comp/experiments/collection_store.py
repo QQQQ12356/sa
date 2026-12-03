@@ -97,6 +97,12 @@ class CollectionStore:
                                      + '; restore these settings or use a new PROFILE')
                 self.changed_fields = [key for key in sorted(old.keys() | identity.keys())
                                        if old.get(key) != identity.get(key)]
+            selection = identity.get('question_selection')
+            if selection is not None:
+                allowed = set(selection['question_keys'])
+                existing = {row[0] for row in self.db.execute('SELECT key FROM questions')}
+                if existing - allowed:
+                    raise ValueError('collection contains questions outside MAX_QUESTIONS selection; use a new PROFILE')
             # Schema migration keeps completed rows and question hashes in place.
             columns = {row[1] for row in self.db.execute('PRAGMA table_info(questions)')}
             if 'verdict' not in columns:

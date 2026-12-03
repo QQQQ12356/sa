@@ -1,6 +1,6 @@
 # 60 脚本参数与修改手册
 
-六种采集入口新增 `SA_MAX_QUESTIONS`（默认 0=全部），控制可参与采集的不同问题范围；正数取按题集顺序去重后的前 N 题。它与累计完整目标 `SA_TARGET_COUNT` 分开，TARGET_COUNT 不得超过所选题数。失败重试不扩展范围，变更范围须新 PROFILE；例子与归档说明见 [22 限定问题数](22_trajectory_collection.md#限定参与采集的问题数)。
+六种采集入口的 `SA_MAX_QUESTIONS`（默认 0=全部）支持终端预先 export，SH 未设置环境值时使用默认 0；更新旧脚本并重启后生效。该参数控制可参与采集的不同问题范围；正数取按题集顺序去重后的前 N 题。它与累计完整目标 `SA_TARGET_COUNT` 分开，TARGET_COUNT 不得超过所选题数。失败重试不扩展范围，变更范围须新 PROFILE；例子与归档说明见 [22 限定问题数](22_trajectory_collection.md#限定参与采集的问题数)。
 
 36/37 默认采用原生教师 → 当前文本协议学生：TEACHER_PROTOCOL=native，将 schema 放入 API tools，保存原始调用与本地执行记录，再统一转换为原有 official 学生文本。使用新 PROFILE=flash_native_tools_v2，MAX_RECOVERABLE_TOOL_ERRORS 必须为 0；旧文本采集需显式设 text 并恢复旧 PROFILE。完整参数、提示词、转换、归档和兼容操作集中见 [23 official 教师](23_official_teacher.md)。
 

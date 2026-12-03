@@ -1,6 +1,12 @@
 """A question pool cap is independent of completion targets and retry attempts."""
 import json
+import os
+from pathlib import Path
+import shutil
+import shlex
 import sqlite3
+import subprocess
+import sys
 from collections import Counter
 from unittest.mock import Mock
 
@@ -104,3 +110,61 @@ def test_legacy_unlimited_store_can_resume_but_cannot_silently_become_limited(tm
     _, _, selection = tc.select_questions(questions(830), 200)
     with pytest.raises(ValueError, match='question_selection'):
         CollectionStore(filename, dict(identity, question_selection=selection))
+
+
+@pytest.mark.parametrize('retries', [0, 1])
+def test_100_distinct_questions_is_a_hard_cap_even_if_every_attempt_fails(collection, retries):
+    options, attempted, _, directory = collection
+    with pytest.raises(ValueError, match='target not reached'):
+        tc.collect(**dict(options, max_questions=100, target_count=100, workers=8, question_retries=retries))
+    assert set(attempted) == {str(i) for i in range(100)}
+    assert len(attempted) == 100 * (1 + retries)
+    summary = json.loads((directory / 'summary.json').read_text())
+    assert summary['unique_questions_this_run'] == 100
+    assert summary['selected_question_count'] == 100
+    progress = json.loads((directory / 'progress.json').read_text())
+    assert progress['unique_questions_this_run'] == 100
+    with sqlite3.connect(directory / 'state.sqlite') as db:
+        assert db.execute('SELECT count(*) FROM questions').fetchone()[0] == 100
+
+
+def test_surplus_database_questions_cannot_bypass_the_declared_selection(tmp_path):
+    _, _, selection = tc.select_questions(questions(830), 100)
+    identity = dict(mode='official-read', system='same', question_selection=selection)
+    filename = tmp_path / 'state.sqlite'
+    store = CollectionStore(filename, identity)
+    store.add(questions(101))
+    store.close()
+    with pytest.raises(ValueError, match='outside MAX_QUESTIONS'):
+        CollectionStore(filename, identity)
+
+
+@pytest.mark.parametrize('name', ['34_collect_browsecomp_plus_original',
+                                 '35_collect_browsecomp_plus_original_read',
+                                 '36_collect_browsecomp_plus_official',
+                                 '37_collect_browsecomp_plus_official_read',
+                                 '38_collect_browsecomp_plus_openseeker',
+                                 '41_collect_browsecomp_plus_browser'])
+@pytest.mark.parametrize('limit,expected', [(None, 0), ('100', 100)])
+def test_bash_export_reaches_python_settings_without_overwriting_the_limit(name, limit, expected):
+    git = shutil.which('git')
+    bash = str(Path(git).parent.parent / 'bin/bash.exe') if os.name == 'nt' and git else shutil.which('bash')
+    if not bash or not Path(bash).is_file():
+        pytest.skip('Bash is required to verify environment forwarding')
+    launcher = ROOT / 'scripts/data/sh' / (name + '.sh')
+    export = next(line for line in launcher.read_text(encoding='utf-8').splitlines()
+                  if line.startswith('export SA_MAX_QUESTIONS='))
+    environment = {key: os.environ[key] for key in ('PATH', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP')
+                   if key in os.environ}
+    environment.update(SA_ENTRY='data/' + name, MSYS_NO_PATHCONV='1')
+    if limit is not None:
+        environment['SA_MAX_QUESTIONS'] = limit
+    code = ('import sys; from search_comp.experiments.shell_config import load_settings; '
+            'print(load_settings(sys.argv[1], {"MAX_QUESTIONS": '
+            '{"env": "SA_MAX_QUESTIONS", "type": "int"}})["MAX_QUESTIONS"])')
+    command = export + '\nexec ' + shlex.join([Path(sys.executable).as_posix(), '-c', code,
+                                              str(ROOT / 'scripts/data/py' / (name + '.py'))])
+    result = subprocess.run([bash, '-c', command],
+                            env=environment, cwd=ROOT, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    assert int(result.stdout.strip()) == expected

@@ -119,7 +119,7 @@ BM25 和 Qwen 只改变排序器，工具名称、结果包装和片段语义不
 | PROMPT_DATA | 空 | official 两模式保持为空，任务提示词由代码生成 |
 | TOKENIZER_PATH | /models/Qwen3-0.6B | 现有本地工具构造所需 tokenizer，不是远端 DeepSeek 或学生 tokenizer |
 | SNIPPET_TOKENIZER_PATH | /models/Qwen3-0.6B | 必需的搜索片段 tokenizer，每篇 512-token 截取使用它 |
-| MAX_QUESTIONS | 0 | 不同问题范围上限；0=全部，200=按题集顺序去重后的前200题。失败重试不扩展范围；改变范围须新 PROFILE |
+| MAX_QUESTIONS | 0 | 可由终端预先 export 覆盖；不同问题范围上限；0=全部，200=按题集顺序去重后的前200题。失败重试不扩展范围；改变范围须新 PROFILE |
 | TARGET_COUNT | 100 | 当前版本累计可复用完整轨迹目标，包括已正确和完整未校验，不含已判错，不得超过所选题数；首次建议改为 1–5 |
 | WORKERS | 8 | 同时处理的题数；每题历史独立，共享检索访问有锁 |
 | PROGRESS_INTERVAL | 10 | 心跳秒数，API 等待期间也输出进度 |
@@ -152,7 +152,7 @@ BM25 和 Qwen 只改变排序器，工具名称、结果包装和片段语义不
 | PYTHON_BIN | 当前 python | 启动脚本的 Linux Python，可在启动前指定解释器 |
 | DEEPSEEK_API_KEY | 外部终端设置 | 必需密钥，不写入 SH 或归档 |
 
-题集共 830 题时，可设置 MAX_QUESTIONS=200、TARGET_COUNT=100，只在前 200 道不同题中收集 100 条累计完整轨迹；若要全部 200 题完成，将 TARGET_COUNT=200。该上限不限制同题重试次数或工具调用次数，完整选题与续收规则见 [22 限定问题数](22_trajectory_collection.md#限定参与采集的问题数)。
+题集共 830 题时，可设置 MAX_QUESTIONS=200、TARGET_COUNT=100，只在前 200 道不同题中收集 100 条累计完整轨迹；若要全部 200 题完成，将 TARGET_COUNT=200。启动日志的 selected 和 max_questions 应与上限对应；progress/summary 的 unique_questions_this_run 记录实际不同题数。该上限不限制同题重试次数或工具调用次数，完整选题与续收规则见 [22 限定问题数](22_trajectory_collection.md#限定参与采集的问题数)。
 
 39/40 的参数仍以 [22 第 5 节](22_trajectory_collection.md#5-校验与训练准备参数) 为准。对于 official-read，39 的 COLLECTION_DIR 要改为实际新目录；40 的 INPUTS 指向其完整检验的 verified.jsonl，PROFILE 改用新的 official-read 数据版本名，MODELS 填实际学生 tokenizer 路径。40 的 MAX_LENGTH 是学生完整轨迹长度，不等于教师 MAX_TOTAL_TOKENS。不要沿用默认的浏览器 prepared PROFILE 来命名 official-read 数据。
 

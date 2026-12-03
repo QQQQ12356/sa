@@ -132,6 +132,17 @@ DeepSeek 参数语义依据 [官方思考模式文档](https://api-docs.deepseek
 
 ### 限定参与采集的问题数
 
+当前六个采集 SH 使用 `export SA_MAX_QUESTIONS="${SA_MAX_QUESTIONS:-0}"`，允许在启动前由终端设置该上限；未设置时默认 0。旧脚本写死 `export SA_MAX_QUESTIONS='0'` 会覆盖终端的 export，因此需要更新脚本并重启采集进程；已运行进程不会读取后续修改。其他参数仍以 SH 中设置为准。
+
+例如要确保不同题目最多 100 道，先在 SH 中选择新的 PROFILE、确认 TARGET_COUNT<=100，再运行：
+
+```bash
+export SA_MAX_QUESTIONS='100'
+bash scripts/data/sh/37_collect_browsecomp_plus_official_read.sh
+```
+
+启动日志应出现 `[collect questions] available=830 selected=100 max_questions=100 target=100`（available 以实际题集为准）。如果 selected 仍是 830、max_questions 为 0，说明上限没有传入实际进程；若完全没有该日志，应核对代码版本和启动入口。查看 collection.json 的 max_questions、selected_question_count 和 question_selection 可确认该版本实际配置。
+
 `MAX_QUESTIONS` 控制可参与采集的问题范围，`TARGET_COUNT` 控制累计可复用完整轨迹目标。两者适用于 34–38、41 六种模式，不能互相替代。题集若有 830 道不同题，以下设置仅从按题集原顺序去重后的前 200 题采集，累计目标为 100 条：
 
 ```bash
@@ -142,6 +153,8 @@ export SA_TARGET_COUNT='100'
 如果希望这 200 题都完成，将 TARGET_COUNT 也设为 200；若保留 MAX_QUESTIONS=0，则允许使用全部题目，也可以显式设为 830（实际题集有 830 题时）。上限大于可用题数时使用全部可用题；TARGET_COUNT 超过选定题数会在创建教师客户端前报错。选题不随机抽样，不按模型表现补充范围外题目。
 
 例如所选 200 题中有 10 题失败，程序不会转而采集第 201–210 题以凑够目标。候选耗尽但目标未达到时，保存现有轨迹和失败记录并报告 target not reached。QUESTION_RETRIES 允许范围内同题多次尝试，因此 API 请求数、整题尝试次数可能超过 MAX_QUESTIONS；该参数限制的是不同问题数。
+
+progress.json 和 summary.json 的 unique_questions_this_run 是本次实际调度的不同题数；终端 questions_this_run 与它一致。finished/failed、attempts_this_run 和 requests 可因重试或多轮工具交互超过该值。数据库若含所声明范围外的问题，启动会拒绝继续并要求新 PROFILE。
 
 范围写入 collection.json.question_selection（含策略、上限及题目哈希列表），启动日志打印 available/selected/max_questions/target；jobs 与 summary.json 同时记录 available_questions、selected_question_count 和 max_questions。重复相同 PROFILE 时保持范围；变更上限或由全部改为子集须新 PROFILE，以免旧库范围外任务被计入或继续采集。旧库未记录范围时按全部题目兼容，MAX_QUESTIONS=0 可沿用。
 
