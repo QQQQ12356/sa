@@ -397,6 +397,7 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         if store.changed_fields:
             print('[collect resume] recorded configuration changes: ' + ', '.join(store.changed_fields), flush=True)
         print(f'[collect resume] invalid_native={invalidated} synced_judgments={synced} reusable={store.count()} '
+              f'reusable_total={store.count(all_questions=True)} '
               f'judgments={store.judgment_counts()}', flush=True)
         print(f'[collect] opening corpus and retrieval index: {args.root}', flush=True)
         documents = open_documents(stack, args.root, index_metadata, threaded=True)
@@ -486,6 +487,7 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                     store.export(directory)
                     progress.tick(force=True, status='complete' if store.count() >= target_count else 'failed')
                     write_json(directory / 'summary.json', dict(completed=store.count(), target=target_count,
+                               completed_total=store.count(all_questions=True),
                                max_questions=max_questions, selected_question_count=len(rows),
                                available_questions=available_questions,
                                target_reached=store.count() >= target_count,

@@ -2,7 +2,7 @@
 
 BrowseComp-Plus 同轮多调用的协议、计数、停止条件和兼容策略统一见 [24 工具调用](24_browsecomp_tool_calls.md)。所有方法默认支持，无需单独开关。
 
-采集范围记录在 `collection.json.question_selection`：限定时保存选题策略、MAX_QUESTIONS 和题目哈希列表，全部题目时为 null（旧库缺字段同义）。jobs 和 summary.json 记录可用题数、所选题数和上限；progress.json 与 summary.json 的 unique_questions_this_run 记录本次不同题目数，重试不重复计数；state.sqlite 只加入所选题目，范围变化须新 PROFILE。规则见 [22 限定问题数](22_trajectory_collection.md#限定参与采集的问题数)。
+当前采集范围记录在 `collection.json.question_selection`：限定时保存选题策略、MAX_QUESTIONS 和题目哈希列表，全部题目时为 null（旧库缺字段同义）。jobs 和 summary.json 记录可用题数、所选题数和上限；progress.json 与 summary.json 的 unique_questions_this_run 记录本次不同题目数，重试不重复计数。同一 PROFILE 可调整范围，state.sqlite 增量加入所选题目并保留范围外历史，范围变化写入 identity_history。summary.json.completed 为当前范围内可复用数，completed_total 为全库可复用数；trajectories.jsonl/failures.jsonl 保留全库导出。规则见 [22 限定问题数](22_trajectory_collection.md#限定参与采集的问题数)。
 
 36/37 默认采用原生教师 → 当前文本协议学生：TEACHER_PROTOCOL=native，将 schema 放入 API tools，保存原始调用与本地执行记录，再统一转换为原有 official 学生文本。使用新 PROFILE=flash_native_tools_v3，MAX_RECOVERABLE_TOOL_ERRORS 必须为 0；旧文本采集需显式设 text 并恢复旧 PROFILE。完整参数、提示词、转换、归档和兼容操作集中见 [23 official 教师](23_official_teacher.md)。
 

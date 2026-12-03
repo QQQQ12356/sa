@@ -121,7 +121,7 @@ BM25 和 Qwen 只改变排序器，工具名称、结果包装和片段语义不
 | PROMPT_DATA | 空 | official 两模式保持为空，任务提示词由代码生成 |
 | TOKENIZER_PATH | /models/Qwen3-0.6B | 现有本地工具构造所需 tokenizer，不是远端 DeepSeek 或学生 tokenizer |
 | SNIPPET_TOKENIZER_PATH | /models/Qwen3-0.6B | 必需的搜索片段 tokenizer，每篇 512-token 截取使用它 |
-| MAX_QUESTIONS | 0 | 可由终端预先 export 覆盖；不同问题范围上限；0=全部，200=按题集顺序去重后的前200题。失败重试不扩展范围；改变范围须新 PROFILE |
+| MAX_QUESTIONS | 0 | 可由终端预先 export 覆盖；不同问题范围上限；0=全部，200=按题集顺序去重后的前200题。失败重试不扩展范围；同一 PROFILE 可调整范围并复用已有轨迹，范围外历史保留且不计入本次目标 |
 | TARGET_COUNT | 100 | 当前版本累计可复用完整轨迹目标，包括已正确和完整未校验，不含已判错，不得超过所选题数；首次建议改为 1–5 |
 | WORKERS | 8 | 同时处理的题数；每题历史独立，共享检索访问有锁 |
 | PROGRESS_INTERVAL | 10 | 心跳秒数，API 等待期间也输出进度 |

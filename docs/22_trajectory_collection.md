@@ -100,8 +100,8 @@ prepared manifest 保存 `native_system`、各 tokenizer 的 `native_encoding`�
 | `PROMPT_DATA` | 单一训练 system 的 prepared JSONL；original 必填，openseeker 可选；official 不使用此覆盖 |
 | `TOKENIZER_PATH` | 本地工具观测裁剪 tokenizer；不声称与远端 DeepSeek 分词完全一致 |
 | `SNIPPET_TOKENIZER_PATH` | official 必填的本地 Qwen3-0.6B tokenizer，用于官方片段语义及身份校验 |
-| `MAX_QUESTIONS` | 可参与采集的不同问题数上限，非负整数，默认 0=全部；正数按题集顺序取规范化去重后的前 N 题。范围在续收时固定，变更须新 PROFILE；失败和重试不会扩展到范围外 |
-| `TARGET_COUNT` | **该版本累计可复用完整轨迹目标数**，正整数：包含已正确及完整未校验题，不包含已判错题。不是本次增量或纯正确数量；不超过 MAX_QUESTIONS 选定的实际题数 |
+| `MAX_QUESTIONS` | 本次可参与采集的不同问题数上限，非负整数，默认 0=全部；正数按题集顺序取规范化去重后的前 N 题。同一 PROFILE 可调整范围并复用已有轨迹；失败和重试不会扩展到范围外 |
+| `TARGET_COUNT` | **当前题目范围内累计可复用完整轨迹目标数**，正整数：包含已正确及完整未校验题，不包含已判错题。不是本次增量或纯正确数量；不超过 MAX_QUESTIONS 选定的实际题数 |
 | `WORKERS` | 同时处理的问题数，正整数。每题独立消息和工具状态，远端生成并发；共享索引搜索通过锁串行，避免共享检索器状态冲突 |
 | `PROGRESS_INTERVAL` | 进度心跳秒数，正有限数，默认 10；即使所有题都在等待 API 也定时输出。完成一题时立即更新，可在同一版本续收时调整 |
 | `RETRY_FAILED` | true 时可重试历史采集失败和本地明确判错的题，并允许 QUESTION_RETRIES 控制本轮重试；false 只处理未开始及中断任务，且禁用本轮整题重试。已正确和完整未校验题始终跳过 |
@@ -134,7 +134,7 @@ DeepSeek 参数语义依据 [官方思考模式文档](https://api-docs.deepseek
 
 当前六个采集 SH 使用 `export SA_MAX_QUESTIONS="${SA_MAX_QUESTIONS:-0}"`，允许在启动前由终端设置该上限；未设置时默认 0。旧脚本写死 `export SA_MAX_QUESTIONS='0'` 会覆盖终端的 export，因此需要更新脚本并重启采集进程；已运行进程不会读取后续修改。其他参数仍以 SH 中设置为准。
 
-例如要确保不同题目最多 100 道，先在 SH 中选择新的 PROFILE、确认 TARGET_COUNT<=100，再运行：
+例如要确保本次仅在前 100 道不同题内采集，先在 SH 中确认 TARGET_COUNT<=100，再运行；沿用已有 PROFILE 可复用该范围内已完成的轨迹：
 
 ```bash
 export SA_MAX_QUESTIONS='100'
@@ -154,9 +154,11 @@ export SA_TARGET_COUNT='100'
 
 例如所选 200 题中有 10 题失败，程序不会转而采集第 201–210 题以凑够目标。候选耗尽但目标未达到时，保存现有轨迹和失败记录并报告 target not reached。QUESTION_RETRIES 允许范围内同题多次尝试，因此 API 请求数、整题尝试次数可能超过 MAX_QUESTIONS；该参数限制的是不同问题数。
 
-progress.json 和 summary.json 的 unique_questions_this_run 是本次实际调度的不同题数；终端 questions_this_run 与它一致。finished/failed、attempts_this_run 和 requests 可因重试或多轮工具交互超过该值。数据库若含所声明范围外的问题，启动会拒绝继续并要求新 PROFILE。
+progress.json 和 summary.json 的 unique_questions_this_run 是本次实际调度的不同题数；终端 questions_this_run 与它一致。finished/failed、attempts_this_run 和 requests 可因重试或多轮工具交互超过该值。数据库可保留当前范围外的历史问题，但它们不参与本次调度、目标完成计数或 judgment_counts；再次扩大范围时可恢复使用。
 
-范围写入 collection.json.question_selection（含策略、上限及题目哈希列表），启动日志打印 available/selected/max_questions/target；jobs 与 summary.json 同时记录 available_questions、selected_question_count 和 max_questions。重复相同 PROFILE 时保持范围；变更上限或由全部改为子集须新 PROFILE，以免旧库范围外任务被计入或继续采集。旧库未记录范围时按全部题目兼容，MAX_QUESTIONS=0 可沿用。
+范围写入 collection.json.question_selection（含策略、上限及题目哈希列表），启动日志打印 available/selected/max_questions/target；jobs 与 summary.json 同时记录 available_questions、selected_question_count 和 max_questions。同一 PROFILE 支持扩大、缩小范围及切换到全部题目，范围变化写入 identity_history，已有结果和尝试历史按规范化问题哈希保留。旧库未记录范围也可直接切换到子集。题集/语料哈希、模式、system、教师协议或检索来源发生不兼容变化时仍须新 PROFILE。
+
+例如，保持原 PROFILE，把 MAX_QUESTIONS 从 100 调成 150：前 150 题中已正确或完整未校验的轨迹直接复用，只调度尚未完成的题；失败和已判错题仍按 RETRY_FAILED 控制重试。若从全部题目缩到前 150 题，范围外轨迹保留但不计入当前 TARGET_COUNT。summary.json.completed 与启动日志 reusable 是当前范围的可复用数；summary.json.completed_total 与日志 reusable_total 是全库可复用数。trajectories.jsonl 和 failures.jsonl 仍导出全库当前结果，包含范围外历史记录；后续 judge 也会评判全库导出的完整轨迹。保留历史意味着全库导出行数可以超过当前 MAX_QUESTIONS。
 
 ### 3.1 official / official-read 的调用错误恢复
 

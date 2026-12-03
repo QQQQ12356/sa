@@ -31,7 +31,8 @@ export SA_SNIPPET_TOKENIZER_PATH='/models/Qwen3-0.6B'
 # TARGET_COUNT：累计可复用完整轨迹数（已正确 + 未校验，不含已判错）；不是纯正确数；增大可续收。
 export SA_TARGET_COUNT='100'
 # 可参与采集的不同问题上限；0=全部，200=按题集顺序去重后的前200题。
-# TARGET_COUNT 不得超过所选题数；改变范围须新 PROFILE，重试不会扩展范围。
+# TARGET_COUNT 为当前范围内累计目标，不得超过所选题数；同一 PROFILE 可调整范围并复用旧轨迹。
+# 范围外历史保留但不计入目标、不调度；失败重试不会扩展范围。
 # 允许终端预先 export；未设置时使用默认 0。
 export SA_MAX_QUESTIONS="${SA_MAX_QUESTIONS:-0}"
 

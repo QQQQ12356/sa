@@ -79,8 +79,6 @@ class CollectionStore:
                 old = json.loads(previous[0])
                 required = ('source', 'mode', 'system')
                 conflicts = [key for key in required if old.get(key) != identity.get(key)]
-                if old.get('question_selection') != identity.get('question_selection'):
-                    conflicts.append('question_selection')
                 if old.get('teacher_protocol', 'text') != identity.get('teacher_protocol', 'text'):
                     conflicts.append('teacher_protocol')
                 if old.get('native_teacher') != identity.get('native_teacher'):
@@ -98,11 +96,14 @@ class CollectionStore:
                 self.changed_fields = [key for key in sorted(old.keys() | identity.keys())
                                        if old.get(key) != identity.get(key)]
             selection = identity.get('question_selection')
+            # The persistent pool retains every past question and attempt. Only
+            # this connection's active selection controls scheduling and targets.
+            self.selection_condition = '1'
             if selection is not None:
-                allowed = set(selection['question_keys'])
-                existing = {row[0] for row in self.db.execute('SELECT key FROM questions')}
-                if existing - allowed:
-                    raise ValueError('collection contains questions outside MAX_QUESTIONS selection; use a new PROFILE')
+                self.db.execute('CREATE TEMP TABLE active_questions (key TEXT PRIMARY KEY)')
+                self.db.executemany('INSERT OR IGNORE INTO active_questions VALUES (?)',
+                                    ((key,) for key in selection['question_keys']))
+                self.selection_condition = 'key IN (SELECT key FROM active_questions)'
             # Schema migration keeps completed rows and question hashes in place.
             columns = {row[1] for row in self.db.execute('PRAGMA table_info(questions)')}
             if 'verdict' not in columns:
@@ -143,9 +144,11 @@ class CollectionStore:
             ((question_key(r['query']), json.dumps(r, ensure_ascii=False), 'pending') for r in rows))
         self.db.commit()
 
-    def count(self):
+    def count(self, *, all_questions=False):
         # An unjudged complete trajectory is reused until the local judge rejects it.
-        return self.db.execute("SELECT count(*) FROM questions WHERE status='completed' AND COALESCE(verdict,1)=1").fetchone()[0]
+        scope = '1' if all_questions else self.selection_condition
+        return self.db.execute("SELECT count(*) FROM questions WHERE status='completed' "
+                               f'AND COALESCE(verdict,1)=1 AND {scope}').fetchone()[0]
 
     def invalidate_browser_rows(self):
         """Retain old attempts, but let invalid native archives be collected again."""
@@ -168,18 +171,21 @@ class CollectionStore:
         return changed
 
     def judgment_counts(self):
-        counts = dict(self.db.execute("SELECT COALESCE(verdict,-1),count(*) FROM questions WHERE status='completed' GROUP BY verdict"))
+        counts = dict(self.db.execute("SELECT COALESCE(verdict,-1),count(*) FROM questions "
+                                     f"WHERE status='completed' AND {self.selection_condition} GROUP BY verdict"))
         return dict(correct=counts.get(1, 0), incorrect=counts.get(0, 0), unjudged=counts.get(-1, 0))
 
     def candidates(self, retry_failed):
         condition = "status IN ('pending','interrupted')"
         if retry_failed:
             condition += " OR status='failed' OR (status='completed' AND verdict=0)"
-        return self.db.execute('SELECT key,question FROM questions WHERE ' + condition + ' ORDER BY rowid').fetchall()
+        return self.db.execute(f'SELECT key,question FROM questions WHERE ({condition}) '
+                               f'AND {self.selection_condition} ORDER BY rowid').fetchall()
 
     def claim(self, key):
-        cursor = self.db.execute("""UPDATE questions SET status='running', attempts=attempts+1, verdict=NULL
-            WHERE key=? AND NOT(status='completed' AND COALESCE(verdict,1)=1)""", (key,))
+        cursor = self.db.execute(f"""UPDATE questions SET status='running', attempts=attempts+1, verdict=NULL
+            WHERE key=? AND {self.selection_condition}
+            AND NOT(status='completed' AND COALESCE(verdict,1)=1)""", (key,))
         self.db.commit()
         return bool(cursor.rowcount)
 

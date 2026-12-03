@@ -14,6 +14,7 @@ import pytest
 
 from search_comp.experiments import trajectory_collection as tc
 from search_comp.experiments.collection_store import CollectionStore
+from search_comp.data.openseeker import question_key
 from search_comp.experiments.runtime import ROOT
 from search_comp.experiments.shell_config import launcher_defaults
 from search_comp.experiments.trajectory_entry import OFFICIAL_COLLECT_SCHEMA
@@ -89,9 +90,9 @@ def test_failures_retries_and_resume_never_expand_the_question_pool(collection):
     with pytest.raises(ValueError, match='target not reached'):
         tc.collect(**dict(options, retry_failed=False))
     assert len(attempted) == 6
-    with pytest.raises(ValueError, match='question_selection'):
-        tc.collect(**dict(options, max_questions=4))
-    assert len(attempted) == 6
+    with pytest.raises(ValueError, match='target not reached'):
+        tc.collect(**dict(options, max_questions=4, retry_failed=False))
+    assert attempted[6:] == ['3']
 
 
 def test_target_must_fit_the_pool_before_teacher_creation(collection):
@@ -102,14 +103,23 @@ def test_target_must_fit_the_pool_before_teacher_creation(collection):
     assert attempted == []
 
 
-def test_legacy_unlimited_store_can_resume_but_cannot_silently_become_limited(tmp_path):
+def test_legacy_unlimited_store_can_become_limited_without_losing_questions(tmp_path):
     filename = tmp_path / 'state.sqlite'
     identity = dict(mode='official-read', system='same')
     CollectionStore(filename, identity).close()
     CollectionStore(filename, dict(identity, question_selection=None)).close()
     _, _, selection = tc.select_questions(questions(830), 200)
-    with pytest.raises(ValueError, match='question_selection'):
-        CollectionStore(filename, dict(identity, question_selection=selection))
+    store = CollectionStore(filename, identity)
+    store.add(questions(830))
+    store.close()
+    store = CollectionStore(filename, dict(identity, question_selection=selection))
+    try:
+        assert len(store.candidates(False)) == 200
+        assert store.db.execute('SELECT count(*) FROM questions').fetchone()[0] == 830
+        assert 'question_selection' in store.changed_fields
+        assert len(store.history()) == 3
+    finally:
+        store.close()
 
 
 @pytest.mark.parametrize('retries', [0, 1])
@@ -128,15 +138,117 @@ def test_100_distinct_questions_is_a_hard_cap_even_if_every_attempt_fails(collec
         assert db.execute('SELECT count(*) FROM questions').fetchone()[0] == 100
 
 
-def test_surplus_database_questions_cannot_bypass_the_declared_selection(tmp_path):
+def test_surplus_database_questions_are_retained_but_cannot_be_claimed(tmp_path):
     _, _, selection = tc.select_questions(questions(830), 100)
     identity = dict(mode='official-read', system='same', question_selection=selection)
     filename = tmp_path / 'state.sqlite'
     store = CollectionStore(filename, identity)
     store.add(questions(101))
     store.close()
-    with pytest.raises(ValueError, match='outside MAX_QUESTIONS'):
-        CollectionStore(filename, identity)
+    store = CollectionStore(filename, identity)
+    try:
+        assert len(store.candidates(True)) == 100
+        assert not store.claim(question_key('Question 100?'))
+        assert store.db.execute('SELECT count(*) FROM questions').fetchone()[0] == 101
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize('initial_limit', [0, 4])
+def test_scope_changes_preserve_completed_results_attempts_and_history(tmp_path, initial_limit):
+    filename = tmp_path / 'state.sqlite'
+    _, _, selection = tc.select_questions(questions(5), initial_limit)
+    identity = dict(mode='official-read', system='same', question_selection=selection)
+    store = CollectionStore(filename, identity)
+    store.add(questions(5))
+    # Correct and unjudged rows are reusable; rejected rows remain retryable.
+    for i in (0, 2, 3):
+        key = question_key(f'Question {i}?')
+        assert store.claim(key)
+        store.finish(key, dict(id=str(i), status='completed'))
+    store.db.execute('UPDATE questions SET verdict=1 WHERE key=?', (question_key('Question 0?'),))
+    store.db.execute('UPDATE questions SET verdict=0 WHERE key=?', (question_key('Question 2?'),))
+    store.db.commit()
+    original = store.db.execute('SELECT * FROM questions ORDER BY rowid').fetchall()
+    attempts = store.db.execute('SELECT * FROM question_attempts ORDER BY key,attempt').fetchall()
+    store.close()
+
+    for limit, count, all_count, candidates, retry_candidates in [
+        (2, 1, 2, ['1'], ['1']),
+        (4, 2, 2, ['1'], ['1', '2']),
+        (0, 2, 2, ['1', '4'], ['1', '2', '4']),
+    ]:
+        _, _, selection = tc.select_questions(questions(5), limit)
+        store = CollectionStore(filename, dict(identity, question_selection=selection))
+        try:
+            store.add(questions(5))  # INSERT OR IGNORE must not reset old results.
+            assert store.count() == count
+            assert store.count(all_questions=True) == all_count
+            assert [json.loads(raw)['id'] for _, raw in store.candidates(False)] == candidates
+            assert [json.loads(raw)['id'] for _, raw in store.candidates(True)] == retry_candidates
+            assert store.judgment_counts() == dict(correct=1, incorrect=int(limit != 2), unjudged=int(limit != 2))
+            assert not store.claim(question_key('Question 0?'))
+            assert not store.claim(question_key('Question 3?'))
+            assert store.db.execute('SELECT * FROM questions ORDER BY rowid').fetchall() == original
+            assert store.db.execute('SELECT * FROM question_attempts ORDER BY key,attempt').fetchall() == attempts
+            store.export(tmp_path)
+            assert [json.loads(line)['id'] for line in (tmp_path / 'trajectories.jsonl').read_text().splitlines()] == ['0', '2', '3']
+        finally:
+            store.close()
+
+
+def test_collector_expands_and_shrinks_without_recollecting_completed_questions(collection, monkeypatch):
+    options, attempted, _, directory = collection
+
+    def complete(row, *args, **kwargs):
+        attempted.append(row['id'])
+        return dict(id=row['id'], status='completed')
+
+    monkeypatch.setattr(tc, 'collect_one', complete)
+    options.update(workers=1, max_questions=2, target_count=2)
+    tc.collect(**options)
+    assert attempted == ['0', '1']
+    tc.collect(**dict(options, max_questions=4, target_count=4))
+    assert attempted == ['0', '1', '2', '3']
+    tc.collect(**options)  # Range shrinks to two, retaining four archived rows.
+    assert attempted == ['0', '1', '2', '3']
+    summary = json.loads((directory / 'summary.json').read_text())
+    assert summary['completed'] == 2
+    assert summary['completed_total'] == 4
+    assert summary['attempts_this_run'] == 0
+    assert len((directory / 'trajectories.jsonl').read_text().splitlines()) == 4
+    tc.collect(**dict(options, max_questions=0, target_count=5))
+    assert attempted == ['0', '1', '2', '3', '4']
+    with sqlite3.connect(directory / 'state.sqlite') as db:
+        assert db.execute('SELECT attempts FROM questions ORDER BY rowid LIMIT 5').fetchall() == [(1,)] * 5
+        assert db.execute('SELECT count(*) FROM identity_history').fetchone()[0] == 3
+
+
+def test_outside_completions_do_not_satisfy_a_smaller_pool_target(collection, monkeypatch):
+    options, attempted, _, directory = collection
+
+    def complete(row, *args, **kwargs):
+        attempted.append(row['id'])
+        return dict(id=row['id'], status='completed')
+
+    def fail_inside(row, *args, **kwargs):
+        if int(row['id']) < 2:
+            attempted.append(row['id'])
+            return dict(id=row['id'], status='failed', error='test_failure')
+        return complete(row)
+
+    # First collect only outside the next run's range, after two failures.
+    monkeypatch.setattr(tc, 'collect_one', fail_inside)
+    tc.collect(**dict(options, max_questions=0, target_count=2, workers=1, question_retries=0))
+    assert attempted == ['0', '1', '2', '3']
+    monkeypatch.setattr(tc, 'collect_one', complete)
+    tc.collect(**dict(options, max_questions=2, target_count=2, workers=1))
+    assert attempted == ['0', '1', '2', '3', '0', '1']
+    summary = json.loads((directory / 'summary.json').read_text())
+    assert summary['completed'] == 2
+    assert summary['completed_total'] == 4
+    assert summary['attempts_this_run'] == 2
+    assert len((directory / 'trajectories.jsonl').read_text().splitlines()) == 4
 
 
 @pytest.mark.parametrize('name', ['34_collect_browsecomp_plus_original',
