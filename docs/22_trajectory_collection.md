@@ -4,6 +4,8 @@
 
 正式运行使用 Linux；Windows 可修改文件、执行不依赖模型的检查。先按 [10 环境](10_environment.md)、[20 数据](20_data.md)、[35 检索索引](35_browsecomp_plus_dense.md) 准备题集、语料、所选检索索引及本地 tokenizer。全部六种采集模式均可选 BM25 或 Qwen3-Embedding-8B，默认 BM25。采集复用现有索引校验，不自动下载语料、索引或模型，也不启动或调用远程裁判。
 
+文档分工：本文保留采集总流程、公共参数、39/40 和报告；[23 official 教师](23_official_teacher.md) 集中说明 36/37 的原生教师 → 文本学生、参数与版本兼容；[35 检索](35_browsecomp_plus_dense.md) 负责索引准备。36/37 默认 TEACHER_PROTOCOL=native；本页 3.1、3.2、3.4 中的手写调用与 v4 边界规则仅适用于显式 text 的旧兼容路径。
+
 ## 1. 模式与入口
 
 每个模式都有独立 SH/PY 入口。只修改 SH 中的参数，然后用 `bash 路径` 执行，不追加命令行参数。
@@ -13,15 +15,15 @@
 | qwen-native（浏览器） | `41_collect_browsecomp_plus_browser.sh` | DeepSeek 原生 function calling，接入 46 的 NativeBrowser，执行 browser.search/browser.open/browser.find，保留游标、行号和引用 |
 | original | `34_collect_browsecomp_plus_original.sh` | 从 `PROMPT_DATA` 读取已保留的原始 SFT system；搜索，禁用文档读取 |
 | original-read | `35_collect_browsecomp_plus_original_read.sh` | 同一原始 system；允许原始协议的文档读取工具 |
-| official | `36_collect_browsecomp_plus_official.sh` | 复用项目官方任务适配：单次 search、5 个 512-token 片段和三字段回答 |
-| official-read | `37_collect_browsecomp_plus_official_read.sh` | 官方任务适配，额外允许 get_document 返回全文 |
+| official | `36_collect_browsecomp_plus_official.sh` | 默认原生教师调用 search；学生仍为文本协议，5 个 512-token 片段和三字段回答 |
+| official-read | `37_collect_browsecomp_plus_official_read.sh` | 默认原生教师调用 search/get_document；全文读取，学生仍为文本协议，详见 23 |
 | openseeker | `38_collect_browsecomp_plus_openseeker.sh` | 复用训练提示词的本地语料能力适配，search/visit；可指定单一 `PROMPT_DATA`，留空用内置 Polar system |
 | 本地检验 | `39_judge_browsecomp_plus_trajectories.sh` | 独立模型判定答案语义正确性，保留 EM/F1 |
 | 训练准备 | `40_prepare_browsecomp_plus_trajectories.sh` | 只接受检验完整成功且指纹匹配的 verified.jsonl，计长、筛选、分组划分 |
 
 `official` 指项目现有的官方任务文字及工具语义适配，不表示运行了外部 Qwen-Agent。`original` 两种模式不改写保存的 system，模式之间只改变本地读工具的可用性；如果模型调用未启用工具，该题记录失败。`PROMPT_DATA` 只提供 system/tools，不把其中的示范答案带入生成。
 
-41 使用 DeepSeek 原生 `tools/tool_calls`，导出 `protocol=qwen-native-browser-v1` 的结构化消息；34–38 保留各自的文本调用协议和原有训练编码。两类入口均分开保存 API 历史与训练轨迹：`api_messages` 保留原始 `content`、`reasoning_content`，41 还保留原始 `tool_calls` 和关联调用 ID 的 `role=tool` 结果；下一轮只追加消息。41 的训练消息保留独立推理字段、点号名称的结构化调用和 tool 角色，交给 Qwen 原生模板编码，不手工追加工具说明或拼接 ChatML。原始响应另存 `api_responses`，训练转换不发回 API。
+36/37 默认使用 DeepSeek 原生 `tools/tool_calls`，经共享转换器导出当前 official 文本学生轨迹；参数、归档和兼容规则见 [23](23_official_teacher.md)。41 使用 DeepSeek 原生 `tools/tool_calls`，导出 `protocol=qwen-native-browser-v1` 的结构化消息；34/35/38 以及 36/37 的 text 路径沿用文本 API 调用；36/37 的学生轨迹保留原有文本协议和训练编码。两类入口均分开保存 API 历史与训练轨迹：`api_messages` 保留原始 `content`、`reasoning_content`，36/37 的 native 路径与 41 还保留原始 `tool_calls` 和关联调用 ID 的 `role=tool` 结果；下一轮只追加消息。41 的训练消息保留独立推理字段、点号名称的结构化调用和 tool 角色，交给 Qwen 原生模板编码，不手工追加工具说明或拼接 ChatML。原始响应另存 `api_responses`，训练转换不发回 API。
 
 ### 1.1 浏览器采集与 46 的对应关系
 
@@ -103,8 +105,9 @@ prepared manifest 保存 `native_system`、各 tokenizer 的 `native_encoding`�
 | `PROGRESS_INTERVAL` | 进度心跳秒数，正有限数，默认 10；即使所有题都在等待 API 也定时输出。完成一题时立即更新，可在同一版本续收时调整 |
 | `RETRY_FAILED` | true 时可重试历史采集失败和本地明确判错的题，并允许 QUESTION_RETRIES 控制本轮重试；false 只处理未开始及中断任务，且禁用本轮整题重试。已正确和完整未校验题始终跳过 |
 | `QUESTION_RETRIES` | 非负整数，默认 0。本次运行每题首次失败后额外完整执行的次数；2 表示本次最多 3 次尝试，成功即停止。仅 RETRY_FAILED=true 时生效 |
-| `MAX_RECOVERABLE_TOOL_ERRORS` | 单次整题尝试内允许追加的工具调用错误反馈总数，非负整数。36/37 默认 5；0 不追加恢复反馈，第一次违规即失败，但固定边界指引、严格协议和证据检查仍生效。仅 official/official-read 支持非零值；与 RETRY_FAILED 无关 |
+| `MAX_RECOVERABLE_TOOL_ERRORS` | 单次整题尝试内允许追加的工具调用错误反馈总数，非负整数。仅 36/37 的 text 路径可设非零；native 默认且必须 0。0 不追加恢复反馈，第一次违规即失败，但固定边界指引、严格协议和证据检查仍生效。仅 official/official-read 支持非零值；与 RETRY_FAILED 无关 |
 | `MAX_CONSECUTIVE_TOOL_ERRORS` | 正整数，默认 2。连续允许追加的错误反馈数，成功执行工具后清零；累计总数不清零。仅总数非零时生效，关闭恢复时仍须填写正整数 |
+| `TEACHER_PROTOCOL`（仅 36/37） | native（默认）使用原生教师、文本学生；text 使用旧文本采集。切换须新 PROFILE；native 必须 MAX_RECOVERABLE_TOOL_ERRORS=0，详见 [23](23_official_teacher.md) |
 | `TEACHER_URL` / `TEACHER_MODEL` | HTTPS API 基址和模型名，默认 DeepSeek 官方基址及 deepseek-flash |
 | `THINKING` | enabled 或 disabled，显式控制思考模式 |
 | `EFFORT` | low/high/max，思考强度；仅思考开启时有效 |
@@ -128,7 +131,7 @@ DeepSeek 参数语义依据 [官方思考模式文档](https://api-docs.deepseek
 
 ### 3.1 official / official-read 的调用错误恢复
 
-**适用范围。** 36/37 使用正文中的文本工具协议，不使用 API 原生 `tool_calls`。official 只允许 `search`，official-read 额外允许 `get_document`；每轮最多一个调用。两个入口默认启用恢复，总数为 5、连续上限为 2。34/35/38/41 的总数必须保持 0，原有行为不变。
+**适用范围。** 本节仅适用于 36/37 显式设置 `TEACHER_PROTOCOL=text` 的旧兼容路径；当前默认 native 不使用这些文本恢复规则。text 使用正文中的文本工具协议，不使用 API 原生 `tool_calls`。official 只允许 `search`，official-read 额外允许 `get_document`；每轮最多一个调用。text 路径可将总数设为 5、连续上限设为 2 以启用恢复；当前两个入口默认 native 且总数为 0。34/35/38/41 的总数必须保持 0，原有行为不变。
 
 **处理顺序。** 保存原始 API 响应及 assistant 输出 → 检查输出是否完整 → 解析调用 → 检查调用数量、名称和参数 → 执行工具。恢复开启时，下列错误在执行前被拒绝，整个错误轮次不执行任何工具，然后追加英文 `<tool_response>` 错误反馈，请模型遵循原始提示词并重新提交一个调用。不开启新的整题尝试，不修改 system，也不改写已有历史。
 
@@ -161,7 +164,7 @@ DeepSeek 参数语义依据 [官方思考模式文档](https://api-docs.deepseek
 
 ### 3.2 在旧 official-read 数据上启用或关闭恢复
 
-1. 保留现有采集目录、state.sqlite、judgments 和 PROFILE；保持题集、语料、模式与 system 一致。
+1. 先显式设置 `SA_TEACHER_PROTOCOL=text`；保留现有采集目录、state.sqlite、judgments 和 PROFILE；保持题集、语料、模式与 system 一致。
 2. 编辑原 `37_collect_browsecomp_plus_official_read.sh`，启用恢复时设置 `SA_MAX_RECOVERABLE_TOOL_ERRORS='5'`、`SA_MAX_CONSECUTIVE_TOOL_ERRORS='2'`；关闭恢复只需把前者改为 `'0'`。36 同理。
 3. 要重采旧失败题，保持 `SA_RETRY_FAILED='true'`。`SA_QUESTION_RETRIES='0'` 仍允许本轮每题首次尝试中的调用恢复，只是不额外从头重跑整题。
 4. 在 Linux 执行原 SH。配置与代码变更记入 identity_history.json 和数据库版本历史，不要求更换 PROFILE。已正确和完整未校验题继续跳过；旧失败/已判错题按现有规则重采。正在运行的进程需停止后重新启动，才能加载新代码和参数。
@@ -198,6 +201,8 @@ export SA_VERIFY_INDEX='true'
 全部模式的 collection.json、identity_history.json 和 jobs/*/job.json 保存五项检索配置；index 保存实际检索来源，包括向量清单及绑定的模型身份。每条轨迹的 collection_revision 关联生成时的配置。续收拒绝 BM25/向量切换，以及 BM25 ranking 或 vector_index 来源元数据变化，即使目录路径未变；报错要求恢复原配置或使用新 PROFILE。设备或哈希校验开关改变会记录配置历史，实际来源保持一致时允许续收。检索器不变的旧完整轨迹和判分继续复用。
 
 ### 3.4 教师 system 边界指引、API 前缀和训练导出
+
+本节仅适用于 `TEACHER_PROTOCOL=text`。native 教师提示词和统一转换见 [23](23_official_teacher.md)。
 
 36/37 自动把固定英文边界规则追加到**教师 API 专用的 system**，无需新增 SH 参数；训练与评测共用的原始 system 生成函数保持不变。34/35/38/41 不加入这些规则。指引规定每轮最多一个调用、调用后立即结束、只允许环境返回结果、禁止混合协议、只依据真实证据、收到拒绝后直接修正、最终遵守原回答格式；同时要求将规则作为默认约束静默执行，不确认、复述或在推理/答案中讨论。完整英文文本在 `search_comp/data/official_collection.py` 的 BOUNDARY_RULES 中集中维护。
 
@@ -269,7 +274,7 @@ QUESTION_RETRIES 是本次启动的额外尝试上限，重新运行脚本会重
 3. 不将 Qwen 模板生成的文本或规范化后的点号调用发回 API；新工具结果先按共享上下文策略处理再追加，此后不重排、摘要、裁剪或替换旧历史。超出预算记失败，保留部分轨迹。
 4. HTTP 传输重试复用完全相同的序列化请求体；整题重试重新从同一初始前缀开始。没有额外付费预热、KV 句柄或虚构的缓存开关。
 
-服务端缓存默认开启，能否命中取决于已持久化的相同前缀；并发首轮请求、缓存尚未写入或过期都会影响效果。稳定前缀为跨题共享 system/tools 及同题多轮历史提供复用条件，不能保证每次命中或固定命中率。依据 [DeepSeek 缓存规则](https://api-docs.deepseek.com/guides/kv_cache/)，以响应 usage 为准，不用本地字符串相同替代真实命中统计。34–38 同样只追加原始历史，但没有原生 tools 时，服务端不会把旧 reasoning 拼入上下文。
+服务端缓存默认开启，能否命中取决于已持久化的相同前缀；并发首轮请求、缓存尚未写入或过期都会影响效果。稳定前缀为跨题共享 system/tools 及同题多轮历史提供复用条件，不能保证每次命中或固定命中率。依据 [DeepSeek 缓存规则](https://api-docs.deepseek.com/guides/kv_cache/)，以响应 usage 为准，不用本地字符串相同替代真实命中统计。34/35/38 及 36/37 的 text 路径只追加原始历史，但没有原生 tools 时，服务端不会把旧 reasoning 拼入上下文；36/37 默认 native 必须回传历史 reasoning，详见 [23](23_official_teacher.md)。
 
 | 用量字段 | 含义 |
 |---|---|
@@ -314,6 +319,8 @@ QUESTION_RETRIES 是本次启动的额外尝试上限，重新运行脚本会重
 
 浏览器 qwen-native 模式使用 Plain/Beacon 的 **46**；official 两模式使用 48，original 两模式使用 49；official/original 的 `ALLOW_VISIT` 必须与训练模式一致，程序会检查。openseeker 使用对应训练提示词路径。跨协议对照须标明差异；各模式分别准备及训练，40 拒绝混合模式输入。
 
+36/37 新原生采集使用新 PROFILE，39 的 COLLECTION_DIR 和 40 的 INPUTS/PROFILE 须指向实际 official 数据；不要沿用默认浏览器目录。
+
 ## 7. 核心产物与检查
 
 | 相对采集目录 | 内容 |
@@ -330,7 +337,7 @@ QUESTION_RETRIES 是本次启动的额外尝试上限，重新运行脚本会重
 CPU 回归检查：
 
 ```bash
-python -m pytest -q tests/test_official_boundaries.py tests/test_collection_retrieval.py tests/test_tool_call_recovery.py tests/test_qwen_native_data.py tests/test_browser_collection.py tests/test_trajectory_collection.py tests/test_experiment_contracts.py \
+python -m pytest -q tests/test_official_native_teacher.py tests/test_official_boundaries.py tests/test_collection_retrieval.py tests/test_tool_call_recovery.py tests/test_qwen_native_data.py tests/test_browser_collection.py tests/test_trajectory_collection.py tests/test_experiment_contracts.py \
   tests/test_shell_config.py tests/test_browsecomp_official_task.py tests/test_original_sft_inference.py \
   tests/test_baseline_protocols.py tests/test_render_dataset_html.py
 ```

@@ -1,8 +1,6 @@
 # 60 脚本参数与修改手册
 
-36/37 的 `MAX_RECOVERABLE_TOOL_ERRORS` 为单次整题尝试最多反馈次数（默认 5，0 关闭反馈并在第一次违规时失败）；`MAX_CONSECUTIVE_TOOL_ERRORS` 为连续反馈上限（默认 2，成功执行工具后清零）。0 不关闭强制的严格协议和真实证据校验。非零恢复仅适用于 official/official-read；其他入口保持 0。它们与 HTTP 的 ATTEMPTS、整题的 QUESTION_RETRIES 分别计数，完整规则见 [22 调用错误恢复](22_trajectory_collection.md#31-official--official-read-的调用错误恢复)。
-
-36/37 自动将边界规则追加到教师 API 专用 system（当前 v4，特别强调 mixed_tool_protocol 的唯一合法格式和禁止标记），训练/评测原始 system 不变；不新增 SH 参数，也不逐轮改写。api_messages 保存实际合成 system，messages 保存原始 system，归档记录规则及教师 system 哈希。旧 v1 user/v2-v3 system 指引按原始文本读取，不自动迁移或重采。固定前缀不保证命中率不变，对比版本应使用新 PROFILE。详细定义集中见 [22 教师 system 边界指引](22_trajectory_collection.md#34-教师-system-边界指引api-前缀和训练导出)。
+36/37 默认采用原生教师 → 当前文本协议学生：TEACHER_PROTOCOL=native，将 schema 放入 API tools，保存原始调用与本地执行记录，再统一转换为原有 official 学生文本。使用新 PROFILE=flash_native_tools_v1，MAX_RECOVERABLE_TOOL_ERRORS 必须为 0；旧文本采集需显式设 text 并恢复旧 PROFILE。完整参数、提示词、转换、归档和兼容操作集中见 [23 official 教师](23_official_teacher.md)。
 
 `scripts/data/sh/34`–`38`、`41` 的完整采集参数表统一维护在 [22 轨迹采集与本地校验](22_trajectory_collection.md#3-采集参数)。六种模式均支持顶层 `SA_RETRIEVER=bm25|qwen3-embedding-8b`，以及 `SA_VECTOR_INDEX_DIR`、`SA_EMBEDDING_MODEL_PATH`、`SA_EMBEDDING_DEVICE`、`SA_VERIFY_INDEX`；向量模式两个路径必填。采集与评测参数前缀不同，配置示例和续收边界见 [22 全模式检索配置](22_trajectory_collection.md#33-全部模式选择-bm25-或-qwen3-embedding-8b)，索引准备见 [35 检索手册](35_browsecomp_plus_dense.md)。39 检验、40 训练准备不加载检索器。41 另提供日期参数，使用固定 baseline 浏览器提示词和原生调用，不提供旧工具的 tokenizer/片段裁剪参数。Plain/Beacon 的 `DATASET_NAME` 支持 `browsecomp-plus-deepseek-trajectories`，须配套该来源 prepared 目录。
 

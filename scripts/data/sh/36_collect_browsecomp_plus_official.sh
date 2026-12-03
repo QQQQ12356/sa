@@ -12,7 +12,7 @@ cd -- "$PROJECT_ROOT"
 export HF_HUB_OFFLINE=1
 
 # PROFILE：采集版本名；原目录自动续收。代码/采样/预算变化记录历史；模式、system、题集/语料或检索来源变化需新版本。
-export SA_PROFILE='flash_s42'
+export SA_PROFILE='flash_native_tools_v1'
 
 # BENCHMARK_DIR：31 脚本准备的题集与本地 BM25 索引根目录。
 export SA_BENCHMARK_DIR='artifacts/benchmarks/browsecomp-plus/v1'
@@ -35,11 +35,10 @@ export SA_WORKERS='8'
 # PROGRESS_INTERVAL：进度心跳秒数；API 等待时也显示完成数、在途题目、耗时、ETA 和缓存用量。
 export SA_PROGRESS_INTERVAL='10'
 
-# API 历史逐轮只追加，原始 content/reasoning_content 不改写；DeepSeek 自动复用前缀缓存。
-# 教师 system 自动追加固定边界规则（v4），首要声明 DSML IS FORBIDDEN；训练/评测仍用原始 system。
-# 旧 v1 user/v2-v3 system 指引按版本读取，不重写；对比版本请使用新 PROFILE。
-# 严格拒绝自写工具结果/混合协议；最终须有真实搜索，数字引用须来自工具观测。
-# 无需缓存开关；命中量以服务端 usage 为准，不能保证每次请求全部命中。
+# 教师使用原生 tools；学生保持原有文本协议。详细契约见 docs/23_official_teacher.md。
+# native：结构化 tool_calls + role=tool；text：兼容旧采集。切换必须新建 PROFILE。
+export SA_TEACHER_PROTOCOL='native'
+# API 原始历史与执行记录独立保留；共享转换器生成学生 messages，转换结果不回传教师。
 
 # RETRY_FAILED：是否重试采集失败及已判错题；正确和完整未校验题始终跳过。false 也禁用本轮整题重试。
 export SA_RETRY_FAILED='true'
@@ -48,8 +47,8 @@ export SA_RETRY_FAILED='true'
 # 每次重试从该题初始提示词开始，重新执行工具；与下方单次 HTTP 请求的 ATTEMPTS 独立，会增加 API 消耗。
 export SA_QUESTION_RETRIES='0'
 
-# 单题错误反馈总数；0 首次违规即失败，严格协议/证据检查始终生效。
-export SA_MAX_RECOVERABLE_TOOL_ERRORS='5'
+# native 必须为 0：协议/参数错误直接保存失败；text 可设置非零以启用旧恢复。
+export SA_MAX_RECOVERABLE_TOOL_ERRORS='0'
 # 连续错误反馈上限；成功执行工具后清零，仅恢复开启时生效。
 export SA_MAX_CONSECUTIVE_TOOL_ERRORS='2'
 

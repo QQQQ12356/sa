@@ -1,0 +1,103 @@
+"""Collect native official tools while retaining the existing text student contract."""
+import copy
+import json
+import re
+
+from search_comp.data.collected import SOURCE
+from search_comp.data.official_native import (
+    API_HISTORY_VERSION, CONVERSION_VERSION, TEACHER_SYSTEM, api_tools, native_call, student_messages,
+)
+from search_comp.data.browsecomp_plus_official import task_prompt
+from search_comp.data.openseeker import VERSION, question_key, validate
+from search_comp.offline.browsecomp_plus import extract_exact_answer
+from .collection_progress import UsageCounter
+
+
+def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_tokens,
+                max_history_chars, progress=None):
+    allow_read = args.allow_visit
+    from search_comp.data.browsecomp_plus_official import system_prompt
+    if system != system_prompt(allow_read):
+        raise ValueError('official_student_system_mismatch')
+    history = [dict(role='system', content=TEACHER_SYSTEM),
+               dict(role='user', content=task_prompt(row['query'], allow_read))]
+    result = dict(id=str(row['id']), benchmark_question_id=str(row['id']), source=SOURCE,
+                  protocol=VERSION, call_protocol='research-original', system_prompt_mode=args.collection_mode,
+                  question=row['query'], query=row['query'], original_question=row['query'],
+                  question_id=question_key(row['query']), answer=row['answer'], status='failed',
+                  final_response='', prediction='', correctness=None, generated_tokens=0,
+                  api_messages=history, api_responses=[], api_tools=api_tools(allow_read),
+                  api_history_version=API_HISTORY_VERSION, conversion_version=CONVERSION_VERSION,
+                  tool_executions=[])
+    usage, seen = UsageCounter(), set()
+
+    def report(event, **fields):
+        if progress:
+            progress(event, **fields)
+
+    try:
+        for turn in range(1, max_turns + 1):
+            remaining = max_total_tokens - result['generated_tokens']
+            if remaining <= 0:
+                raise ValueError('generation_token_limit')
+            if sum(len(json.dumps(m, ensure_ascii=False)) for m in history) > max_history_chars:
+                raise ValueError('history_character_limit')
+            report('api', turn=turn)
+            response = teacher(history, remaining)
+            result['api_responses'].append(copy.deepcopy(response))
+            usage.add(response.get('usage'))
+            report('response', turn=turn, usage=response.get('usage'))
+            choice = response['choices'][0]
+            message = copy.deepcopy(choice['message'])
+            # Preserve original content/reasoning/IDs; training serialization never enters this history.
+            history.append(dict(message, role='assistant'))
+            tokens = response['usage']['completion_tokens']
+            if type(tokens) is not int or tokens < 0:
+                raise ValueError('invalid_token_usage')
+            result['generated_tokens'] += tokens
+            if choice['finish_reason'] not in {'stop', 'tool_calls'}:
+                raise ValueError('incomplete_generation')
+            call = native_call(message, allow_read)
+            if bool(call) != (choice['finish_reason'] == 'tool_calls'):
+                raise ValueError('invalid_official_finish_reason')
+            if call:
+                if call['id'] in seen:
+                    raise ValueError('duplicate_official_call_id')
+                seen.add(call['id'])
+                if sum(tools.counts.values()) + 1 > tools.max_calls:
+                    raise ValueError('tool_budget')
+                report('tools', turn=turn)
+                observations = tools.execute([call['function']])
+                if len(observations) != 1:
+                    raise ValueError('invalid_official_tool_result')
+                wrapped = observations[0]['content']
+                match = re.fullmatch(r'<tool_response>(.*)</tool_response>', wrapped, re.S)
+                if not match:
+                    raise ValueError('invalid_official_tool_result')
+                body = match[1]
+                json.loads(body)
+                result['tool_executions'].append(dict(tool_call_id=call['id'], **call['function'], result=body))
+                history.append(dict(role='tool', tool_call_id=call['id'], content=body))
+                report('tools_done', turn=turn)
+                continue
+            content = message.get('content') or ''
+            if not all(re.search(r'^\s*(?:\*\*)?' + field + r'(?:\*\*)?\s*:', content, re.M | re.I)
+                       for field in ('Explanation', 'Exact Answer', 'Confidence')):
+                continue
+            answer = extract_exact_answer(content)
+            if not answer:
+                raise ValueError('empty_final_answer')
+            result.update(final_response=content, prediction=answer)
+            result['messages'] = student_messages(result)
+            validate(result)
+            result['status'] = 'completed'
+            break
+        else:
+            raise ValueError('turn_limit')
+    except Exception as error:
+        result.update(status='failed', error_type=type(error).__name__,
+                      error=str(error) if type(error) is ValueError and str(error).replace('_', '').isalnum() else 'collection_error')
+    result.setdefault('messages', [dict(role='system', content=system), copy.deepcopy(history[1])])
+    result.update(usage=usage.snapshot(), retrieved_docids=sorted(tools.retrieved), visited_docids=sorted(tools.visited),
+                  tool_call_counts=dict(tools.counts), retrieval_trace=tools.trace)
+    return result

@@ -35,6 +35,8 @@ COLLECT_SCHEMA = {'PROFILE': {'env': 'SA_PROFILE', 'type': 'str'},
  'TOOL_COUNT': {'env': 'SA_TOOL_COUNT', 'type': 'int'},
  'ENVIRONMENT__HF_HUB_OFFLINE': {'env': 'HF_HUB_OFFLINE', 'type': 'str'}}
 
+OFFICIAL_COLLECT_SCHEMA = dict(COLLECT_SCHEMA, TEACHER_PROTOCOL={'env': 'SA_TEACHER_PROTOCOL', 'type': 'str'})
+
 BROWSER_COLLECT_SCHEMA = {key: value for key, value in COLLECT_SCHEMA.items()
                           if key not in {'PROMPT_DATA', 'TOKENIZER_PATH', 'SNIPPET_TOKENIZER_PATH',
                                          'SNIPPET_TOKENS', 'READ_TOKENS'}}

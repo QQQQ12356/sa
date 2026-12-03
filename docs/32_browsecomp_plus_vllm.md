@@ -1,5 +1,7 @@
 # 32 BrowseComp-Plus：Baseline、Plain 与 Beacon
 
+36/37 的 official/official-read 现默认使用原生教师采集，再转换为原有文本学生协议；训练编码和对应 official 评测入口保持一致，不改用 46 浏览器协议。配置与转换契约见 [23 official 教师](23_official_teacher.md)。
+
 DeepSeek 浏览器轨迹使用 `scripts/data/sh/41_collect_browsecomp_plus_browser.sh` 采集，再经 39 检验和 40 准备 `qwen-native-browser-v1` 数据。41 的 API system 与 baseline 46 共用，使用原生 function calling 接入同一 NativeBrowser；训练与 46 共用 Qwen 模板和长观测策略，逐轮检查 token 前缀一致。新协议训练后的 Plain/Beacon 必须使用 46、OBSERVATION_WINDOW=0；空 PROMPT_DATE 继承训练数据日期，显式日期、题集路径、检索配置、轮次或工具预算不一致会报错，检查点 tokenizer 也需匹配。Baseline 手动填写相同配置。教师 API 与 Qwen 的传输差异、迁移和缓存规则见 [22 浏览器协议](22_trajectory_collection.md#11-浏览器采集与-46-的对应关系)。
 
 若训练来源为 `browsecomp-plus-deepseek-trajectories`，程序强制 `OVERLAP=filter` 排除实际训练题；official/original 的读取能力必须与训练模式匹配。测试题采集后的成绩口径及入口选择见 [22 轨迹采集与校验](22_trajectory_collection.md#6-训练与独立评测隔离)。

@@ -102,6 +102,8 @@ def validate_official_collection(row, skipped):
     if (row.get('source') != SOURCE
             or row.get('system_prompt_mode') not in {'official', 'official-read'}):
         return
+    from .official_native import from_api
+    from_api(row)
     messages = row['messages']
     version = row.get('tool_boundary_rules_version')
     if version is not None:

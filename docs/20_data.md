@@ -2,9 +2,7 @@
 
 教师轨迹来源 `browsecomp-plus-deepseek-trajectories` 的完整流程见 [22 轨迹采集与校验](22_trajectory_collection.md)：41 采集与 46 对齐的 search/open/find 浏览器轨迹；34–38 采集其他协议；六种采集模式均可选择 BM25 或 Qwen3-Embedding-8B；39 本地检验；40 计长和划分。索引和模型准备见 [35 检索手册](35_browsecomp_plus_dense.md)。切换检索器或索引来源须新建采集 PROFILE；原 BM25 数据保持默认设置即可续收。该来源与上游 browsecomp-sft 分开保存，不能互换数据身份。
 
-36/37 的 official/official-read 默认允许有限次工具调用错误反馈，`MAX_RECOVERABLE_TOOL_ERRORS=0` 关闭反馈并在首次违规时失败。可沿用原 PROFILE 与状态库续收。修正成功的轨迹可以判分，但 40 会明确过滤含错误反馈的样本，防止监督非法调用；参数、错误范围、续收步骤和过滤原因统一见 [22 调用错误恢复](22_trajectory_collection.md#31-official--official-read-的调用错误恢复)。
-
-36/37 将固定工具边界规则追加到教师专用 system（当前 v4，强化 mixed_tool_protocol 约束）；训练 messages 和评测继续使用原始 system。旧 v1 user/v2-v3 system 指引按原始文本保留与校验；严格协议和真实搜索/数字引用校验在恢复次数为 0 时也生效，并在 39/40 重新检查。旧状态库和 prepared 文件不自动重写。输入差异、版本兼容和对比要求见 [22 教师 system 指引](22_trajectory_collection.md#34-教师-system-边界指引api-前缀和训练导出)。
+36/37 默认采用原生教师 → 当前文本协议学生：TEACHER_PROTOCOL=native，将 schema 放入 API tools，保存原始调用与本地执行记录，再统一转换为原有 official 学生文本。使用新 PROFILE=flash_native_tools_v1，MAX_RECOVERABLE_TOOL_ERRORS 必须为 0；旧文本采集需显式设 text 并恢复旧 PROFILE。完整参数、提示词、转换、归档和兼容操作集中见 [23 official 教师](23_official_teacher.md)。
 
 本文字段名称表示逻辑参数：SH 中普通变量加 `SA_` 前缀，例如 `MODEL_PATH` 对应 `SA_MODEL_PATH`；嵌套键用双下划线，例如 `TRAINING.max_length` 对应 `SA_TRAINING__MAX_LENGTH`。环境变量如 `HF_ENDPOINT` 不加前缀。实际可编辑名称、类型与默认值见 [60 参数](60_parameters.md)。
 

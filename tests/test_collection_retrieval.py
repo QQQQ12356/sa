@@ -11,7 +11,7 @@ from search_comp.experiments import trajectory_collection as tc
 from search_comp.experiments.collection_store import CollectionStore
 from search_comp.experiments.runtime import ROOT
 from search_comp.experiments.shell_config import launcher_defaults
-from search_comp.experiments.trajectory_entry import BROWSER_COLLECT_SCHEMA, COLLECT_SCHEMA
+from search_comp.experiments.trajectory_entry import BROWSER_COLLECT_SCHEMA, COLLECT_SCHEMA, OFFICIAL_COLLECT_SCHEMA
 
 
 LAUNCHERS = {
@@ -53,6 +53,8 @@ class Ranker:
 
 def settings(mode):
     schema = BROWSER_COLLECT_SCHEMA if mode == 'qwen-native' else COLLECT_SCHEMA
+    if mode.startswith('official'):
+        schema = OFFICIAL_COLLECT_SCHEMA
     launcher = ROOT / 'scripts/data/sh' / (LAUNCHERS[mode] + '.sh')
     values = launcher_defaults(launcher, schema)
     assert values['RETRIEVER'] == 'bm25'
@@ -94,6 +96,10 @@ def test_all_launchers_route_search_and_archive_retrieval(tmp_path, mode, retrie
                 message.update(content='', tool_calls=[dict(id='c1', type='function', function=dict(
                     name='browser_search', arguments=json.dumps(dict(query='France'))))])
                 finish = 'tool_calls'
+            elif mode.startswith('official'):
+                message.update(content=None, tool_calls=[dict(id='c1', type='function', function=dict(
+                    name='search', arguments=json.dumps(dict(query='France'))))])
+                finish = 'tool_calls'
             else:
                 query = ['France'] if mode == 'openseeker' else 'France'
                 message['content'] = '<tool_call>' + json.dumps(dict(
@@ -115,8 +121,10 @@ def test_all_launchers_route_search_and_archive_retrieval(tmp_path, mode, retrie
         verify = stack.enter_context(patch.object(backend, 'verify_index', return_value=metadata))
         stack.enter_context(patch.object(backend, 'prepared_questions', return_value=(
             [dict(id='q1', query='Capital of France?', answer='Paris')], {})))
-        stack.enter_context(patch.object(backend, 'agent_prompt', return_value=(
-            system_prompt('2026-12-02') if native else 'fixed system', 'fixture')))
+        from search_comp.data.browsecomp_plus_official import system_prompt as official_system
+        prompt = (system_prompt('2026-12-02') if native else
+                  official_system(mode.endswith('-read')) if mode.startswith('official') else 'fixed system')
+        stack.enter_context(patch.object(backend, 'agent_prompt', return_value=(prompt, 'fixture')))
         stack.enter_context(patch.object(backend, 'load_snippet_tokenizer', return_value=Tokenizer()))
         stack.enter_context(patch.object(backend, 'open_documents', return_value=ranker))
         dense = stack.enter_context(patch.object(backend, 'DenseIndex', return_value=ranker))
@@ -144,10 +152,11 @@ def test_all_launchers_route_search_and_archive_retrieval(tmp_path, mode, retrie
     assert identity['retriever'] == retriever and identity['index'] == metadata
     assert identity['embedding_device'] == 'cpu' and identity['verify_index'] is False
     if mode in {'official', 'official-read'}:
-        from search_comp.data.official_collection import boundary_identity, teacher_system_message
+        from search_comp.data.official_native import TEACHER_SYSTEM, api_tools
 
-        assert identity['tool_boundary_rules'] == boundary_identity(identity['system'])
-        assert record['api_messages'][0] == teacher_system_message(identity['system'])
+        assert identity['teacher_protocol'] == 'native'
+        assert identity['native_teacher'] == dict(system=TEACHER_SYSTEM, tools=api_tools(mode.endswith('-read')))
+        assert record['api_messages'][0]['content'] == TEACHER_SYSTEM
         assert record['messages'][1] == record['api_messages'][1]
     else:
         assert 'tool_boundary_rules' not in identity

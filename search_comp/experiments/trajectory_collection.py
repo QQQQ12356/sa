@@ -78,6 +78,11 @@ class TeacherClient:
 
 def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_tokens, max_history_chars,
                 progress=None, max_recoverable_tool_errors=0, max_consecutive_tool_errors=2):
+    if getattr(args, 'teacher_protocol', 'text') == 'native':
+        from .official_teacher import collect_one as collect_official
+        return collect_official(row, system, args, teacher, tools, max_turns=max_turns,
+                                max_total_tokens=max_total_tokens, max_history_chars=max_history_chars,
+                                progress=progress)
     from search_comp.evaluation.tool_agent import extract_response
     from search_comp.offline.browsecomp_plus import extract_exact_answer
     from search_comp.workflows.offline_benchmark import evaluation_messages
@@ -246,8 +251,15 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
             timeout, attempts, topk, snippet_tokens, read_tokens, tool_count, environment,
             progress_interval=10, question_retries=0, prompt_date=None, retriever='bm25',
             vector_index_dir=None, embedding_model_path=None, embedding_device='cuda:0', verify_index=True,
-            max_recoverable_tool_errors=0, max_consecutive_tool_errors=2):
+            max_recoverable_tool_errors=0, max_consecutive_tool_errors=2, teacher_protocol='text'):
     configure(environment)
+    if teacher_protocol not in {'text', 'native'}:
+        raise ValueError('TEACHER_PROTOCOL must be text or native')
+    official_native = teacher_protocol == 'native'
+    if official_native and mode not in {'official', 'official-read'}:
+        raise ValueError('native teacher selection is only supported for official/official-read')
+    if official_native and max_recoverable_tool_errors:
+        raise ValueError('native official teachers require MAX_RECOVERABLE_TOOL_ERRORS=0')
     if mode not in MODES:
         raise ValueError('unknown collection mode')
     if type(max_recoverable_tool_errors) is not int or max_recoverable_tool_errors < 0:
@@ -281,6 +293,7 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         embedding_device=embedding_device, verify_index=verify_index,
         snippet_tokenizer_path=path(snippet_tokenizer_path) if snippet_tokenizer_path else None)
     args.collection_mode = mode
+    args.teacher_protocol = teacher_protocol
     if native:
         if prompt_data:
             raise ValueError('qwen-native uses the fixed browser prompt; leave PROMPT_DATA empty')
@@ -300,6 +313,9 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         raise ValueError('target exceeds the number of unique benchmark questions')
     system, prompt_source = agent_prompt(args)
     teacher_tools = {}
+    if official_native:
+        from search_comp.data.official_native import api_tools
+        teacher_tools['tools'] = api_tools(args.allow_visit)
     if native:
         from search_comp.offline.native_browser import TOOLS
         from .browser_teacher import API_HISTORY_VERSION as browser_history_version, api_tools
@@ -329,7 +345,14 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                               'config.json', 'special_tokens_map.json', 'added_tokens.json',
                               'vocab.json', 'merges.txt'} or p.suffix == '.model')},
         code_sha256={str(p.relative_to(ROOT)): digest(p) for p in sorted((ROOT / 'search_comp').rglob('*.py'))})
-    if mode in {'official', 'official-read'}:
+    if official_native:
+        from search_comp.data.official_native import (
+            API_HISTORY_VERSION as official_history_version, CONVERSION_VERSION, TEACHER_SYSTEM,
+        )
+        identity.update(teacher_protocol=teacher_protocol, api_history_version=official_history_version,
+                        conversion_version=CONVERSION_VERSION,
+                        native_teacher=dict(system=TEACHER_SYSTEM, tools=teacher_tools['tools']))
+    elif mode in {'official', 'official-read'}:
         from search_comp.data.official_collection import boundary_identity
 
         identity['tool_boundary_rules'] = boundary_identity(system)
@@ -383,6 +406,9 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                                progress=lambda event, **fields: progress.event(question_key(row['query']), event, **fields))
 
         settings = dict(collection=str(directory), target_count=target_count, workers=workers,
+                        teacher_protocol='native' if native else teacher_protocol,
+                        native_teacher=identity.get('native_teacher'),
+                        conversion_version=identity.get('conversion_version'),
                         retriever=retriever, vector_index_dir=identity['vector_index_dir'],
                         embedding_model_path=identity['embedding_model_path'],
                         embedding_device=embedding_device, verify_index=verify_index,
@@ -468,6 +494,8 @@ def judge_collection(*, collection_dir, run_name, urls, model, workers, attempts
         raise ValueError('duplicate collection questions')
     from search_comp.data.qwen_native import from_api
     rows = [from_api(row) if row.get('call_protocol') == 'qwen-native' else row for row in rows]
+    from search_comp.data.official_native import from_api as official_from_api
+    rows = [official_from_api(row) for row in rows]
     for row in rows:
         if row.get('source') != SOURCE or row.get('status') != 'completed':
             raise ValueError('foreign/incomplete collection row')

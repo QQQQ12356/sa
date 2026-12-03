@@ -19,7 +19,9 @@ def fingerprint(value):
 
 
 def trajectory_fingerprint(row):
-    if row.get('call_protocol') == 'qwen-native' and row.get('api_messages'):
+    from search_comp.data.official_native import API_HISTORY_VERSION
+    native = row.get('call_protocol') == 'qwen-native' or row.get('api_history_version') == API_HISTORY_VERSION
+    if native and row.get('api_messages'):
         return fingerprint({key: row.get(key) for key in ('question', 'answer', 'api_messages', 'prediction')})
     return fingerprint({key: row.get(key) for key in ('question', 'answer', 'messages', 'prediction')})
 
@@ -77,6 +79,10 @@ class CollectionStore:
                 old = json.loads(previous[0])
                 required = ('source', 'mode', 'system')
                 conflicts = [key for key in required if old.get(key) != identity.get(key)]
+                if old.get('teacher_protocol', 'text') != identity.get('teacher_protocol', 'text'):
+                    conflicts.append('teacher_protocol')
+                if old.get('native_teacher') != identity.get('native_teacher'):
+                    conflicts.append('native_teacher')
                 if retrieval_identity(old) != retrieval_identity(identity):
                     conflicts.append('retrieval')
                 for key in ('questions_sha256', 'corpus_sha256'):

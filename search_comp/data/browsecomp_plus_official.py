@@ -27,12 +27,17 @@ def task_prompt(question, allow_read=False):
     )
 
 
-def system_prompt(allow_read=False):
+def tool_schemas(allow_read=False):
     schemas = [dict(name='search', description='Search the document corpus; return top 5 results with docid, score and snippet.',
                     parameters=dict(type='object', properties={'query': {'type': 'string'}}, required=['query']))]
     if allow_read:
         schemas.append(dict(name='get_document', description='Retrieve the full text of a document by docid.',
                             parameters=dict(type='object', properties={'docid': {'type': 'string'}}, required=['docid'])))
+    return schemas
+
+
+def system_prompt(allow_read=False):
+    schemas = tool_schemas(allow_read)
     return ('You are a helpful assistant.\n\n<tools>\n'
             + '\n'.join(json.dumps(schema, ensure_ascii=False) for schema in schemas)
             + '\n</tools>\n'

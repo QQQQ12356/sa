@@ -26,6 +26,8 @@ def validate_browser_evidence(row):
 
 
 def normalize_collected(row, source=SOURCE, index=0):
+    from .official_native import from_api as official_from_api
+    row = official_from_api(row)
     from .openseeker import VERSION, question_key, validate
     from .qwen_native import VERSION as NATIVE_VERSION, from_api
     if row.get('source') != SOURCE or row.get('protocol') not in {VERSION, NATIVE_VERSION}:
