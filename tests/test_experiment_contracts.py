@@ -348,13 +348,19 @@ class ExperimentContracts(unittest.TestCase):
                     assets = self.directory / "benchmarks" / benchmark
                     assets.mkdir(parents=True, exist_ok=True)
                     (assets / "questions.jsonl").write_text('{"query":"q","answer":"Paris"}\n', encoding="utf-8")
+                    (assets / 'prepared').mkdir(exist_ok=True)
+                    (assets / 'prepared/questions.jsonl').write_bytes((assets / 'questions.jsonl').read_bytes())
                     training_run = selected = None
                     if method != "baseline":
                         training_run = self.directory / method / dataset
                         training_run.mkdir(parents=True, exist_ok=True)
                         write_json(training_run / "job.json",
                                    dict(operation="train", status="running" if checkpoint else "complete"))
-                        write_json(training_run / "experiment.json", dict(method=method, dataset_name=dataset))
+                        train = training_run / 'train.jsonl'
+                        train.write_text(json.dumps(dict(id='t1', question='q')) + '\n', encoding='utf-8')
+                        write_json(training_run / "experiment.json", dict(method=method, dataset_name=dataset,
+                                   training_config=dict(train_data_path=str(train)),
+                                   data_fingerprints=dict(train_data_path=digest(train))))
                         if checkpoint:
                             selected = training_run / "models/model" / checkpoint
                             selected.mkdir(parents=True, exist_ok=True)

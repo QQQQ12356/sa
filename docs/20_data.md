@@ -1,5 +1,7 @@
 # 20 模型、训练数据与 benchmark 准备
 
+本地采集轨迹的 40 质量配方与 88 错误桶统计集中在 [26 轨迹质量](26_trajectory_quality.md)。默认关闭分桶抽样，RECOVERY_POLICY=exclude；按错误次数保留比例和历史 unknown 均有明确配置。
+
 BrowseComp-Plus 同轮多调用的协议、计数、停止条件和兼容策略统一见 [24 工具调用](24_browsecomp_tool_calls.md)。所有方法默认支持，无需单独开关。
 
 已有采集的失败次数优先级、状态库迁移及 87 离线预览见 [25 调度与迁移](25_collection_scheduling.md)，不影响训练 prepared 的协议和筛选规则。

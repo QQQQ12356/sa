@@ -72,7 +72,7 @@ export SA_MODEL_PATH=''
 # mixed 实验必填；BrowseComp-Plus SFT 同时使用两个分片时也可显式选择单一 system/tools 的规范化 JSONL。
 export SA_PROMPT_DATA=''
 
-# OVERLAP：filter 在加载模型前按实际训练集筛掉同题；off 保留全部题。
+# OVERLAP：filter 排除训练重合题；off 保留全部；train 只评测训练原题。
 export SA_OVERLAP=filter
 
 # OVERLAP_THRESHOLD：(0,1]，四词片段覆盖率阈值。整题与嵌入匹配不受其影响。

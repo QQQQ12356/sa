@@ -337,7 +337,7 @@ with collection_lock(directory):
             normalize_collected(row)
         row['correctness'] = 'Correct'
         row['judge_score'] = 1
-        self.assertIs(normalize_collected(row), row)
+        self.assertEqual(normalize_collected(row)['messages'], row['messages'])
         row['source'] = 'browsecomp-sft'
         with self.assertRaises(ValueError):
             normalize_collected(row)
@@ -539,7 +539,7 @@ with collection_lock(directory):
                 datasets.prepare_dataset(**options)
             self.assertFalse(prepare.called)
 
-    def test_collected_evaluation_requires_overlap_filter_and_matching_read_mode(self):
+    def test_collected_evaluation_preserves_matching_read_mode(self):
         from search_comp.experiments import benchmarks
         spec = dict(dataset_manifest=dict(arguments=dict(source=SOURCE), prompt_modes={'official': 1}))
         write_json(self.directory / 'experiment.json', spec)
@@ -548,8 +548,6 @@ with collection_lock(directory):
             generation=dict(prompt_profile='official', allow_visit=False), environment={})
         with patch.object(benchmarks, 'configure'), patch.object(benchmarks, 'resolve_target',
                 return_value=(SOURCE, self.directory, 'model', 'plain', 'checkpoint')):
-            with self.assertRaisesRegex(ValueError, 'OVERLAP=filter'):
-                benchmarks.evaluate(**options)
             options['generation']['prompt_profile'] = 'original'
             with self.assertRaisesRegex(ValueError, 'capabilities must match'):
                 benchmarks.evaluate(**options, overlap='filter')

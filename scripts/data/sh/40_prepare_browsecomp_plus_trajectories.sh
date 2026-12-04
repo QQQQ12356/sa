@@ -38,6 +38,19 @@ export SA_VAL_FRACTION='0.02'
 # TEST_FRACTION：轨迹测试集比例；与验证比例之和 < 1；不作为独立 benchmark。
 export SA_TEST_FRACTION='0.02'
 
+# 错误桶筛选：完整说明及示例见 docs/26_trajectory_quality.md。
+# ERROR_METRIC：tool_recovery / incorrect_count / collection_fail_count / failure_count。
+export SA_ERROR_METRIC=tool_recovery
+# ERROR_KEEP_RATIOS：桶内保留比例；{} 关闭抽样。显式配置时未列出的桶保留 0。
+# 例如 {"0":1.0,"1":0.5,"2":0.2,"3+":0.0,"unknown":0.0}。
+export SA_ERROR_KEEP_RATIOS='{}'
+# ERROR_SAMPLE_SPLITS：仅影响列出的 split；默认保留全部合格 validation/test。
+export SA_ERROR_SAMPLE_SPLITS='["train"]'
+# SAMPLE_SEED：桶内抽样种子；独立于上面的 SEED（题目划分）。
+export SA_SAMPLE_SEED=42
+# RECOVERY_POLICY：exclude 沿用旧行为，排除带恢复反馈的轨迹；mask 接纳并屏蔽非法调用损失。
+export SA_RECOVERY_POLICY=exclude
+
 # 内部入口身份，无需修改。
 export SA_ENTRY=data/40_prepare_browsecomp_plus_trajectories
 export SA_LAUNCHER="$SCRIPT_DIR/40_prepare_browsecomp_plus_trajectories.sh"

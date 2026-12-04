@@ -389,6 +389,16 @@ def run(args):
     from search_comp.evaluation.answer_metrics import answer_metrics
     summary.update(answer_metrics(aligned_rows, aligned_rows))
     summary['llm_judge_accuracy'] = scores['accuracy_all_questions']
+    if overlap_report:
+        from search_comp.evaluation.group_metrics import add_training_groups
+        labels = {}
+        for line in (output / 'result_for_judge_eval.jsonl').read_text(encoding='utf-8').splitlines():
+            item = json.loads(line)
+            if item.get('type') == 'item':
+                labels[item['item_index']] = item.get('score')
+        details = [dict(id=row['id'], score=0 if not aligned_rows[i]['final_response'].strip()
+                        else labels.get(i)) for i, row in enumerate(rows)]
+        add_training_groups(summary, details, overlap_report)
     (output / "summary.metrics.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps(summary, indent=2))
     if not scores["complete"]:

@@ -104,11 +104,11 @@ normalized/original 都保留历史观测和示范回答，内部保留划分仅
 
 ## BrowseComp 与 BrowseComp-Plus 测试前筛选
 
-推荐 46/47 使用统一 benchmark 提示词，`SA_PROMPT_DATA` 留空。Beacon 的旧 40 和 42 默认启用筛选，统一 46 默认关闭。Plain 在 46 中设置 `SA_OVERLAP=filter` 后启用。测试从训练实验读取实际 `train.jsonl`，验证其训练时记录的 SHA256，在生成前排除重合题。训练版本和官方题文件需要保留在实验记录所指路径。
+推荐 46/47 使用统一 benchmark 提示词，`SA_PROMPT_DATA` 留空。Beacon 的旧 40 和 42 默认启用筛选，统一 46 默认关闭。Plain 在 46 中设置 `SA_OVERLAP=filter` 后启用。测试从训练实验读取实际 `train.jsonl`，验证其训练时记录的 SHA256；filter 排除重合题，off 保留全部，train 只选训练原题。三种模式均归档审计，评分保存训练/非训练分组，见 [26](26_trajectory_quality.md#5-评测-overlap-与结果范围)。训练版本和官方题文件需要保留在实验记录所指路径。
 
 | SH 变量 | 作用和修改提示 |
 |---|---|
-| `SA_OVERLAP` | `filter` 生成 `overlap.json` 并排除匹配题。需要复跑完整历史题集时显式设为 `off`，并记录实验口径。 |
+| `SA_OVERLAP` | `filter` 排除训练匹配题；`off` 保留全部；`train` 只评测训练原题，需 TRAINING_RUN。有训练实验时均生成 overlap.json；阈值仅影响改写匹配。 |
 | `SA_OVERLAP_THRESHOLD` | 改写匹配阈值，默认 0.30。较低值更容易检出改写。 |
 | `SA_GENERATION__LIMIT` | `-1` 使用筛选后全部题目。正数取筛选后按官方顺序的前 N 条。 |
 

@@ -44,9 +44,10 @@ def stats(values):
                 **{f'over_{n}': int((x > n).sum()) for n in (8192, 16384, 32768, 65536)})
 
 
-def initialize(models, offline, system_prompt_mode='normalized'):
-    global TOKENIZERS, SYSTEM_PROMPT_MODE
+def initialize(models, offline, system_prompt_mode='normalized', recovery_policy='exclude'):
+    global TOKENIZERS, SYSTEM_PROMPT_MODE, RECOVERY_POLICY
     SYSTEM_PROMPT_MODE = system_prompt_mode
+    RECOVERY_POLICY = recovery_policy
     os.environ['TOKENIZERS_PARALLELISM'] = 'false'
     from transformers import AutoTokenizer
     TOKENIZERS = {m: AutoTokenizer.from_pretrained(m, local_files_only=offline) for m in models}
@@ -60,14 +61,18 @@ def measure(item):
         lengths = {}
         for name, tok in TOKENIZERS.items():
             encoded = encode(row['messages'], tok, tools=row.get('tools'),
-                             call_protocol=row.get('call_protocol', 'openseeker'))
+                             call_protocol=row.get('call_protocol', 'openseeker'),
+                             recovery_supervision=row.get('recovery_supervision'),
+                             system_prompt_mode=row.get('system_prompt_mode'))
             lengths[name] = dict(total=len(encoded['input_ids']),
                                  observations=sum(b-a for a,b in encoded['regions']),
                                  assistant=sum(v != -100 for v in encoded['labels']))
         row['lengths'] = lengths
         from search_comp.data.qwen_native import VERSION as NATIVE_VERSION
+        from search_comp.data.tool_recovery import recovery_indices
+        skipped = recovery_indices(row)
         calls = [c['function'] for m in row['messages'] for c in m.get('tool_calls', [])] if row.get(
-            'protocol') == NATIVE_VERSION else [c for m in row['messages'] if m['role'] == 'assistant'
+            'protocol') == NATIVE_VERSION else [c for j, m in enumerate(row['messages']) if m['role'] == 'assistant' and j not in skipped
                  for c in message_calls(m, row.get('call_protocol', 'openseeker'))]
         facts = dict(roles=Counter(m['role'] for m in row['messages']),
                      tools=Counter(c['name'] for c in calls),
@@ -77,7 +82,13 @@ def measure(item):
                      correctness=row['correctness'] or 'unspecified')
         return row, facts, None
     except (ValueError, TypeError, KeyError, IndexError, AttributeError) as e:
-        return None, None, dict(source=source, index=index, reason=str(e))
+        from search_comp.data.trajectory_quality import METRICS, error_counts
+        try:
+            counts = error_counts(raw)
+        except (ValueError, TypeError, KeyError, AttributeError):
+            counts = dict.fromkeys(METRICS)
+        return None, None, dict(source=source, index=index, id=raw.get('id'),
+                                question_id=raw.get('question_id'), error_counts=counts, reason=str(e))
 
 
 def dump(f, obj):
@@ -86,7 +97,7 @@ def dump(f, obj):
 def row_adapter(source, system_prompt_mode='normalized'):
     from search_comp.data.collected import SOURCE as COLLECTED, normalize_collected
     if source == COLLECTED:
-        return normalize_collected
+        return partial(normalize_collected, recovery_policy=globals().get('RECOVERY_POLICY', 'exclude'))
     if source == SOURCE:
         if isinstance(system_prompt_mode, dict):
             return partial(normalize_browsecomp_sft, **system_prompt_mode)
@@ -129,13 +140,19 @@ def run(args):
                 or prompt_options['planner_prompt_mode'] not in {'normalized', 'original'}):
             p.error('invalid MAIN_PROMPT_MODE/PLANNER_PROMPT_MODE')
     selection = selection_from_args(args)
+    from search_comp.data.collected import SOURCE as COLLECTED
+    from search_comp.data.trajectory_quality import sampling_from_args
+    quality = sampling_from_args(args) if args.source == COLLECTED else None
     if not 0 <= args.val_fraction + args.test_fraction < 1 or min(args.val_fraction, args.test_fraction) < 0:
         p.error('invalid split fractions')
     # Validate tokenizer availability before creating output artifacts.
     if args.source == SOURCE:
         initialize(args.models, args.offline, prompt_options)
     else:
-        initialize(args.models, args.offline)
+        if quality:
+            initialize(args.models, args.offline, prompt_options, quality.recovery_policy)
+        else:
+            initialize(args.models, args.offline)
     if args.tokenizer and args.tokenizer not in args.models:
         p.error('requested tokenizer was not measured')
     if args.source == SOURCE:
@@ -186,11 +203,14 @@ def run(args):
                         continue
                 yield source, i, raw
                 n += 1
+    from search_comp.workflows.trajectory_sampling import TrajectorySampling
+    staging = TrajectorySampling(args.output, quality, args) if quality else None
     handles = {n: (args.output / f'{n}.jsonl').open('w', encoding='utf-8') for n in
                ('normalized', 'train', 'validation', 'test', 'rejected', 'measurements')}
     try:
         with ProcessPoolExecutor(args.workers, initializer=initialize,
-                                 initargs=(args.models, args.offline, prompt_options)) as pool:
+                                 initargs=(args.models, args.offline, prompt_options, quality.recovery_policy) if quality
+                                 else (args.models, args.offline, prompt_options)) as pool:
             # Bounded chunks keep memory stable for multi-GB input.
             from itertools import islice
             stream = iter(items())
@@ -198,7 +218,14 @@ def run(args):
                 for row, facts, error in pool.map(measure, chunk, chunksize=2):
                     counters['input'] += 1
                     if error:
-                        counters['invalid'] += 1; dump(handles['rejected'], error); continue
+                        counters['invalid'] += 1
+                        if staging:
+                            staging.observe(error['error_counts'], error['reason'])
+                            error.update(error_metric=quality.metric,
+                                         error_bucket=quality.bucket(error['error_counts'].get(quality.metric)))
+                        dump(handles['rejected'], error)
+                        dump(handles['measurements'], dict(error, rejection=error['reason']))
+                        continue
                     dump(handles['normalized'], row)
                     protocols.add(row['protocol'])
                     if row.get('call_protocol') == 'qwen-native':
@@ -217,6 +244,10 @@ def run(args):
                             metrics[f'{model}/{kind}'].append(count)
                     key = row['question_id']
                     reason = selection.rejection(row)
+                    if staging:
+                        staging.observe(row['error_counts'])
+                        staging.add(row, facts, reason)
+                        continue
                     if not reason and key in seen:
                         reason = 'duplicate_question'
                     if reason:
@@ -232,7 +263,13 @@ def run(args):
                          lengths=row['lengths'], tools=facts['tools'], calls=facts['calls'], rejection=reason))
                 if counters['input'] % 256 == 0:
                     print(dict(counters), flush=True)
+        if staging:
+            bucket_summary = staging.finish(handles, counters, dump)
+            (args.output / 'error_buckets.json').write_text(
+                json.dumps(bucket_summary, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     finally:
+        if staging:
+            staging.close()
         for f in handles.values():
             f.close()
     if len(protocols) > 1 or len(native_systems) > 1:
@@ -254,6 +291,7 @@ def run(args):
     if args.source == COLLECTED:
         evidence = [json.loads((file.parent / 'manifest.json').read_text(encoding='utf-8')) for file in args.input]
         manifest.update(training_only=True, adapter_version='collected-teacher-v1',
+                        error_sampling=quality.record(), error_buckets=bucket_summary,
                         prompt_modes=dict(Counter(e['collection_identity']['mode'] for e in evidence)),
                         collection_evidence=evidence,
                         note='Collected from benchmark questions; exclude training overlaps in independent evaluation.')

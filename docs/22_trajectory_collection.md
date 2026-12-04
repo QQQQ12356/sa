@@ -176,7 +176,7 @@ progress.json 和 summary.json 的 unique_questions_this_run 是本次实际调�
 
 可反馈的错误包括 assistant 自写结果、混合调用协议、无效 JSON/标签、未知工具、参数错误。整批在执行前被拒绝后，追加真实的环境错误反馈，请模型重新提交合法调用；原始响应和历史不改写。新反馈 version=3；旧 version=1/2 只用于重验历史，旧 official_requires_one_call 不再由新采集产生。
 
-运行异常、输出截断、预算耗尽、最终答案格式或证据缺失仍直接失败。修正输出消耗轮次和生成预算，被拒绝且未执行的批次不消耗工具额度。含反馈的轨迹可以经 39 判分；40 仍以 recovered_tool_errors_excluded_from_training 过滤，避免监督非法调用。完整批次校验和参数口径见 [24](24_browsecomp_tool_calls.md)。
+运行异常、输出截断、预算耗尽、最终答案格式或证据缺失仍直接失败。修正输出消耗轮次和生成预算，被拒绝且未执行的批次不消耗工具额度。含反馈的轨迹可以经 39 判分；40 默认 RECOVERY_POLICY=exclude 仍以 recovered_tool_errors_excluded_from_training 过滤；设 mask 可保留并屏蔽非法轮损失，按错误次数抽样，详见 [26 质量筛选](26_trajectory_quality.md)。完整批次校验和参数口径见 [24](24_browsecomp_tool_calls.md)。
 
 ### 3.2 在旧 official-read 数据上启用或关闭恢复
 
@@ -312,12 +312,18 @@ QUESTION_RETRIES 是本次启动的额外尝试上限，重新运行脚本会重
 | `WORKERS` | CPU 分词进程数，独立于采集/检验并发 |
 | `SEED` | 按原始 question_id 哈希分组划分的种子，避免同题跨 split |
 | `VAL_FRACTION` / `TEST_FRACTION` | 验证及轨迹测试比例，均 >=0，和 <1；小样本可能为空，并非精确配额 |
+| `ERROR_METRIC` | tool_recovery / incorrect_count / collection_fail_count / failure_count，轨迹内恢复错误或本题此前失败历史 |
+| `ERROR_KEEP_RATIOS` | JSON 桶内保留比例，{} 关闭；显式配方未列出的桶保留 0，支持 unknown 与 K+ |
+| `ERROR_SAMPLE_SPLITS` / `SAMPLE_SEED` | 默认仅对 train 抽样、种子 42；独立于 SEED 的 split 划分 |
+| `RECOVERY_POLICY` | 默认 exclude 排除恢复轨迹；mask 接纳并屏蔽非法 assistant 轮损失 |
+
+参数定义、unknown 证据边界、配额算法及可复制配方集中见 [26 质量筛选与拟合评测](26_trajectory_quality.md)。40 输出 error_buckets.json、逐条 measurements/rejected 和 manifest 配方。39 为旧轨迹补充可验证的整题历史快照；历史缺失不自动当作 0 错误。
 
 ## 6. 训练与独立评测隔离
 
 新数据的来源身份固定为 `browsecomp-plus-deepseek-trajectories`，不同于上游 `browsecomp-sft`、research 和 openseeker。prepared 位于 `artifacts/datasets/browsecomp-plus-deepseek-trajectories/prepared/<PROFILE>/`；Plain/Beacon 的训练产物仍分别位于 `artifacts/experiments/<method>/browsecomp-plus-deepseek-trajectories/<run>/`，每次训练有独立配置、清单、数据指纹和检查点。不同方法可以读取同一个只读 prepared 版本，不能共享可写实验目录。
 
-采集题来自测试集。使用这些题训练后，同题不能继续作为独立泛化评测。新来源的 BrowseComp/BrowseComp-Plus 正式评测强制 `OVERLAP=filter`，沿用现有训练题重合审计，保留 overlap.json 并剔除实际训练题；过滤后没有题会明确报错。验证/轨迹测试划分仅衡量该采集来源的保留示范表现，报告时应注明来源。
+采集题来自测试集。使用这些题训练后，同题不能继续作为独立泛化评测。BrowseComp/BrowseComp-Plus 支持 `OVERLAP=filter` 排除实际训练重合题、`off` 保留全部题、`train` 只评测训练原题以检查拟合；有训练实验时三种模式均归档 overlap.json，核对实际 train 指纹，评分另存训练/非训练分组。filter/train 筛选后没有题会明确报错。完整选题、结果口径及固定同题对照见 [26](26_trajectory_quality.md#5-评测-overlap-与结果范围)。验证/轨迹测试划分仅衡量该采集来源的保留示范表现，报告时应注明来源。
 
 浏览器 qwen-native 模式使用 Plain/Beacon 的 **46**；official 两模式使用 48，original 两模式使用 49；official/original 的 `ALLOW_VISIT` 必须与训练模式一致，程序会检查。openseeker 使用对应训练提示词路径。跨协议对照须标明差异；各模式分别准备及训练，40 拒绝混合模式输入。
 
@@ -353,6 +359,8 @@ python -m pytest -q tests/test_collection_scheduling.py tests/test_collection_qu
 `tests/test_qwen_native_data.py` 包含官方 tokenizer 的离线集成检查：设置 `QWEN_NATIVE_TEST_TOKENIZER=/实际/baseline/tokenizer目录` 后运行，验证逐轮 token 前缀、调用参数回放及工具区域；只需 tokenizer、chat template、Transformers 和 Jinja2，不加载权重。未提供本地 tokenizer 时，仅跳过这项集成检查，其余契约测试仍运行。旧 44 训练数据评测使用 search/visit，不能用于新浏览器协议，应使用 46。
 
 ## 8. HTML 轨迹报告
+
+按错误桶查看数据、准备阶段保留量和模型准确率，使用新增 `scripts/tools/sh/88_trajectory_bucket_report.sh`；JSON/CSV 参数及分母口径见 [26 错误桶统计](26_trajectory_quality.md#4-88-错误桶统计)。本节 80 保留用于逐条阅读轨迹。
 
 统一使用 `scripts/tools/sh/80_dataset_report.sh`，支持已有 OpenSeeker/Research/SFT prepared 数据，也支持本流程的采集、检验和训练准备产物。仅加载 JSONL 与元数据，不加载模型、tokenizer，不调用 API，不重新判分。
 

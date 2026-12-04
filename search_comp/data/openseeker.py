@@ -209,10 +209,11 @@ def validate(row):
     validate_official_collection(row, skipped)
 
 
-def pieces(messages, generation_prompt=False, *, start=0):
+def pieces(messages, generation_prompt=False, *, start=0, ignored=()):
     """(text, supervised, compressible) pieces; boundaries are protocol tokens."""
     for i, msg in enumerate(messages[start:], start=start):
         role, text = msg['role'], msg['content']
+        supervised = role == 'assistant' and i not in ignored
         yield f'<|im_start|>{role}\n', False, False
         if role == 'user' and i > 1:
             pos = 0
@@ -222,14 +223,15 @@ def pieces(messages, generation_prompt=False, *, start=0):
                 pos = match.end(1)
             yield text[pos:], False, False
         else:
-            yield text, role == 'assistant', False
-        yield '<|im_end|>\n', role == 'assistant', False
+            yield text, supervised, False
+        yield '<|im_end|>\n', supervised, False
     if generation_prompt:
         yield '<|im_start|>assistant\n', False, False
 
 
 def encode(messages, tokenizer, generation_prompt=False, loss_segments=None,
-           return_loss_segment_ids=False, tools=None, allow_invalid_calls=False, call_protocol='openseeker'):
+           return_loss_segment_ids=False, tools=None, allow_invalid_calls=False, call_protocol='openseeker',
+           recovery_supervision=None, system_prompt_mode=None):
     if call_protocol == 'qwen-native':
         from .qwen_native import encode as encode_native
         if generation_prompt:
@@ -237,6 +239,15 @@ def encode(messages, tokenizer, generation_prompt=False, loss_segments=None,
             return encode_prompt(tokenizer, messages, beacon=True)
         return encode_native(messages, tokenizer, loss_segments=loss_segments,
                              return_loss_segment_ids=return_loss_segment_ids)
+    ignored = set()
+    if recovery_supervision is not None:
+        from .trajectory_quality import SUPERVISION_VERSION
+        from .tool_recovery import recovery_indices
+        if recovery_supervision != SUPERVISION_VERSION:
+            raise ValueError('unknown recovery supervision contract')
+        # Revalidate feedback rather than trusting a caller-supplied message index.
+        ignored = recovery_indices(dict(messages=messages, call_protocol=call_protocol,
+                                        system_prompt_mode=system_prompt_mode))
     from ..loss_segments import (LossSegmentConfig, SEGMENT_IGNORE, SEGMENT_IDS,
                                  classify_assistant_text)
     loss = LossSegmentConfig.from_dict(loss_segments)
@@ -245,7 +256,7 @@ def encode(messages, tokenizer, generation_prompt=False, loss_segments=None,
     segment_ids = []
     rendered = [dict(message) for message in messages]
     rendered[0]['content'] = render_system(rendered[0]['content'], tools)
-    for text, supervised, compressible in pieces(rendered, generation_prompt):
+    for text, supervised, compressible in pieces(rendered, generation_prompt, ignored=ignored):
         tokens = tokenizer.encode(text, add_special_tokens=False)
         if compressible and tokens:
             regions.append((len(ids), len(ids) + len(tokens)))
@@ -259,8 +270,8 @@ def encode(messages, tokenizer, generation_prompt=False, loss_segments=None,
             else:
                 segment_ids.extend(classify_assistant_text(text, tokenizer, expected_ids=tokens))
     n_calls = 0
-    for message in messages:
-        if message['role'] == 'assistant':
+    for index, message in enumerate(messages):
+        if message['role'] == 'assistant' and index not in ignored:
             try:
                 n_calls += len(message_calls(message, call_protocol))
             except ValueError:
@@ -312,9 +323,17 @@ class OpenSeekerDataset:
                 if expected != encoding_contract(self.tokenizer):
                     raise ValueError('native tokenizer/template/context changed; prepare a new dataset version')
                 self._native_contract = expected
+        if any('tool_call_error' in message for message in row['messages']):
+            from .trajectory_quality import SUPERVISION_VERSION
+            manifest = json.loads((self.path.parent / 'manifest.json').read_text(encoding='utf-8'))
+            if (row.get('recovery_supervision') != SUPERVISION_VERSION
+                    or manifest.get('error_sampling', {}).get('supervision') != SUPERVISION_VERSION):
+                raise ValueError('recovery supervision differs from prepared manifest')
         sample = encode(row['messages'], self.tokenizer, loss_segments=self.loss_segments,
                         return_loss_segment_ids=self.return_loss_segment_ids, tools=row.get('tools'),
-                        call_protocol=row.get('call_protocol', 'openseeker'))
+                        call_protocol=row.get('call_protocol', 'openseeker'),
+                        recovery_supervision=row.get('recovery_supervision'),
+                        system_prompt_mode=row.get('system_prompt_mode'))
         if len(sample['input_ids']) > self.max_length:
             raise ValueError(f"{row['id']}: exceeds max_length={self.max_length}; run prepare first")
         return sample

@@ -106,7 +106,7 @@ def recover_browsecomp_plus(*, evaluation_dir, run_name, retrieval_only, judge, 
     args = offline_options("browsecomp-plus", settings["benchmark_dir"], action="score",
                            limit=settings["generation"]["limit"], retrieval_only=retrieval_only, **judge)
     rows, prepared = prepared_questions(args.root, args.benchmark)
-    overlap = evaluation / "overlap.json" if settings.get("overlap") == "filter" else None
+    overlap = evaluation / "overlap.json" if settings.get("overlap_report_sha256") or settings.get("overlap") == "filter" else None
     if overlap:
         report_sha256 = settings.get("overlap_report_sha256")
         if report_sha256 and digest(overlap) != report_sha256:
@@ -141,6 +141,7 @@ def recover_browsecomp_plus(*, evaluation_dir, run_name, retrieval_only, judge, 
         scored_rows = [row for row in rows if row["id"] in seen]
         score_output = output / "results"
         score_output.mkdir()
+        args.overlap_report = overlap
         score_phase(args, score_output, scored_rows, prepared, predictions, recovery=coverage)
     print(f"[recovery] metrics: {score_output / 'summary.metrics.json'}", flush=True)
     return output

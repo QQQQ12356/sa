@@ -22,6 +22,8 @@ def resolve_training(method, dataset_name, dataset_dir, model_path, model_family
         raise ValueError("数据编码协议不兼容，请从原始数据重新预处理")
     if 'qwen-native' in manifest.get('prompt_modes', {}) and manifest.get('protocol') != NATIVE_VERSION:
         raise ValueError('legacy qwen-native ChatML data must be prepared again with 40 before training')
+    from search_comp.data.trajectory_quality import validate_quality_manifest
+    validate_quality_manifest(manifest)
     source = manifest["arguments"].get("source")
     if source not in TRAINING_SOURCES[dataset_name]:
         raise ValueError(f"数据来源 {source!r} 与 dataset_name={dataset_name} 不符")

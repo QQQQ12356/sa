@@ -108,6 +108,26 @@ class FailureHistory:
                               'FROM collection_failure_counts WHERE key=?', (key,)).fetchone()
         return dict(zip(('incorrect_count', 'collection_fail_count', 'failure_count'), row or (0, 0, 0)))
 
+    def snapshot(self, key, attempt):
+        """Freeze only outcomes preceding this attempt; incomplete legacy history is unknown."""
+        outcomes = self.db.execute(
+            'SELECT token,failed,verdict,legacy FROM collection_outcomes WHERE key=?', (key,)).fetchall()
+        prior = []
+        for token, failed, verdict, legacy in outcomes:
+            if not legacy and token.startswith('attempt:') and attempt is not None:
+                number = int(token.split(':')[1])
+                if number < attempt:
+                    prior.append(dict(attempt=number, failed=bool(failed), verdict=verdict))
+        prior.sort(key=lambda row: row['attempt'])
+        complete = (attempt is not None and [r['attempt'] for r in prior] == list(range(1, attempt))
+                    and all(r['failed'] or r['verdict'] in (0, 1) for r in prior))
+        incorrect = sum(r['verdict'] == 0 for r in prior)
+        failed = sum(r['failed'] for r in prior)
+        return dict(version='attempt-history-v1', before_attempt=attempt, complete=complete,
+                    counts=dict(incorrect_count=incorrect, collection_fail_count=failed,
+                                failure_count=incorrect + failed),
+                    outcomes=prior, outcomes_sha256=fingerprint(prior))
+
     def summary(self):
         total, legacy = self.db.execute('SELECT count(*),COALESCE(SUM(legacy),0) FROM collection_outcomes').fetchone()
         counts = self.db.execute('''SELECT COALESCE(SUM(incorrect_count),0),

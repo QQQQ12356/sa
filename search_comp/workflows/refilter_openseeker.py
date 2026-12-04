@@ -19,6 +19,9 @@ def run(args):
     p = ConfigError()
     selection=selection_from_args(args)
     manifest=json.loads((args.prepared/'manifest.json').read_text())
+    from search_comp.data.collected import SOURCE as COLLECTED
+    if manifest.get('arguments', {}).get('source') == COLLECTED:
+        p.error('collected trajectory quality must be reselected with 40 and a new PROFILE; preserve its bucket and supervision contract')
     from search_comp.data.openseeker import VERSION
     from search_comp.data.qwen_native import VERSION as NATIVE_VERSION
     if manifest.get('protocol') not in {VERSION, NATIVE_VERSION}:

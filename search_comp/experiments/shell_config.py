@@ -29,7 +29,7 @@ def decode(value, kind, name):
             return value
         raise ValueError(f"{name}: invalid {kind} value {value!r}") from error
     valid = {"int": type(parsed) is int, "float": type(parsed) in (int, float),
-             "list": isinstance(parsed, list), "tuple": isinstance(parsed, list), "optional": True}
+             "list": isinstance(parsed, list), "dict": isinstance(parsed, dict), "tuple": isinstance(parsed, list), "optional": True}
     if not valid.get(kind, False):
         raise ValueError(f"{name}: expected {kind}, got {value!r}")
     return tuple(parsed) if kind == "tuple" else float(parsed) if kind == "float" else parsed

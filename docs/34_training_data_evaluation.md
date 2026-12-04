@@ -1,5 +1,7 @@
 # 34 用训练数据做生成式评测
 
+针对 BrowseComp-Plus 实际训练原题的拟合评测，优先使用对应 46/48/49 的 OVERLAP=train；off 保留全题并输出训练/非训练分组。88 可把现有 benchmark 评分与轨迹错误桶关联。范围及操作见 [26](26_trajectory_quality.md)，本工具仍用于文中既有训练数据评测路径。
+
 `scripts/tools/sh/84_test_training_data.sh` 用于检查一个已经训练过的 Plain 或 Beacon 模型，能否从指定数据划分的问题出发重新检索并作答。默认测试该实验实际使用的 `train.jsonl`，结果用于训练集诊断。也可以读取同一 prepared 版本的 validation/test，或显式指定另一份 prepared 数据。BrowseComp 系列和 HotpotQA 的官方题集与指标使用各自的测试入口。
 
 ## Linux 上运行

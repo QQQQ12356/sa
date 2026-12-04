@@ -206,6 +206,7 @@ class CollectionStore:
         result = dict(result, collection_revision=self.revision)
         if current and current[2] > 0:
             result['collection_attempt'] = current[2]
+        result['error_history'] = self.failure_history.snapshot(key, result.get('collection_attempt'))
         raw = json.dumps(result, ensure_ascii=False)
         self.db.execute('UPDATE questions SET status=?,result=?,verdict=NULL WHERE key=?', (result['status'], raw, key))
         if current:

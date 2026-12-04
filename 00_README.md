@@ -1,6 +1,6 @@
 # SearchAgent 实验手册
 
-采集文档导航：[22 全模式采集与校验](docs/22_trajectory_collection.md) · [23 official 原生教师与文本学生](docs/23_official_teacher.md) · [25 续收调度与旧库迁移](docs/25_collection_scheduling.md) · [35 检索索引](docs/35_browsecomp_plus_dense.md)。36/37 默认原生教师采集，保留现有学生文本协议，旧采集可选择 text 续收。
+采集文档导航：[22 全模式采集与校验](docs/22_trajectory_collection.md) · [23 official 原生教师与文本学生](docs/23_official_teacher.md) · [25 续收调度与旧库迁移](docs/25_collection_scheduling.md) · [26 质量筛选与拟合](docs/26_trajectory_quality.md) · [35 检索索引](docs/35_browsecomp_plus_dense.md)。36/37 默认原生教师采集，保留现有学生文本协议，旧采集可选择 text 续收。
 
 在 Linux/cu126 环境中进行训练和正式评测；Windows 可编辑代码并运行不依赖 CUDA 的测试。先完成环境与共享数据准备，再修改对应 Bash 入口中的参数。
 
@@ -28,6 +28,8 @@ DeepSeek 采集 qwen-native BCP 轨迹：编辑 `scripts/data/sh/41_collect_brow
 
 BrowseComp-Plus 的所有评测与轨迹收集路径均允许同轮多个工具调用，按顺序执行并在全部结果返回后继续。无需新增开关；TOOL_COUNT 按调用对象计数。协议、参数、旧归档兼容及回归检查集中见 [24 工具调用](docs/24_browsecomp_tool_calls.md)。
 
+轨迹质量与拟合诊断：40 支持 ERROR_METRIC、ERROR_KEEP_RATIOS、ERROR_SAMPLE_SPLITS、SAMPLE_SEED 和 RECOVERY_POLICY；默认沿用原质量规则。评测可用 OVERLAP=train 检查训练原题、filter 排除重合题、off 查看全部及分组分数。新增 `scripts/tools/sh/88_trajectory_bucket_report.sh` 输出各错误桶的数据量、保留量和已有模型评分 JSON/CSV。参数、配方与结果口径统一见 [26 质量筛选与拟合](docs/26_trajectory_quality.md)。
+
 ## 文档导航
 
 按用途保留以下核心文档，参数含义以参数手册与对应专题为准；每份 Bash 脚本列出该入口的实际默认值。
@@ -36,7 +38,7 @@ BrowseComp-Plus 的所有评测与轨迹收集路径均允许同轮多个工具�
 |---|---|---|
 | 安装 | [10 环境](docs/10_environment.md) | cu126、Java、独立 vLLM 环境及依赖 |
 | 数据 | [20 数据准备](docs/20_data.md) · [21 BrowseComp-Plus SFT](docs/21_browsecomp_sft.md) · [35 检索索引](docs/35_browsecomp_plus_dense.md) | 模型、训练集、题集、BM25 和向量索引 |
-| 教师轨迹 | [22 DeepSeek 采集与本地校验](docs/22_trajectory_collection.md) · [23 official 教师](docs/23_official_teacher.md) · [24 工具调用](docs/24_browsecomp_tool_calls.md) · [25 调度与迁移](docs/25_collection_scheduling.md) | 六种模式；41 采集 search/open/find 浏览器轨迹，39 检验，40 准备训练数据；含参数、续收、报告及评测隔离 |
+| 教师轨迹 | [22 DeepSeek 采集与本地校验](docs/22_trajectory_collection.md) · [23 official 教师](docs/23_official_teacher.md) · [24 工具调用](docs/24_browsecomp_tool_calls.md) · [25 调度与迁移](docs/25_collection_scheduling.md) · [26 质量筛选与拟合](docs/26_trajectory_quality.md) | 六种模式；41 采集 search/open/find 浏览器轨迹，39 检验，40 准备训练数据；含参数、续收、报告及评测隔离 |
 | 训练 | [30 Plain](docs/30_plain.md) · [31 Beacon](docs/31_beacon.md) | 训练计划、配置和压缩参数 |
 | 评测 | [32 BrowseComp-Plus](docs/32_browsecomp_plus_vllm.md) · [37 HotpotQA](docs/37_hotpotqa_vllm.md) | 三方法的生成、评分与公平对照 |
 | 评测维护 | [33 检查点](docs/33_checkpoint_evaluation.md) · [34 训练轨迹评测](docs/34_training_data_evaluation.md) · [36 续测与恢复](docs/36_browsecomp_plus_resume.md) | 周期权重、训练诊断和扩充题数 |

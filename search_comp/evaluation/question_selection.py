@@ -34,7 +34,7 @@ def load_selection(filename, benchmark=None, questions_sha256=None):
     return record
 
 
-def select_fixed_questions(rows, filename, *, benchmark, questions_sha256, limit, excluded=()):
+def select_fixed_questions(rows, filename, *, benchmark, questions_sha256, limit, excluded=(), scope='filter'):
     if limit != -1:
         raise ValueError("QUESTION_SELECTION requires LIMIT=-1; the complete selection is evaluated")
     selection = load_selection(filename, benchmark, questions_sha256)
@@ -51,7 +51,8 @@ def select_fixed_questions(rows, filename, *, benchmark, questions_sha256, limit
     excluded = {str(value) for value in excluded}
     conflicts = [key for key in ids if key in excluded]
     if conflicts:
-        raise ValueError("question selection overlaps training: " + ", ".join(conflicts))
+        reason = "question selection overlaps training" if scope == "filter" else "question selection outside OVERLAP=" + scope
+        raise ValueError(reason + ": " + ", ".join(conflicts))
     return [by_id[key] for key in ids]
 
 

@@ -30,7 +30,9 @@ def prepare_dataset(*, dataset_name, source, snapshot_dir, inputs, profile, mode
                     min_length, correctness, observations, workers, seed, val_fraction,
                     test_fraction, offline, environment, shards=(), canonical_questions=None,
                     protected_questions=(), overlap_threshold=0.30, system_prompt_mode='normalized',
-                    main_prompt_mode='official', planner_prompt_mode='normalized'):
+                    main_prompt_mode='official', planner_prompt_mode='normalized',
+                    error_metric='tool_recovery', error_keep_ratios=None, error_sample_splits=('train',),
+                    sample_seed=42, recovery_policy='exclude'):
     configure(environment)
     if source not in DATASET_SOURCES.get(dataset_name, ()):
         raise ValueError("SOURCE 与 DATASET_NAME 不一致")
@@ -52,6 +54,8 @@ def prepare_dataset(*, dataset_name, source, snapshot_dir, inputs, profile, mode
     if not inputs or any(not p.is_file() for p in inputs):
         raise ValueError("请填写下载目录 SNAPSHOT_DIR 或完整的 INPUTS 列表")
     if source == COLLECTED:
+        from search_comp.data.trajectory_quality import ErrorSampling
+        ErrorSampling(error_metric, error_keep_ratios, sample_seed, error_sample_splits, recovery_policy)
         modes = set()
         for filename in inputs:
             verified = read_json(filename.parent / 'manifest.json')
@@ -69,6 +73,10 @@ def prepare_dataset(*, dataset_name, source, snapshot_dir, inputs, profile, mode
                    test_fraction=test_fraction, require_correct=correctness == "Correct", limit=None,
                    min_length=min_length, exact_length=None, correctness=correctness,
                    observations=observations, tokenizer=None)
+    if source == COLLECTED:
+        options.update(error_metric=error_metric, error_keep_ratios=error_keep_ratios,
+                       error_sample_splits=error_sample_splits, sample_seed=sample_seed,
+                       recovery_policy=recovery_policy)
     if source == SOURCE:
         options.update(canonical_questions=str(path(canonical_questions)) if canonical_questions else None,
                        system_prompt_mode=system_prompt_mode,
@@ -88,6 +96,8 @@ def select_dataset(*, dataset_name, prepared, profile, tokenizer, min_length, ma
     manifest = read_json(parent / "manifest.json")
     if manifest["arguments"]["source"] not in DATASET_SOURCES.get(dataset_name, ()):
         raise ValueError("筛选数据来源与 DATASET_NAME 不一致")
+    if dataset_name == COLLECTED:
+        raise ValueError("采集轨迹请通过 40 与新 PROFILE 重新筛选，保留错误桶和监督契约")
     directory = ROOT / "artifacts/datasets" / dataset_name / "prepared" / slug(profile)
     options = dict(prepared=parent, output=directory, max_length=max_length,
                    require_correct=correctness == "Correct", min_length=min_length,

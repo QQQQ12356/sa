@@ -171,7 +171,7 @@ BM25 和 Qwen 只改变排序器，工具名称、结果包装和片段语义不
 
 已准备的旧数据和检查点继续保留；若要训练同轮多调用行为，重新采集或适配包含多调用示范的数据，再运行 39 → 40。旧失败轨迹中的工具没有执行，不能只删掉错误字段就作为成功样本；应从头重采。版本表与迁移边界见 [24 版本与旧数据](24_browsecomp_tool_calls.md#5-版本与旧数据)。
 
-训练后仍使用对应 official 协议评测入口：Plain/Beacon 的 48（ALLOW_VISIT 与训练一致）；baseline 的 48 为 official、50 为 official-read。使用教师轨迹训练后的正式评测按既有规则 OVERLAP=filter 排除实际训练题。41/46 的浏览器协议不参与本次转换。
+训练后仍使用对应 official 协议评测入口：Plain/Beacon 的 48（ALLOW_VISIT 与训练一致）；baseline 的 48 为 official、50 为 official-read。使用教师轨迹训练后，OVERLAP=filter 排除实际训练重合题，train 只测训练原题用于拟合诊断，off 保留全部；错误桶筛选、恢复损失屏蔽与结果口径见 [26](26_trajectory_quality.md)。41/46 的浏览器协议不参与本次转换。
 
 ## 7. 验证
 

@@ -6,6 +6,8 @@ BrowseComp-Plus 同轮多调用的协议、计数、停止条件和兼容策略�
 
 与 46 浏览器评测对齐的数据使用 41 采集（qwen-native，DeepSeek 原生工具调用接入 search/open/find），经 39 检验、40 计长划分后训练；40 默认版本名为 `qwen_native_v1_flash_qwen35_L16384_s42`。Beacon 与 Plain 读取同一 prepared，原始输入 token 和监督标签一致，工具正文压缩区域从 Qwen 模板定位。训练与 46 共用模板和长观测处理，逐轮验证前缀。训练后使用 Beacon 的 46，设置 `SA_OVERLAP=filter`，空 PROMPT_DATE 继承训练数据日期；配置不一致会报错。旧文本 prepared 必须重建，见 [22 采集手册](22_trajectory_collection.md)。
 
+拟合诊断可将 SA_OVERLAP 改为 train，只评测实际训练原题；off 保留全部并输出训练/非训练分组。40 按错误桶抽样、88 统计及参数配方统一见 [26](26_trajectory_quality.md)。
+
 使用新教师轨迹时，在 `scripts/beacon/sh/11_train_research.sh` 设置 `SA_DATASET_NAME=browsecomp-plus-deepseek-trajectories`，`SA_DATASET_DIR` 指向 40 脚本产生的 prepared 版本。与 Plain 可共享只读 prepared 文件，训练目录和检查点保持独立。采集、检验和评测隔离规则见 [22 轨迹采集与校验](22_trajectory_collection.md)。
 
 本文字段名称表示逻辑参数：SH 中普通变量加 `SA_` 前缀，例如 `MODEL_PATH` 对应 `SA_MODEL_PATH`；嵌套键用双下划线，例如 `TRAINING.max_length` 对应 `SA_TRAINING__MAX_LENGTH`。环境变量如 `HF_ENDPOINT` 不加前缀。实际可编辑名称、类型与默认值见 [60 参数](60_parameters.md)。

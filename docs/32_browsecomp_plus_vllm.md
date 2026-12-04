@@ -6,7 +6,7 @@ BrowseComp-Plus 同轮多调用的协议、计数、停止条件和兼容策略�
 
 DeepSeek 浏览器轨迹使用 `scripts/data/sh/41_collect_browsecomp_plus_browser.sh` 采集，再经 39 检验和 40 准备 `qwen-native-browser-v1` 数据。41 的 API system 与 baseline 46 共用，使用原生 function calling 接入同一 NativeBrowser；训练与 46 共用 Qwen 模板和长观测策略，逐轮检查 token 前缀一致。新协议训练后的 Plain/Beacon 必须使用 46、OBSERVATION_WINDOW=0；空 PROMPT_DATE 继承训练数据日期，显式日期、题集路径、检索配置、轮次或工具预算不一致会报错，检查点 tokenizer 也需匹配。Baseline 手动填写相同配置。教师 API 与 Qwen 的传输差异、迁移和缓存规则见 [22 浏览器协议](22_trajectory_collection.md#11-浏览器采集与-46-的对应关系)。
 
-若训练来源为 `browsecomp-plus-deepseek-trajectories`，程序强制 `OVERLAP=filter` 排除实际训练题；official/original 的读取能力必须与训练模式匹配。测试题采集后的成绩口径及入口选择见 [22 轨迹采集与校验](22_trajectory_collection.md#6-训练与独立评测隔离)。
+若训练来源为 `browsecomp-plus-deepseek-trajectories`，可用 `OVERLAP=filter` 排除实际训练重合题，`train` 检查训练原题拟合，`off` 查看全部题及分组分数；official/original 的读取能力必须与训练模式匹配。测试题采集后的成绩口径及入口选择见 [22 轨迹采集与校验](22_trajectory_collection.md#6-训练与独立评测隔离)。
 
 HotpotQA 的独立数据准备、生成和评分见 [37 HotpotQA vLLM](37_hotpotqa_vllm.md)。
 
@@ -71,7 +71,7 @@ bash scripts/plain/sh/46_run_browsecomp_plus.sh
 | `DECODING`、`TEMPERATURE`、`TOP_P` | sample、1.0、1.0 | 采样策略、采样温度和累积概率阈值。greedy 使用温度 0 |
 | `REPETITION_PENALTY`、`GENERATION_SEED` | 1.0、42 | 重复惩罚和采样随机种子 |
 
-`SA_VLLM_BIN` 默认 `.venv-vllm/bin/vllm`，`VLLM_GPU_MEMORY_UTILIZATION` 默认 0.90，`SA_VLLM_TP` 默认 1。以上从服务终端传入。可在两个终端通过环境变量 `SA_VLLM_API_KEY` 设置相同密钥。比较 BM25 和向量检索时保持模型、题集、预算和遮蔽设置一致，分别设置 `SA_RUN_NAME`。Plain 的 `SA_OVERLAP=filter` 根据训练数据移除重合题，`SA_OVERLAP_THRESHOLD` 是匹配阈值，默认 0.30。非采集训练来源可用 `off` 保留全题集；采集轨迹训练来源强制 `filter`，比较时须核对实际题目 ID。
+`SA_VLLM_BIN` 默认 `.venv-vllm/bin/vllm`，`VLLM_GPU_MEMORY_UTILIZATION` 默认 0.90，`SA_VLLM_TP` 默认 1。以上从服务终端传入。可在两个终端通过环境变量 `SA_VLLM_API_KEY` 设置相同密钥。比较 BM25 和向量检索时保持模型、题集、预算和遮蔽设置一致，分别设置 `SA_RUN_NAME`。Plain 的 `SA_OVERLAP=filter` 根据训练数据移除重合题，`SA_OVERLAP_THRESHOLD` 是匹配阈值，默认 0.30。所有训练来源均可用 `off` 保留全题集，或用 `train` 只评测训练原题；三种模式都审计实际训练输入。比较时须核对实际题目 ID，详细口径见 [26](26_trajectory_quality.md#5-评测-overlap-与结果范围)。
 
 测试脚本通过 `VLLM_GPU_MEMORY_UTILIZATION` 设置服务显存使用比例，默认 `0.90`，可直接编辑脚本或在启动服务时传入，例如 `VLLM_GPU_MEMORY_UTILIZATION=0.70 bash scripts/baseline/sh/47_run_hotpotqa.sh serve 8030`。修改后须重启对应服务。兼容旧变量 `SA_VLLM_GPU_MEMORY`；同时设置时以新变量为准。
 
@@ -196,7 +196,7 @@ SA_DEBUG_JUDGE=1 bash scripts/baseline/sh/50_run_browsecomp_plus_official_read.s
 ### 6.4 实验隔离和公平比较
 
 - Baseline 仍归档到 `artifacts/experiments/baseline/untrained/evaluation/browsecomp-plus/`；Plain/Beacon 仍归档到各自训练目录。共享的只有只读题集和检索索引。
-- 新轨迹来源 `browsecomp-plus-deepseek-trajectories` 的训练后评测继续强制 `OVERLAP=filter`，不因开放 baseline 而放宽；official/original 的读取能力仍与训练 manifest 对齐。
+- 新轨迹来源 `browsecomp-plus-deepseek-trajectories` 的训练后评测支持 filter/off/train；train 用于拟合，off 包含训练题，filter 排除训练重合；official/original 的读取能力仍与训练 manifest 对齐。
 - baseline 没有训练集，因此不会自动继承某个 Plain/Beacon 的重合过滤。同为 LIMIT=10 仍可能选出不同题；比较前核对 selected IDs。需要固定共同题集时，使用第 7 节的 QUESTION_SELECTION；无需复制或覆盖共享 benchmark。
 - 同题对比须统一 profile、读取能力、检索器、TOPK、片段 tokenizer、上下文、输出和轮次预算、采样参数与裁判。official-read 与 qwen-native 属于不同协议实验。
 - 评分入口检查 profile 与 ALLOW_VISIT；跨方法评分继续由原有 method 检查拒绝。续测继续检查原始生成配置与模型身份。每次生成保留独立 evaluation.json、manifest 与预测轨迹，不复制其他方法的实验记录来绕过校验。
@@ -249,7 +249,7 @@ export SA_RUN_NAME=baseline-bcp4b-official-read-plain10-aligned
 
 模型路径、官方片段 tokenizer、服务地址按第 6 节配置，服务就绪后执行同一 50 入口。其他模式使用各自脚本设置同一清单。固定清单只对齐题目，不自动改写协议或生成参数；与 Plain 对照仍需统一 official-read、检索器及索引、TOPK、工具预算、上下文、轮次、解码参数和裁判。
 
-运行前检查 benchmark 和题集 SHA256、清单版本、ID 唯一性与存在性。Plain/Beacon 继续进行自己的训练重合检查；清单与排除题发生冲突时直接报错并列出 ID，不静默删题、不放宽新轨迹来源的 `OVERLAP=filter`。若比较多个训练方法，先确定共同不重合的题集，再建立新的 Plain 源评测和清单，不按某个方法的成绩挑题。
+运行前检查 benchmark 和题集 SHA256、清单版本、ID 唯一性与存在性。Plain/Beacon 继续进行自己的训练重合检查；清单与当前 OVERLAP 范围发生冲突时直接报错并列出 ID，不静默删题；off 允许清单含训练题，train 要求清单全部为训练原题。若比较多个训练方法，先确定共同不重合的题集，再建立新的 Plain 源评测和清单，不按某个方法的成绩挑题。
 
 ### 7.3 第三步：检查完成的两次评测
 

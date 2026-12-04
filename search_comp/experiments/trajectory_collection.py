@@ -531,6 +531,24 @@ def judge_collection(*, collection_dir, run_name, urls, model, workers, attempts
     with collection_lock(directory):
         source_digest = digest(directory / 'trajectories.jsonl')
         rows = list(records(directory / 'trajectories.jsonl'))
+        # Archive a bounded attempt-history snapshot; never consult a mutable DB in prepare.
+        database = directory / 'state.sqlite'
+        if database.is_file():
+            import sqlite3
+            from contextlib import closing
+            from .collection_store import CollectionStore
+            connection = sqlite3.connect(':memory:')
+            with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True)) as source_db:
+                source_db.backup(connection)
+            try:
+                snapshot = CollectionStore(database, identity, connection=connection)
+                snapshot.sync_judgments(directory)
+                history = snapshot.failure_history
+                for row in rows:
+                    if 'error_history' not in row:
+                        row['error_history'] = history.snapshot(row['question_id'], row.get('collection_attempt'))
+            finally:
+                connection.close()
         history_file = directory / 'identity_history.json'
         identity_history = read_json(history_file) if history_file.is_file() else []
     if not rows:

@@ -57,7 +57,12 @@ JUDGE_SCHEMA = {'COLLECTION_DIR': {'env': 'SA_COLLECTION_DIR', 'type': 'str'},
  'ENABLE_THINKING': {'env': 'SA_ENABLE_THINKING', 'type': 'bool'},
  'ENVIRONMENT__HF_HUB_OFFLINE': {'env': 'HF_HUB_OFFLINE', 'type': 'str'}}
 
-PREPARE_SCHEMA = {'INPUTS': {'env': 'SA_INPUTS', 'type': 'list'},
+PREPARE_SCHEMA = {'ERROR_METRIC': {'env': 'SA_ERROR_METRIC', 'type': 'str'},
+ 'ERROR_KEEP_RATIOS': {'env': 'SA_ERROR_KEEP_RATIOS', 'type': 'dict'},
+ 'ERROR_SAMPLE_SPLITS': {'env': 'SA_ERROR_SAMPLE_SPLITS', 'type': 'list'},
+ 'SAMPLE_SEED': {'env': 'SA_SAMPLE_SEED', 'type': 'int'},
+ 'RECOVERY_POLICY': {'env': 'SA_RECOVERY_POLICY', 'type': 'str'},
+ 'INPUTS': {'env': 'SA_INPUTS', 'type': 'list'},
  'PROFILE': {'env': 'SA_PROFILE', 'type': 'str'},
  'MODELS': {'env': 'SA_MODELS', 'type': 'list'},
  'MIN_LENGTH': {'env': 'SA_MIN_LENGTH', 'type': 'int'},

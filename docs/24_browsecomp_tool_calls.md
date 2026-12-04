@@ -1,5 +1,7 @@
 # 24 BrowseComp-Plus：同轮多工具调用
 
+40 默认排除带恢复反馈的轨迹；显式 RECOVERY_POLICY=mask 后，重验反馈并屏蔽非法 assistant 轮正文与结束标记损失，保留后续合法修正。工具错误分桶、桶内保留比例及监督版本见 [26](26_trajectory_quality.md)。
+
 本文统一定义 Baseline、Plain、Beacon 评测，以及 34–38、41 轨迹采集的工具批次、预算、结果关联和版本兼容。运行步骤分别见 [22 采集](22_trajectory_collection.md)、[23 official 教师](23_official_teacher.md)、[32 评测](32_browsecomp_plus_vllm.md)；所有推理字段见 [60 参数](60_parameters.md)。无需设置新的“允许多调用”开关。
 
 ## 1. 共同约定

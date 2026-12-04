@@ -49,7 +49,7 @@ benchmark 评分后的 Excel 导出使用 `scripts/tools/sh/82_benchmark_excel.s
 | EVALUATION_DIR | 成功测试根目录，含 job.json、evaluation.json、results/；填写后只评分，题集与 limit 沿用原记录。 |
 | RESUME_FROM | 已成功完成的同方法评测目录。LIMIT 为累计目标题数；新任务复用原预测并写入新目录。 |
 | SCORE_AFTER_GENERATION | 46/47 默认 false，仅生成；true 在生成完成后评分。EVALUATION_DIR 非空时总是只评分。 |
-| OVERLAP / OVERLAP_THRESHOLD | 46 的训练重合筛选 off/filter 及匹配阈值（默认 0.30）；推荐 off 保留共同题集。HotpotQA 47 不使用。 |
+| OVERLAP / OVERLAP_THRESHOLD | BrowseComp/BrowseComp-Plus 的 off/filter/train：全部题、排除重合题、训练原题拟合；train 需 TRAINING_RUN。阈值默认 0.30，仅影响模糊匹配。详见 [26](26_trajectory_quality.md#5-评测-overlap-与结果范围)。HotpotQA 47 不使用。 |
 
 混合数据脚本 `24_mix_datasets.sh` 的父目录、比例、seed 和长度参数见 [混合数据](20_data.md#5-可选混合-openseeker-与-research)。训练比例允许 0，但不能全部为 0；零比例来源仍保留验证/测试隔离。
 
@@ -87,6 +87,20 @@ BrowseComp-Plus SFT 默认 `SA_SYSTEM_PROMPT_MODE=by-shard`，`SA_MAIN_PROMPT_MO
 | CORPUS_REVISION | BrowseComp-Plus 语料 revision；None 首次解析并写入 assets.json。 |
 | DECRYPTED | BrowseComp-Plus 题目是否已解密；HotpotQA 保持 False。 |
 | TITLE_WEIGHT | BM25 标题权重，默认 1.0；建索引与测试必须相同。 |
+
+### 3.1 本地采集轨迹的质量配方（40）
+
+以下为顶层 SA_ 参数，仅用于 40。完整定义、示例、历史快照及监督契约集中维护在 [26](26_trajectory_quality.md#2-prepare-参数与默认行为)。
+
+| 参数 | 类型 / 默认 | 作用 |
+|---|---|---|
+| ERROR_METRIC | str / tool_recovery | 当前轨迹恢复数，或本题此前 incorrect_count / collection_fail_count / failure_count |
+| ERROR_KEEP_RATIOS | dict / {} | 各桶内部保留比例 [0,1]；{} 关闭；显式配方未列桶保留 0；支持 K+ 和 unknown |
+| ERROR_SAMPLE_SPLITS | list / ["train"] | 应用配额的 split；其他 split 保留所有合格数据 |
+| SAMPLE_SEED | int / 42 | 桶内哈希抽样种子；与 SEED 的题目划分分开 |
+| RECOVERY_POLICY | str / exclude | exclude 排除恢复轨迹；mask 保留真实上下文并屏蔽非法调用正文/结束标记损失 |
+
+桶内保留数为 floor(合格去重题数×比例)，按 split 分别计算；历史证据不足进入 unknown，不默认记 0。长度与正确性校验先于抽样。
 
 ## 4. GENERATION 推理参数
 
@@ -289,6 +303,7 @@ DISTRIBUTED.zero2 / zero3 分别提供完整 DeepSpeed 字典；脚本不加载�
 | 00_setup_environment.py | ENVIRONMENT_DIR / TORCH_SPEC / TORCH_INDEX / PIP_INDEX / HF_ENDPOINT | 环境位置、PyTorch wheel、包源与 Hub 源；见 10 环境文档。 |
 | 00_setup_environment.py | INSTALL_DEEPSPEED / DEEPSPEED_SPEC | 是否安装 DeepSpeed，以及待验证的版本约束。 |
 | 87_collection_queue.py | COLLECTION_DIR / CANDIDATE_ORDER / RETRY_FAILED / APPLY_MIGRATION / TARGET_COUNT | 已有采集库的队列预览与迁移；默认只在内存副本处理，不调用 API，完整参数见 [25](25_collection_scheduling.md)。 |
+| 88_trajectory_bucket_report.py | DATASET_DIR / SPLIT / ERROR_METRIC / BUCKETS / SCORE_DIR | 数据、准备阶段及已有模型评分的错误桶 JSON/CSV；SCORE_DIR 可空，不调用 API。完整默认与参数见 [26](26_trajectory_quality.md#4-88-错误桶统计)。 |
 | 80_dataset_report.py | DATASET_DIR / SPLIT / LIMIT / OFFSET / TITLE | prepared/采集/检验目录或 JSONL 文件；SPLIT=auto 自动选择，LIMIT=-1 或 0 全量；详见 [22 HTML 报告](22_trajectory_collection.md#8-html-轨迹报告)。 |
 | 81_prediction_report.py | METHOD / BENCHMARK / EVALUATION_DIR / SCORE_DIR / TITLE | 匹配测试记录并生成 HTML；SCORE_DIR 留空自动选择最新完成且预测指纹一致的 Judge 评分，或指定评分根目录。 |
 | 90_validate.py | RUN_UNIT_TESTS / TEST_PATTERNS | 是否运行无模型标准库测试，以及测试文件模式。 |

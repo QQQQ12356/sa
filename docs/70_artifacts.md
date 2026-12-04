@@ -1,5 +1,7 @@
 # 70 产物目录、命名与归档规范
 
+40 新增 prepared/error_buckets.json，manifest.error_sampling 保存抽样与监督契约，measurements/rejected 保存各行错误计数、split 和拒绝理由；采集及检验行新增冻结 error_history。88 的 reports/<run>/error_buckets.json、error_buckets.csv 汇总数据/prepare/模型评分。新评测 overlap.json 保存 mode、训练原题与模糊重合题，summary.metrics.json.training_overlap 保存分组结果。字段和分母口径集中见 [26](26_trajectory_quality.md#6-产物与验证)。
+
 BrowseComp-Plus 同轮多调用的协议、计数、停止条件和兼容策略统一见 [24 工具调用](24_browsecomp_tool_calls.md)。所有方法默认支持，无需单独开关。
 
 当前采集范围记录在 `collection.json.question_selection`：限定时保存选题策略、MAX_QUESTIONS 和题目哈希列表，全部题目时为 null（旧库缺字段同义）。jobs 和 summary.json 记录可用题数、所选题数和上限；progress.json 与 summary.json 的 unique_questions_this_run 记录本次不同题目数，重试不重复计数。同一 PROFILE 可调整范围，state.sqlite 增量加入所选题目并保留范围外历史，范围变化写入 identity_history。summary.json.completed 为当前范围内可复用数，completed_total 为全库可复用数；trajectories.jsonl/failures.jsonl 保留全库导出。规则见 [22 限定问题数](22_trajectory_collection.md#限定参与采集的问题数)。

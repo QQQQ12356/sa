@@ -636,6 +636,10 @@ def score_phase(args, output, rows, manifest, prediction_path, *, recovery=None)
                    questions_sha256=manifest["questions_sha256"], corpus_sha256=manifest["corpus_sha256"],
                    subset=args.limit > 0 or len(rows) != manifest["questions"] or not manifest["canonical_corpus"],
                    corpus_scope=manifest["corpus_scope"], offline=judge_backend != "openai")
+    if getattr(args, 'overlap_report', None):
+        from search_comp.evaluation.group_metrics import add_training_groups
+        details = json.loads((output / 'per_question.json').read_text(encoding='utf-8'))
+        add_training_groups(summary, details, args.overlap_report, answer_scored=not args.retrieval_only)
     if recovery is not None:
         summary["recovery"] = recovery
     dump(output / "summary.metrics.json", summary)

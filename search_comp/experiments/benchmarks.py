@@ -152,16 +152,16 @@ def evaluate(*, method, benchmark, benchmark_dir, training_run, model_path, prom
     source = spec.get("dataset_manifest", {}).get("arguments", {}).get("source")
     if method != "baseline" and dataset_name != "mixed" and source != BROWSECOMP_SFT and prompt_data:
         raise ValueError("训练方法的提示词从 TRAINING_RUN 读取，无需覆盖 PROMPT_DATA")
-    if overlap not in {"filter", "off"}:
-        raise ValueError("SA_OVERLAP 必须为 filter 或 off")
-    if source == COLLECTED and benchmark in {'browsecomp', 'browsecomp-plus'} and overlap != 'filter':
-        raise ValueError('collected benchmark training requires OVERLAP=filter for independent evaluation')
+    if overlap not in {"filter", "off", "train"}:
+        raise ValueError("SA_OVERLAP 必须为 filter / off / train")
+    if overlap == 'train' and (training_run is None or benchmark not in {'browsecomp', 'browsecomp-plus'}):
+        raise ValueError('OVERLAP=train requires TRAINING_RUN and BrowseComp/BrowseComp-Plus')
     if source == COLLECTED and benchmark == 'browsecomp-plus' and profile in {'original', 'official'}:
         modes = set(spec.get('dataset_manifest', {}).get('prompt_modes', {}))
         expected = profile + ('-read' if generation.get('allow_visit') else '')
         if modes != {expected}:
             raise ValueError('collected training mode and evaluation tool capabilities must match')
-    audit_overlap = overlap == "filter" and training_run is not None and benchmark in {"browsecomp", "browsecomp-plus"}
+    audit_overlap = training_run is not None and benchmark in {"browsecomp", "browsecomp-plus"}
     base = training_run if training_run else ROOT / "artifacts/experiments/baseline/untrained"
     directory = base / "evaluation" / benchmark / stamp(run_name)
     settings = dict(method=method, benchmark=benchmark, dataset_name=dataset_name,
@@ -196,6 +196,9 @@ def evaluate(*, method, benchmark, benchmark_dir, training_run, model_path, prom
         for key in sorted((previous["generation"].keys() | generation.keys()) - adjustable):
             if getattr(old_options, key, None) != getattr(new_options, key, None):
                 raise ValueError(f"续测生成配置与原测试不一致: {key}")
+        # Legacy off evaluations had no audit: preserve their archived selection when extending.
+        if overlap == 'off' and 'overlap_report_sha256' not in previous:
+            audit_overlap = False
         if audit_overlap != ("overlap_report_sha256" in previous):
             raise ValueError("续测需沿用原测试的重合筛选模式和报告")
         if audit_overlap:
@@ -231,11 +234,12 @@ def evaluate(*, method, benchmark, benchmark_dir, training_run, model_path, prom
             report = audit_training_overlap(
                 questions, path(spec["training_config"]["train_data_path"]),
                 spec["data_fingerprints"]["train_data_path"], overlap_threshold)
+            report.update(mode=overlap, version="training-overlap-v2")
             report_path = directory / "overlap.json"
             write_json(report_path, report)
             settings["overlap_report_sha256"] = digest(report_path)
             common["overlap_report"] = report_path
-            print(f"训练重合筛选排除 {len(report['excluded_ids'])}/{report['benchmark_questions']} 题", flush=True)
+            print(f"OVERLAP={overlap}: 训练原题 {len(report['train_ids'])}；重合题 {len(report['excluded_ids'])}/{report['benchmark_questions']}", flush=True)
         if benchmark == "browsecomp":
             from search_comp.workflows.benchmark_openseeker import run
             options = dict(generation)

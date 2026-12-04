@@ -25,7 +25,7 @@ def validate_browser_evidence(row):
         raise ValueError('missing_browser_evidence')
 
 
-def normalize_collected(row, source=SOURCE, index=0):
+def normalize_collected(row, source=SOURCE, index=0, *, recovery_policy='exclude'):
     from .official_native import from_api as official_from_api
     row = official_from_api(row)
     from .openseeker import VERSION, question_key, validate
@@ -39,8 +39,14 @@ def normalize_collected(row, source=SOURCE, index=0):
         raise ValueError('collected question identity differs from the original question')
     validate(row)
     validate_browser_evidence(row)
+    from .trajectory_quality import SUPERVISION_VERSION, error_counts
+    if recovery_policy not in {'exclude', 'mask'}:
+        raise ValueError('invalid recovery policy')
+    row = dict(row, error_counts=error_counts(row))
     if any('tool_call_error' in message for message in row['messages']):
-        raise ValueError('recovered_tool_errors_excluded_from_training')
+        if recovery_policy == 'exclude':
+            raise ValueError('recovered_tool_errors_excluded_from_training')
+        row['recovery_supervision'] = SUPERVISION_VERSION
     if row.get('call_protocol') == 'qwen-native':
         row = from_api(row)
     return row
