@@ -22,6 +22,8 @@ BrowseComp-Plus 同轮多调用的协议、计数、停止条件和兼容策略�
 
 `80_dataset_report.sh` 的 HTML 统一保存在输入目录或 JSONL 父目录的 `reports/<run>/dataset.html`，同目录归档报告脚本、参数和日志，不改写数据文件；用法见 [22 HTML 轨迹报告](22_trajectory_collection.md#8-html-轨迹报告)。
 
+89 旧轨迹兼容工具在输入目录旁生成新 PROFILE，保存 legacy_zero.json（原/新 SHA256、原因及每文件处理数量）和 legacy_error_assumption 行级标记；prepared 保留划分并重算可恢复的统计，旧摘要另存 original_error_buckets.json。89 不复制或修改采集数据库；采集输入仅生成供 39 使用的快照。操作及人工假设与真实计数的区别见 [26](26_trajectory_quality.md#221-89将旧-unknown-历史计数显式按-0-兼容)。
+
 ## 1. 总体规则
 
 所有新产物位于项目根目录 `artifacts/`，被版本控制忽略。相对路径以项目根解析；Linux 本地模型和已有数据可用绝对路径作为输入。原始外部输入只读取。

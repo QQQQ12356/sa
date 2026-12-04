@@ -319,6 +319,8 @@ QUESTION_RETRIES 是本次启动的额外尝试上限，重新运行脚本会重
 
 参数定义、unknown 证据边界、配额算法及可复制配方集中见 [26 质量筛选与拟合评测](26_trajectory_quality.md)。40 输出 error_buckets.json、逐条 measurements/rejected 和 manifest 配方。39 为旧轨迹补充可验证的整题历史快照；历史缺失不自动当作 0 错误。
 
+旧数据统一将 unknown 历史计数按 0 兼容时，使用 89 生成新副本；输入 prepared 可直接运行 88，输入检验结果则更新 40 的 INPUTS，输入采集目录则在输出快照执行 39 → 40。原始数据、数据库及真实错误次数保留，见 [26 旧轨迹兼容](26_trajectory_quality.md#221-89将旧-unknown-历史计数显式按-0-兼容)。
+
 ## 6. 训练与独立评测隔离
 
 新数据的来源身份固定为 `browsecomp-plus-deepseek-trajectories`，不同于上游 `browsecomp-sft`、research 和 openseeker。prepared 位于 `artifacts/datasets/browsecomp-plus-deepseek-trajectories/prepared/<PROFILE>/`；Plain/Beacon 的训练产物仍分别位于 `artifacts/experiments/<method>/browsecomp-plus-deepseek-trajectories/<run>/`，每次训练有独立配置、清单、数据指纹和检查点。不同方法可以读取同一个只读 prepared 版本，不能共享可写实验目录。

@@ -30,6 +30,8 @@ BrowseComp-Plus 的所有评测与轨迹收集路径均允许同轮多个工具�
 
 轨迹质量与拟合诊断：40 支持 ERROR_METRIC、ERROR_KEEP_RATIOS、ERROR_SAMPLE_SPLITS、SAMPLE_SEED 和 RECOVERY_POLICY；默认沿用原质量规则。评测可用 OVERLAP=train 检查训练原题、filter 排除重合题、off 查看全部及分组分数。新增 `scripts/tools/sh/88_trajectory_bucket_report.sh` 输出各错误桶的数据量、保留量和已有模型评分 JSON/CSV。参数、配方与结果口径统一见 [26 质量筛选与拟合](docs/26_trajectory_quality.md)。
 
+旧轨迹缺少历史计数而被归入 unknown 时，可显式运行 `scripts/tools/sh/89_assume_legacy_error_zero.sh`，在新副本中将三项未知历史计数按 0 兼容，并保留假设标记、文件指纹和原划分。不会修改原数据或自动影响未来采集。参数及三种输入阶段的后续操作见 [26 旧轨迹兼容](docs/26_trajectory_quality.md#221-89将旧-unknown-历史计数显式按-0-兼容)。
+
 ## 文档导航
 
 按用途保留以下核心文档，参数含义以参数手册与对应专题为准；每份 Bash 脚本列出该入口的实际默认值。

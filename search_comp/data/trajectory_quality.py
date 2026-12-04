@@ -8,6 +8,8 @@ import re
 METRICS = ('tool_recovery', 'incorrect_count', 'collection_fail_count', 'failure_count')
 SPLITS = ('train', 'validation', 'test')
 SUPERVISION_VERSION = 'mask-invalid-tool-calls-v1'
+LEGACY_ZERO_VERSION = 'legacy-assumed-zero-v1'
+HISTORY_METRICS = METRICS[1:]
 
 
 def error_counts(row):
@@ -27,7 +29,7 @@ def error_counts(row):
         raise ValueError('tool recovery count differs from validated feedback')
     result = dict.fromkeys(METRICS)
     result['tool_recovery'] = tool_count
-    history = row.get('error_history', {})
+    history = row.get('error_history') or {}
     if history.get('version') == 'attempt-history-v1' and history.get('complete'):
         from search_comp.experiments.collection_history import fingerprint
         outcomes = history.get('outcomes', [])
@@ -47,6 +49,18 @@ def error_counts(row):
                 or result['collection_fail_count'] != sum(bool(item.get('failed')) for item in outcomes)
                 or result['failure_count'] != result['incorrect_count'] + result['collection_fail_count']):
             raise ValueError('inconsistent failure_count')
+    assumption = row.get('legacy_error_assumption')
+    if assumption is not None and any(result[name] is None for name in HISTORY_METRICS):
+        from search_comp.experiments.collection_history import fingerprint
+        if (not isinstance(assumption, dict) or assumption.get('version') != LEGACY_ZERO_VERSION
+                or assumption.get('metrics') != list(HISTORY_METRICS)
+                or not isinstance(assumption.get('reason'), str) or not assumption['reason'].strip()
+                or assumption.get('history_sha256') != fingerprint(row.get('error_history'))):
+            raise ValueError('invalid or stale legacy zero assumption')
+        # User-supplied compatibility values never replace a complete real history.
+        for name in HISTORY_METRICS:
+            if result[name] is None:
+                result[name] = 0
     return result
 
 

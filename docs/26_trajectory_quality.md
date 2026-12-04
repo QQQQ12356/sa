@@ -62,6 +62,54 @@ bash scripts/data/sh/40_prepare_browsecomp_plus_trajectories.sh
 
 `unknown` 的保留行为由比例控制：显式配方中配置 `"unknown":0` 表示过滤，`"unknown":1` 表示保留；未配置也按 0。关闭抽样或不在 ERROR_SAMPLE_SPLITS 中时仍保留合格 unknown 样本，并在统计中单列。
 
+### 2.2.1 89：将旧 unknown 历史计数显式按 0 兼容
+
+如果已决定把旧轨迹缺失的历史计数统一视为 0，使用 `scripts/tools/sh/89_assume_legacy_error_zero.sh`。这是用户指定的兼容假设，不是恢复出了真实的 0 错误历史。普通 39/40/88 流程仍不自动把新 unknown 变为 0。
+
+编辑 SH：
+
+```bash
+# 填刚才 88 统计的旧 prepared 目录，也可填写完整检验或采集目录。
+export SA_DATASET_DIR=artifacts/datasets/browsecomp-plus-deepseek-trajectories/prepared/你的旧PROFILE
+# 新输出为输入目录旁边的这个目录，已有目录拒绝覆盖。
+export SA_PROFILE=legacy_assumed_zero_v1
+export SA_REASON='旧轨迹缺少完整历史错误标注，按用户指定统一将未知历史计数视为 0。'
+```
+
+在仓库根目录运行：
+
+```bash
+bash scripts/tools/sh/89_assume_legacy_error_zero.sh
+```
+
+| 参数 | 默认 | 含义 |
+|---|---|---|
+| DATASET_DIR | 必改的 prepared 示例目录 | 支持本地采集来源的 prepared、完整 judgments/<run>、采集目录或其中的 JSONL；传单个 JSONL 时按它所在阶段处理同目录标准文件 |
+| PROFILE | legacy_assumed_zero_v1 | 新输出目录名，与输入目录并列；不可覆盖原目录或已有输出 |
+| REASON | 旧轨迹缺少标注，按用户指定视为 0 | 非空，保存到被处理行和迁移清单，明确假设来源 |
+
+处理规则：
+
+- 将三项历史计数均未知的记录标为 `incorrect_count=0`、`collection_fail_count=0`、`failure_count=0`。已有完整历史或已有明确缓存计数的记录保持原样；部分指标已有数字时也不强行覆盖。
+- 工具恢复次数继续根据真实反馈验证，已有 tool_recovery=1 等不会被清零。非法反馈或损坏的已知历史不会通过本脚本绕过校验。
+- 被处理行增加 `legacy_error_assumption`，包含版本 legacy-assumed-zero-v1、原因、原文件 SHA256、原行号和原历史指纹。原 error_history、collection_attempt、消息、工具参数顺序及答案判分保留，不伪造 complete=true 或“首次尝试”。
+- 40 的 error_counts 会识别该标记并重新计算兼容值，因此不是只改 88 的显示。以后补入完整真实历史时优先使用真实计数；不完整历史若被更改，旧假设指纹失效，需重新明确处理。
+- 只生成新副本，不改输入文件和 state.sqlite。旧训练实验继续引用自己的原数据指纹，不能通过替换原文件来修改历史实验。
+
+不同输入阶段的后续步骤：
+
+| 输入 | 新输出与下一步 |
+|---|---|
+| prepared | 复制 train/validation/test、normalized、measurements、rejected 中存在的文件；保留实际划分、选题顺序与已有抽样结果。把 88 的 DATASET_DIR 改为新目录即可统计；仅修正标注时不需要模型/tokenizer/API |
+| 完整检验目录 | 复制并标注 verified/scored，校验原 SHA256 后更新新 manifest 的文件摘要，保留裁判判定和 complete；将 40 的 INPUTS 指向新 verified，另设新 PROFILE 后重新 prepare |
+| 采集目录 | 导出新的 trajectories/failures 与 collection 身份快照，可在新目录运行 39 → 40；**不复制数据库，该副本用于判分，不用于续收**。继续采集仍使用原目录；未来新采集轨迹不会自动套用旧假设 |
+
+prepared 的 measurements 可用时，重新统计 error_buckets.json；旧格式缺少 split 时从实际划分文件恢复保留题的归属。没有 measurements 时不保留过时的聚合摘要，88 仍可直接统计新的 split 文件。旧摘要另存 original_error_buckets.json。由于仅改标注而没有重做配额，摘要记 `selection_preserved=true`、`ratio=null`；若希望按改后的桶重新抽样，应从标注后的 verified 运行 40。
+
+输出 `legacy_zero.json` 保存原 manifest/文件指纹、新文件指纹及每个文件的 rows、annotated、unchanged 数量。train/normalized 等可能包含同一条轨迹，按文件统计不能直接相加当作唯一题数。重复处理已标注副本不会重复添加假设。
+
+88 在 JSON/CSV 和控制台中增加 `legacy_assumed_count`。例如旧 train 有 329 条且历史计数全部缺失，处理后使用 ERROR_METRIC=incorrect_count，会看到 train/0 的 count=329、legacy_assumed_count=329，train/unknown 的 count=0。准确率、EM/F1 仍来自原有判分，不会因改标注而提高。
+
 ### 2.3 桶与配额
 
 桶名支持 `"0"`、`"1"` 等非负整数，最多一个 `"K+"` 尾桶，以及 `"unknown"`。例如 `"3+"` 表示 >=3；`"1"` 与 `"1+"` 不可同时出现，`"2+"` 与 `"3+"` 不可同时出现。不接受负数、前导零或其他拼写。
@@ -172,7 +220,7 @@ verified 中所有 teacher judge_score 本来就为 1，因此数据的正确率
 针对性验证：
 
 ```bash
-python -m pytest -q tests/test_trajectory_quality.py tests/test_tool_call_recovery.py tests/test_trajectory_collection.py tests/test_browsecomp_sft.py tests/test_question_selection.py tests/test_browsecomp_plus_recovery.py tests/test_experiment_contracts.py tests/test_shell_config.py
+python -m pytest -q tests/test_legacy_trajectory_zero.py tests/test_trajectory_quality.py tests/test_tool_call_recovery.py tests/test_trajectory_collection.py tests/test_browsecomp_sft.py tests/test_question_selection.py tests/test_browsecomp_plus_recovery.py tests/test_experiment_contracts.py tests/test_shell_config.py
 ```
 
 测试覆盖配方校验、十进制配额、去重与顺序稳定性、原始 token 保留、非法轮损失/分段屏蔽、历史快照与 unknown、三种选题、错误桶模型分数及新入口参数。真实 API、模型权重、索引和 GPU 流程仍在 Linux 实验环境验证。
