@@ -1,5 +1,7 @@
 # 22 DeepSeek 轨迹采集与本地校验
 
+续收、失败次数优先级、496 题旧库迁移与离线候选预览集中见 [25 调度与迁移](25_collection_scheduling.md)。本手册保留六模式主流程、教师参数、校验、训练准备和轨迹报告；协议专题分别见 [23 official 教师](23_official_teacher.md) 与 [24 工具调用](24_browsecomp_tool_calls.md)。
+
 本流程使用 `deepseek-flash` 回答已准备好的 BrowseComp-Plus 测试题，执行项目现有的本地语料工具，保存多轮推理、搜索、观测和最终回答。随后使用独立的本地模型检验答案，计算现有 EM/F1，导出校验正确的轨迹，再按训练模型 tokenizer 计长和分组划分。
 
 正式运行使用 Linux；Windows 可修改文件、执行不依赖模型的检查。先按 [10 环境](10_environment.md)、[20 数据](20_data.md)、[35 检索索引](35_browsecomp_plus_dense.md) 准备题集、语料、所选检索索引及本地 tokenizer。全部六种采集模式均可选 BM25 或 Qwen3-Embedding-8B，默认 BM25。采集复用现有索引校验，不自动下载语料、索引或模型，也不启动或调用远程裁判。
@@ -105,7 +107,8 @@ prepared manifest 保存 `native_system`、各 tokenizer 的 `native_encoding`�
 | `WORKERS` | 同时处理的问题数，正整数。每题独立消息和工具状态，远端生成并发；共享索引搜索通过锁串行，避免共享检索器状态冲突 |
 | `PROGRESS_INTERVAL` | 进度心跳秒数，正有限数，默认 10；即使所有题都在等待 API 也定时输出。完成一题时立即更新，可在同一版本续收时调整 |
 | `RETRY_FAILED` | true 时可重试历史采集失败和本地明确判错的题，并允许 QUESTION_RETRIES 控制本轮重试；false 只处理未开始及中断任务，且禁用本轮整题重试。已正确和完整未校验题始终跳过 |
-| `QUESTION_RETRIES` | 非负整数，默认 0。本次运行每题首次失败后额外完整执行的次数；失败题进入待处理队尾轮转重试，2 表示本次最多 3 次尝试，成功即停止。仅 RETRY_FAILED=true 时生效 |
+| `CANDIDATE_ORDER` | 默认 failure-count：按累计采集失败 + 答案判错次数升序，次数相同按入队顺序；original：启动按原入库顺序，本轮重试排队尾。新题为 0 次优先，次数跨启动累计；完整定义、旧库迁移和预览见 [25](25_collection_scheduling.md) |
+| `QUESTION_RETRIES` | 非负整数，默认 0。本次运行每题首次采集失败后额外完整执行的上限；2 表示本次最多 3 次。按 CANDIDATE_ORDER 重新入队，完成即停止；仅 RETRY_FAILED=true 生效 |
 | `MAX_RECOVERABLE_TOOL_ERRORS` | 单次整题尝试内允许追加的工具调用错误反馈总数，非负整数。仅 36/37 的 text 路径可设非零；native 默认且必须 0。0 不追加恢复反馈，第一次违规即失败，但固定边界指引、严格协议和证据检查仍生效。仅 official/official-read 支持非零值；与 RETRY_FAILED 无关 |
 | `MAX_CONSECUTIVE_TOOL_ERRORS` | 正整数，默认 2。连续允许追加的错误反馈数，成功执行工具后清零；累计总数不清零。仅总数非零时生效，关闭恢复时仍须填写正整数 |
 | `TEACHER_PROTOCOL`（仅 36/37） | native（默认）使用原生教师、文本学生；text 使用旧文本采集。切换须新 PROFILE；native 必须 MAX_RECOVERABLE_TOOL_ERRORS=0，详见 [23](23_official_teacher.md) |
@@ -232,7 +235,7 @@ messages:     基础 system → user 问题 → 同一交互的学生文本
 
 ## 4. 去重、恢复与并行
 
-采集目录为 `artifacts/datasets/browsecomp-plus-deepseek-trajectories/collections/<模式>/<PROFILE>/`。SQLite 是任务状态的唯一来源；原题按去首尾/重复空白、忽略大小写后的 SHA256 去重。已正确题不再提交，完整但未校验的题先复用，明确判错的题可按 RETRY_FAILED 重采。同一采集目录按题只导出最新轨迹；历史尝试保存在数据库的 question_attempts 表，不覆盖判分目录中的原记录。不同模式、不同 PROFILE 仍具有独立任务集，可在同题上做对照。
+采集目录为 `artifacts/datasets/browsecomp-plus-deepseek-trajectories/collections/<模式>/<PROFILE>/`。SQLite 是任务状态的唯一来源；默认按累计失败次数调度，历史记账、自动备份迁移与 87 预览见 [25](25_collection_scheduling.md)。原题按去首尾/重复空白、忽略大小写后的 SHA256 去重。已正确题不再提交，完整但未校验的题先复用，明确判错的题可按 RETRY_FAILED 重采。同一采集目录按题只导出最新轨迹；历史尝试保存在数据库的 question_attempts 表，不覆盖判分目录中的原记录。不同模式、不同 PROFILE 仍具有独立任务集，可在同题上做对照。
 
 重复运行同一 SH 即续收。将 `TARGET_COUNT` 从 100 改为 200，只会补齐到累计 200；调小不会删除既有轨迹。源码、API 历史格式、教师模型、采样、预算、tokenizer 路径等变化不再阻断续收：终端列出变化字段，完整旧/新配置保存在 identity_history.json，新增轨迹携带 collection_revision，任务清单也记录本次 revision。检索身份不变时，旧状态库自动迁移，无需删除 state.sqlite、修改 identity 或换 PROFILE；旧轨迹按原样保留。
 
@@ -248,7 +251,7 @@ messages:     基础 system → user 问题 → 同一交互的学生文本
 
 启动及退出时仍从数据库原子重建 JSONL 快照，按题保留最新结果并恢复题序；采集过程中追加行按完成顺序排列，重试同题可能暂时出现多条尝试。启动重建会修复中断写入留下的不完整末行，也会补回数据库已提交但尚未追加至 JSONL 的记录，无需重新调用教师。失败题在快照中保留最后一次的部分消息、原始响应及失败类型。目标未达到时任务以失败状态退出，便于调度发现；已完成记录可继续复用。HTTP 超时重试无法保证服务端只生成一次；中断发生在服务端完成而本地提交之前时，该题可能需要重新请求。
 
-需要在同一次运行内自动重试失败题时，可设置 `RETRY_FAILED=true`、`QUESTION_RETRIES=2`：首次失败后最多再完整 rollout 两次，成功即停止，每次都重新从该题初始提示词执行。失败题进入待处理队列末尾，先调度队列中已有的其他题；单 worker 且全部失败时，按 A→B→C→A→B→C 轮转，直到重试额度耗尽。并发时按完成事件入队，不等待所有在途题结束后再统一开始下一轮；队列无其他题时可直接重试。每次尝试分别受 MAX_TURNS、MAX_TOTAL_TOKENS、TOOL_COUNT 等预算约束，历史结果保存在 question_attempts；整题重试会增加 API 费用。达到全局 TARGET_COUNT 后也会停止，不保证每个失败题都用满重试额度。
+需要在同一次运行内自动重试失败题时，可设置 `RETRY_FAILED=true`、`QUESTION_RETRIES=2`：首次失败后最多再完整 rollout 两次，成功即停止，每次都重新从该题初始提示词执行。默认 CANDIDATE_ORDER=failure-count，失败计数提交后按新次数重新入队，相同次数先处理已有候选；original 才始终把本轮失败重试放到队尾。单 worker、所有题起始失败次数相同时，按 A→B→C→A→B→C 轮转，直到重试额度耗尽。并发按完成事件重新入队，不抢占在途任务；无其他候选时可直接重试。每次尝试分别受 MAX_TURNS、MAX_TOTAL_TOKENS、TOOL_COUNT 等预算约束，历史结果保存在 question_attempts；整题重试会增加 API 费用。达到全局 TARGET_COUNT 后也会停止，不保证每个失败题都用满重试额度。
 
 QUESTION_RETRIES 是本次启动的额外尝试上限，重新运行脚本会重新计算该上限；数据库 attempts 仍累计全部历史次数。它与 ATTEMPTS 不同：ATTEMPTS 只重试同一次 HTTP 请求的网络、限流或指定服务端故障，不重启整条轨迹。本地裁判判错的题在下一次采集启动同步判分后才可重采；完整未校验轨迹不会因为 QUESTION_RETRIES 增大而被重复采集。summary.json 的 attempts_this_run/retries_this_run 记录本次实际整题尝试及额外重试次数；进度中的 finished/failed 也按本次尝试次数累计。
 
@@ -325,10 +328,12 @@ QUESTION_RETRIES 是本次启动的额外尝试上限，重新运行脚本会重
 | 相对采集目录 | 内容 |
 |---|---|
 | `collection.json` / `identity_history.json` | 当前采集身份及所有配置 revision；旧记录可追溯，不因代码变化丢失 |
-| `state.sqlite` | 按题去重、最新轨迹、本地判定及 question_attempts 历史尝试；旧库自动迁移 |
+| `state.sqlite` | 按题去重、当前结果、question_attempts 历史尝试、collection_outcomes 失败记账及汇总视图；旧库自动迁移并先备份 |
+| `state.sqlite.before-failure-history-v1.bak` | 首次升级失败记账前的 SQLite 一致性备份，不覆盖已有同名备份 |
 | `trajectories.jsonl` / `failures.jsonl` | 按题序导出的完整轨迹及最近失败记录 |
 | `summary.json` / `progress.json` | 累计完成数量、实时在途状态、ETA、本次输入/输出和缓存用量 |
-| `jobs/<run>/` | 每次采集的脚本快照、日志、job 状态及该次 progress.json |
+| `jobs/<run>/` | 每次采集的脚本、日志、状态、progress.json，以及启动时的 queue_summary.json / candidates.jsonl / questions.jsonl |
+| `reports/queue_<run>/` | 87 候选预览与迁移报告；参数与输出字段见 [25](25_collection_scheduling.md#5-87-离线预览与迁移工具) |
 | `judgments/<run>/` | 独立校准、判定记录、正确轨迹、文件指纹与汇总 |
 
 浏览器 collection.json 保存 baseline 基础 system、prompt_date、browser_tools、context_policy、检索配置和高亮资源指纹；teacher.tools 为实际 API schema（下划线名称），teacher.tool_choice 为 auto。api_history_version 为 `deepseek-browser-tools-v3-original-messages`；训练协议为 `qwen-native-browser-v1`。逐题 tool_call_counts、retrieval_trace、retrieved_docids、visited_docids 用于核对调用次数与证据读取；api_messages/api_responses 保留原始传输，messages 为 Qwen 结构化历史。
@@ -336,7 +341,7 @@ QUESTION_RETRIES 是本次启动的额外尝试上限，重新运行脚本会重
 CPU 回归检查：
 
 ```bash
-python -m pytest -q tests/test_official_native_teacher.py tests/test_official_boundaries.py tests/test_collection_retrieval.py tests/test_tool_call_recovery.py tests/test_qwen_native_data.py tests/test_browser_collection.py tests/test_trajectory_collection.py tests/test_experiment_contracts.py \
+python -m pytest -q tests/test_collection_scheduling.py tests/test_collection_question_limit.py tests/test_official_native_teacher.py tests/test_official_boundaries.py tests/test_collection_retrieval.py tests/test_tool_call_recovery.py tests/test_qwen_native_data.py tests/test_browser_collection.py tests/test_trajectory_collection.py tests/test_experiment_contracts.py \
   tests/test_shell_config.py tests/test_browsecomp_official_task.py tests/test_original_sft_inference.py \
   tests/test_baseline_protocols.py tests/test_render_dataset_html.py
 ```

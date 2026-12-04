@@ -1,6 +1,6 @@
 # 23 official / official-read：原生教师与文本学生
 
-本文集中说明 36/37 的教师交互、转换契约、参数和兼容操作。[22 轨迹采集](22_trajectory_collection.md) 保留全部模式、39 本地判分、40 训练准备及报告的总流程；[35 检索索引](35_browsecomp_plus_dense.md) 负责资源准备；[60 参数](60_parameters.md) 和 [70 产物](70_artifacts.md) 提供全仓库导航。
+本文集中说明 36/37 的教师交互、转换契约、参数和兼容操作。[22 轨迹采集](22_trajectory_collection.md) 保留全部模式、39 本地判分、40 训练准备及报告的总流程；[25 调度与迁移](25_collection_scheduling.md) 负责跨次启动的失败记账、优先队列、旧库和 87 预览；[35 检索索引](35_browsecomp_plus_dense.md) 负责资源准备；[60 参数](60_parameters.md) 和 [70 产物](70_artifacts.md) 提供全仓库导航。
 
 同轮多调用的共同约定、参数计数与各方法入口统一见 [24 工具调用](24_browsecomp_tool_calls.md)。本页集中保留 36/37 的教师专用参数和归档细节。
 
@@ -126,7 +126,8 @@ BM25 和 Qwen 只改变排序器，工具名称、结果包装和片段语义不
 | WORKERS | 8 | 同时处理的题数；每题历史独立，共享检索访问有锁 |
 | PROGRESS_INTERVAL | 10 | 心跳秒数，API 等待期间也输出进度 |
 | RETRY_FAILED | true | 是否重采历史失败/已判错题；正确和完整未校验始终复用 |
-| QUESTION_RETRIES | 0 | 本次每题失败后的额外从头尝试次数，仅 RETRY_FAILED=true 生效 |
+| CANDIDATE_ORDER | failure-count | 按累计采集失败+判错次数升序；original 恢复原顺序。本轮重试采用同一策略；详见 [25](25_collection_scheduling.md) |
+| QUESTION_RETRIES | 0 | 本次每题采集失败后的额外从头尝试上限，仅 RETRY_FAILED=true 生效 |
 | MAX_RECOVERABLE_TOOL_ERRORS | 0 | native 必须为 0；text 可设正整数启用旧文本调用错误反馈 |
 | MAX_CONSECUTIVE_TOOL_ERRORS | 2 | 旧文本路径连续反馈上限；native 不启用反馈，但值仍须为正整数 |
 | TEACHER_URL | https://api.deepseek.com | HTTPS API 基址；请求 /chat/completions |

@@ -14,6 +14,10 @@ BrowseComp-Plus 同轮多调用的协议、计数、停止条件和兼容策略�
 
 采集续收允许代码与生成配置更新，state.sqlite 保留旧尝试和正确性状态；已正确题不重复采集。来源、模式、system、题集/语料以及检索器和索引来源仍须一致。切换 BM25/向量或替换索引来源须新 PROFILE，不应删除原数据库或覆盖原索引以规避检查。详见 [22 续收规则](22_trajectory_collection.md#4-去重恢复与并行)。
 
+失败记账保存在 `state.sqlite.collection_outcomes`，汇总视图为 `collection_failure_counts`；每条新结果的 `collection_attempt` 标识整题尝试，39 的判分文件保留该编号。原始轨迹和历史尝试继续保留，首次旧库升级前产生 `state.sqlite.before-failure-history-v1.bak`。调度策略写入 `collection.json.candidate_order` 和配置历史，采集根目录 `summary.json.failure_history` 保存全库累计计数。
+
+每次采集的 `jobs/<run>/queue_summary.json`、`candidates.jsonl`、`questions.jsonl` 是启动时的队列快照；87 工具的同类报告保存在 `reports/queue_<run>/`，另含操作 job、日志和脚本。默认内存预览不改原库，落库迁移也不重写轨迹 JSONL；正常续收再重建导出。字段、迁移边界及 496 题示例统一见 [25 调度与迁移](25_collection_scheduling.md)。
+
 `80_dataset_report.sh` 的 HTML 统一保存在输入目录或 JSONL 父目录的 `reports/<run>/dataset.html`，同目录归档报告脚本、参数和日志，不改写数据文件；用法见 [22 HTML 轨迹报告](22_trajectory_collection.md#8-html-轨迹报告)。
 
 ## 1. 总体规则

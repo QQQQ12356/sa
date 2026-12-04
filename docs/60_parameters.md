@@ -10,6 +10,8 @@ BrowseComp-Plus 同轮多调用的协议、计数、停止条件和兼容策略�
 
 新 qwen-native prepared 使用 `qwen-native-browser-v1`，训练与 46 共用原生模板；40 的 MAX_LENGTH 与 TRAINING__MAX_LENGTH 均按此模板重新计长。新协议训练后的 46 要求 OBSERVATION_WINDOW=0，PROMPT_DATE 留空继承数据日期；显式日期、题集路径、检索器、TOPK、向量路径、MAX_TURNS、TOOL_COUNT 必须与实际采集 revision 一致。Baseline 对照手工采用相同参数。模板、工具或上下文版本变化须重新准备数据。
 
+教师采集的候选与重试参数：`SA_CANDIDATE_ORDER=failure-count`（默认）按累计采集失败+判错次数升序，`original` 恢复原顺序；`SA_RETRY_FAILED` 控制历史失败题资格，`SA_QUESTION_RETRIES` 控制本次每题额外 rollout，`SA_ATTEMPTS` 控制一次 HTTP 请求传输重试。计数跨启动保存，重复判分不重复计数。87 号入口通过 `SA_COLLECTION_DIR` 指定旧库，`SA_APPLY_MIGRATION=false` 默认仅内存预览，true 落库迁移；其 `SA_TARGET_COUNT=0` 表示读取历史目标，而采集入口仍要求正整数。完整参数按用途归类在 [25 调度与迁移](25_collection_scheduling.md#3-参数职责)，预览工具参数见 [25 第 5 节](25_collection_scheduling.md#5-87-离线预览与迁移工具)。
+
 ## 1. 参数来源与优先级
 
 公共入口是独立 SH 文件。方法名和 benchmark 固定；所有可调参数和环境变量在 SH 顶部修改，PY 仅定义类型和执行逻辑。每次实验保存 SH、PY 副本与最终设置。
@@ -286,6 +288,7 @@ DISTRIBUTED.zero2 / zero3 分别提供完整 DeepSpeed 字典；脚本不加载�
 |---|---|---|
 | 00_setup_environment.py | ENVIRONMENT_DIR / TORCH_SPEC / TORCH_INDEX / PIP_INDEX / HF_ENDPOINT | 环境位置、PyTorch wheel、包源与 Hub 源；见 10 环境文档。 |
 | 00_setup_environment.py | INSTALL_DEEPSPEED / DEEPSPEED_SPEC | 是否安装 DeepSpeed，以及待验证的版本约束。 |
+| 87_collection_queue.py | COLLECTION_DIR / CANDIDATE_ORDER / RETRY_FAILED / APPLY_MIGRATION / TARGET_COUNT | 已有采集库的队列预览与迁移；默认只在内存副本处理，不调用 API，完整参数见 [25](25_collection_scheduling.md)。 |
 | 80_dataset_report.py | DATASET_DIR / SPLIT / LIMIT / OFFSET / TITLE | prepared/采集/检验目录或 JSONL 文件；SPLIT=auto 自动选择，LIMIT=-1 或 0 全量；详见 [22 HTML 报告](22_trajectory_collection.md#8-html-轨迹报告)。 |
 | 81_prediction_report.py | METHOD / BENCHMARK / EVALUATION_DIR / SCORE_DIR / TITLE | 匹配测试记录并生成 HTML；SCORE_DIR 留空自动选择最新完成且预测指纹一致的 Judge 评分，或指定评分根目录。 |
 | 90_validate.py | RUN_UNIT_TESTS / TEST_PATTERNS | 是否运行无模型标准库测试，以及测试文件模式。 |

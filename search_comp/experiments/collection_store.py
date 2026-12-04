@@ -1,29 +1,14 @@
 """Backward-compatible collection state, revision history and judged-question reuse."""
-from contextlib import contextmanager
-import hashlib
+from contextlib import closing, contextmanager
 import json
 import os
+from pathlib import Path
 import sqlite3
 
 from search_comp.data.collected import SOURCE
 from search_comp.data.openseeker import question_key
 from .runtime import digest
-
-
-def encoded(value):
-    return json.dumps(value, sort_keys=True, ensure_ascii=False, default=str)
-
-
-def fingerprint(value):
-    return hashlib.sha256(encoded(value).encode('utf-8')).hexdigest()
-
-
-def trajectory_fingerprint(row):
-    from search_comp.data.official_native import API_HISTORY_VERSION
-    native = row.get('call_protocol') == 'qwen-native' or row.get('api_history_version') == API_HISTORY_VERSION
-    if native and row.get('api_messages'):
-        return fingerprint({key: row.get(key) for key in ('question', 'answer', 'api_messages', 'prediction')})
-    return fingerprint({key: row.get(key) for key in ('question', 'answer', 'messages', 'prediction')})
+from .collection_history import FailureHistory, attempt_number, encoded, fingerprint, judgment, trajectory_fingerprint
 
 
 def retrieval_identity(identity):
@@ -65,11 +50,21 @@ def collection_lock(directory):
 
 
 class CollectionStore:
-    def __init__(self, filename, identity):
-        self.db = sqlite3.connect(filename)
+    def __init__(self, filename, identity, *, connection=None):
+        self.db = connection if connection is not None else sqlite3.connect(filename)
         self.changed_fields = []
         self.mode = identity.get('mode')
+        self.backup_path = None
         try:
+            tables = {name for name, in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if connection is None and 'questions' in tables and 'collection_outcomes' not in tables:
+                backup = Path(str(filename) + '.before-failure-history-v1.bak')
+                if not backup.exists():
+                    temporary = Path(str(backup) + '.tmp')
+                    with closing(sqlite3.connect(temporary)) as destination:
+                        self.db.backup(destination)
+                    temporary.replace(backup)
+                self.backup_path = str(backup)
             self.db.execute('CREATE TABLE IF NOT EXISTS identity (value TEXT NOT NULL)')
             self.db.execute('''CREATE TABLE IF NOT EXISTS questions
                 (key TEXT PRIMARY KEY, question TEXT NOT NULL, status TEXT NOT NULL,
@@ -120,7 +115,8 @@ class CollectionStore:
             self.db.execute('DELETE FROM identity')
             self.db.execute('INSERT INTO identity VALUES (?)', (encoded(identity),))
             self.db.execute('''INSERT OR IGNORE INTO question_attempts
-                SELECT key,attempts,result FROM questions WHERE result IS NOT NULL''')
+                SELECT key,attempts,result FROM questions WHERE result IS NOT NULL
+                AND status IN ('completed','failed')''')
             # Only reached while holding the exclusive collection lock.
             self.db.execute("UPDATE questions SET status='interrupted' WHERE status='running'")
             for key, raw in self.db.execute("SELECT key,result FROM questions WHERE status='completed' AND verdict IS NULL").fetchall():
@@ -129,6 +125,8 @@ class CollectionStore:
                     label = row['judge_score']
                     if label in (0, 1) and row['correctness'] == ('Correct' if label else 'Incorrect'):
                         self.db.execute('UPDATE questions SET verdict=? WHERE key=?', (label, key))
+            self.failure_history = FailureHistory(self.db)
+            self.failure_history.backfill()
             self.db.commit()
         except BaseException:
             self.db.rollback()
@@ -175,12 +173,24 @@ class CollectionStore:
                                      f"WHERE status='completed' AND {self.selection_condition} GROUP BY verdict"))
         return dict(correct=counts.get(1, 0), incorrect=counts.get(0, 0), unjudged=counts.get(-1, 0))
 
-    def candidates(self, retry_failed):
+    def candidates(self, retry_failed, candidate_order='failure-count'):
+        return [(row['key'], row['raw']) for row in self.candidate_details(retry_failed, candidate_order)]
+
+    def candidate_details(self, retry_failed, candidate_order='failure-count'):
+        if candidate_order not in {'original', 'failure-count'}:
+            raise ValueError('CANDIDATE_ORDER must be original or failure-count')
         condition = "status IN ('pending','interrupted')"
         if retry_failed:
             condition += " OR status='failed' OR (status='completed' AND verdict=0)"
-        return self.db.execute(f'SELECT key,question FROM questions WHERE ({condition}) '
-                               f'AND {self.selection_condition} ORDER BY rowid').fetchall()
+        rows = []
+        for key, raw, status, attempts, position in self.db.execute(
+                f'SELECT key,question,status,attempts,rowid FROM questions WHERE ({condition}) '
+                f'AND {self.selection_condition} ORDER BY rowid').fetchall():
+            rows.append(dict(key=key, raw=raw, status=status, attempts=attempts, original_order=position,
+                             **self.failure_history.counts(key)))
+        if candidate_order == 'failure-count':
+            rows.sort(key=lambda row: (row['failure_count'], row['original_order']))
+        return rows
 
     def claim(self, key):
         cursor = self.db.execute(f"""UPDATE questions SET status='running', attempts=attempts+1, verdict=NULL
@@ -194,10 +204,13 @@ class CollectionStore:
         if current and current[0] == 'completed' and current[1] == 1:
             return  # Never replace a confirmed-correct trajectory.
         result = dict(result, collection_revision=self.revision)
+        if current and current[2] > 0:
+            result['collection_attempt'] = current[2]
         raw = json.dumps(result, ensure_ascii=False)
         self.db.execute('UPDATE questions SET status=?,result=?,verdict=NULL WHERE key=?', (result['status'], raw, key))
         if current:
             self.db.execute('INSERT OR REPLACE INTO question_attempts VALUES (?,?,?)', (key, current[2], raw))
+            self.failure_history.record(key, current[2], result, 'collection')
         self.db.commit()
 
         # Commit first so startup export can repair a missing/partial JSONL tail.
@@ -221,8 +234,10 @@ class CollectionStore:
     def sync_judgments(self, directory):
         """Match each judgment to the actual attempt, not just a reused question ID."""
         changed = 0
-        current = {key: (trajectory_fingerprint(json.loads(raw)), verdict) for key, raw, verdict in self.db.execute(
+        current = {key: (trajectory_fingerprint(json.loads(raw)), verdict, attempt_number(json.loads(raw)))
+                   for key, raw, verdict in self.db.execute(
             "SELECT key,result,verdict FROM questions WHERE status='completed' AND result IS NOT NULL")}
+        known = {key for key, in self.db.execute('SELECT key FROM questions')}
         for manifest_path in sorted((directory / 'judgments').glob('*/manifest.json')):
             manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
             if (manifest.get('source') != SOURCE
@@ -243,20 +258,23 @@ class CollectionStore:
                     if not line.strip():
                         continue
                     row = json.loads(line)
-                    label = row.get('judge_score')
+                    label = judgment(row)
                     if (row.get('source') != SOURCE or row.get('status') != 'completed'
-                            or type(label) is not int or label not in (0, 1)
-                            or row.get('correctness') != ('Correct' if label else 'Incorrect')):
+                            or label is None):
                         continue
                     key = question_key(row['question'])
+                    if key not in known:
+                        continue
+                    self.failure_history.observe_judgment(key, row, str(filename.relative_to(directory)))
                     item = current.get(key)
                     if (item is None or item[1] == 1
-                            or item[0] != trajectory_fingerprint(row)):
+                            or item[0] != trajectory_fingerprint(row)
+                            or item[2] != attempt_number(row)):
                         continue
                     if item[1] != label:
                         self.db.execute('UPDATE questions SET verdict=?,result=? WHERE key=?',
                                         (label, json.dumps(row, ensure_ascii=False), key))
-                        current[key] = (item[0], label)
+                        current[key] = (item[0], label, item[2])
                         changed += 1
         self.db.commit()
         return changed

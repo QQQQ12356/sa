@@ -203,7 +203,7 @@ def test_scope_changes_preserve_completed_results_attempts_and_history(tmp_path,
     for limit, count, all_count, candidates, retry_candidates in [
         (2, 1, 2, ['1'], ['1']),
         (4, 2, 2, ['1'], ['1', '2']),
-        (0, 2, 2, ['1', '4'], ['1', '2', '4']),
+        (0, 2, 2, ['1', '4'], ['1', '4', '2']),
     ]:
         _, _, selection = tc.select_questions(questions(5), limit)
         store = CollectionStore(filename, dict(identity, question_selection=selection))
@@ -276,6 +276,27 @@ def test_outside_completions_do_not_satisfy_a_smaller_pool_target(collection, mo
     assert summary['completed_total'] == 4
     assert summary['attempts_this_run'] == 2
     assert len((directory / 'trajectories.jsonl').read_text().splitlines()) == 4
+
+
+def test_resume_prioritizes_new_questions_before_old_failures_and_reuses_completed(collection, monkeypatch):
+    options, attempted, _, directory = collection
+
+    def rollout(row, *args, **kwargs):
+        attempted.append(row['id'])
+        return dict(id=row['id'], status='failed' if row['id'] == '0' else 'completed')
+
+    monkeypatch.setattr(tc, 'collect_one', rollout)
+    options.update(workers=1, max_questions=3, target_count=1, question_retries=0)
+    tc.collect(**options)
+    assert attempted == ['0', '1']
+    tc.collect(**dict(options, target_count=2))
+    assert attempted == ['0', '1', '2']
+    latest = sorted((directory / 'jobs').iterdir())[-1]
+    candidates = [json.loads(line) for line in (latest / 'candidates.jsonl').read_text().splitlines()]
+    assert [(row['id'], row['failure_count']) for row in candidates] == [('2', 0), ('0', 1)]
+    summary = json.loads((directory / 'summary.json').read_text())
+    assert summary['completed'] == 2
+    assert summary['failure_history']['collection_fail_count'] == 1
 
 
 @pytest.mark.parametrize('name', ['34_collect_browsecomp_plus_original',

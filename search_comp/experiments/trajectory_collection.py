@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from collections import Counter, deque
+from collections import Counter
 from contextlib import ExitStack, closing
 from datetime import date
 import json
@@ -21,6 +21,7 @@ from search_comp.data.openseeker import VERSION, parse_calls, question_key, vali
 from search_comp.evaluation.em_f1 import compute_em, compute_f1
 from .collection_progress import CollectionProgress, UsageCounter
 from .collection_store import CollectionStore, collection_lock
+from .collection_queue import CandidateQueue, collection_snapshot, write_queue_report
 from .runtime import ROOT, configure, digest, job, path, read_json, slug, stamp, write_json
 
 PROMPT_PROFILES = {'original': 'original', 'original-read': 'original',
@@ -266,8 +267,10 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
             progress_interval=10, question_retries=0, prompt_date=None, retriever='bm25',
             vector_index_dir=None, embedding_model_path=None, embedding_device='cuda:0', verify_index=True,
             max_recoverable_tool_errors=0, max_consecutive_tool_errors=2, teacher_protocol='text',
-            max_questions=0):
+            max_questions=0, candidate_order='failure-count'):
     configure(environment)
+    if candidate_order not in {'original', 'failure-count'}:
+        raise ValueError('CANDIDATE_ORDER must be original or failure-count')
     if type(max_questions) is not int or max_questions < 0:
         raise ValueError('MAX_QUESTIONS must be a nonnegative integer; 0 means all questions')
     if teacher_protocol not in {'text', 'native'}:
@@ -350,7 +353,7 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
     directory = ROOT / 'artifacts/datasets' / SOURCE / 'collections' / slug(mode) / slug(profile)
     identity = dict(source=SOURCE, mode=mode, system=system, prompt_source=prompt_source,
         max_questions=max_questions, question_selection=question_selection, available_questions=available_questions,
-        selected_question_count=len(rows),
+        selected_question_count=len(rows), candidate_order=candidate_order,
         api_history_version=browser_history_version if native else API_HISTORY_VERSION,
         prompt_data_sha256=digest(path(prompt_data)) if prompt_data else None,
         benchmark_dir=str(args.root), benchmark_manifest=manifest, index=index_metadata,
@@ -389,6 +392,7 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         store = CollectionStore(directory / 'state.sqlite', identity)
         stack.callback(store.close)
         store.add(rows)
+        before = collection_snapshot(store)
         invalidated = store.invalidate_browser_rows()
         synced = store.sync_judgments(directory)
         store.export(directory)
@@ -432,6 +436,7 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                                progress=lambda event, **fields: progress.event(question_key(row['query']), event, **fields))
 
         settings = dict(collection=str(directory), target_count=target_count, workers=workers,
+                        candidate_order=candidate_order,
                         max_questions=max_questions, selected_question_count=len(rows),
                         available_questions=available_questions, question_selection=question_selection,
                         teacher_protocol='native' if native else teacher_protocol,
@@ -449,8 +454,13 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                         progress_interval=progress_interval, collection_revision=store.revision,
                         changed_identity_fields=store.changed_fields)
         with job(directory / 'jobs' / stamp('collect'), 'collect_trajectories', settings) as job_dir:
+            queue_report = write_queue_report(store, job_dir, retry_failed=retry_failed, candidate_order=candidate_order,
+                                              target_count=target_count, before=before)
+            print(f'[collect queue] order={candidate_order} candidates={queue_report["candidate_count"]} '
+                  f'failure_counts={queue_report["failure_count_histogram"]} '
+                  f'backup={store.backup_path} report={job_dir / "queue_summary.json"}', flush=True)
             progress = CollectionProgress(directory, target_count, store.count(), progress_interval, archive=job_dir)
-            pending_rows = deque(store.candidates(retry_failed))
+            pending_rows = CandidateQueue(store, retry_failed, candidate_order)
             run_attempts = Counter()
             max_attempts = 1 + question_retries if retry_failed else 1
             with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -458,7 +468,7 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                 try:
                     while active or pending_rows:
                         while pending_rows and len(active) < min(workers, target_count - store.count()):
-                            key, raw = pending_rows.popleft()
+                            key, raw = pending_rows.pop()
                             if not store.claim(key):
                                 continue
                             run_attempts[key] += 1
@@ -478,8 +488,8 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                             store.finish(key, result, directory=directory)
                             progress.finish(key, result)
                             if result['status'] != 'completed' and run_attempts[key] < max_attempts:
-                                # Rotate failed questions behind all queued work.
-                                pending_rows.append((key, raw))
+                                # The committed outcome determines its new priority.
+                                pending_rows.push(key, raw)
                                 print(f'[collect retry] id={json.loads(raw)["id"]} '
                                       f'next_attempt={run_attempts[key] + 1}/{max_attempts} '
                                       f'error={result.get("error", result.get("error_type", "unknown"))}', flush=True)
@@ -493,6 +503,7 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                                available_questions=available_questions,
                                target_reached=store.count() >= target_count,
                                judgments=store.judgment_counts(),
+                                candidate_order=candidate_order, failure_history=store.failure_history.summary(),
                                attempts_this_run=sum(run_attempts.values()),
                                unique_questions_this_run=len(run_attempts),
                                retries_this_run=sum(max(0, count - 1) for count in run_attempts.values()),

@@ -195,7 +195,7 @@ class CollectionTests(unittest.TestCase):
         row, _, _ = self.sample()
         store = tc.CollectionStore(self.directory / 'state.sqlite', dict(source=SOURCE, mode='official'))
         self.addCleanup(store.close)
-        rows = [dict(row, id=str(i), question=f'Question {i}?', query=f'Question {i}?',
+        rows = [dict(row, id=str(i), question=f'Question {i}?', query=f'Question {i}?', collection_attempt=1,
                      question_id=question_key(f'Question {i}?')) for i in range(3)]
         store.add([dict(id=r['id'], query=r['question'], answer=r['answer']) for r in rows])
         for result in rows:
@@ -232,6 +232,7 @@ class CollectionTests(unittest.TestCase):
 
     def test_positive_judgment_is_not_downgraded_and_changed_judgment_file_is_rejected(self):
         row, _, _ = self.sample()
+        row = dict(row, collection_attempt=1)
         store = tc.CollectionStore(self.directory / 'state.sqlite', dict(source=SOURCE, mode='official'))
         self.addCleanup(store.close)
         store.add([dict(id=row['id'], query=row['question'], answer=row['answer'])])
