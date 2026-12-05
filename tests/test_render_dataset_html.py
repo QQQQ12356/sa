@@ -52,6 +52,68 @@ def test_raw_trajectory_and_searchr1(tmp_path):
     assert record['raw'] == row
 
 
+@pytest.mark.parametrize(('fields', 'expected'), [
+    ({'correctness': 'Incorrect', 'judge_score': 0}, {'answer'}),
+    ({'status': 'failed', 'error': 'invalid_tool_call'}, {'collection', 'parse', 'tool_call'}),
+    ({'status': 'failed', 'error': 'unknown_tool'}, {'collection', 'tool_call'}),
+    ({'status': 'failed', 'error': 'invalid_browser_arguments'}, {'collection', 'parse', 'tool_call'}),
+    ({'status': 'failed', 'error': 'invalid_official_native_arguments'}, {'collection', 'parse', 'tool_call'}),
+    ({'status': 'failed', 'error': 'empty_final_answer'}, {'collection', 'parse'}),
+    ({'status': 'failed', 'error': 'generation_token_limit'}, {'collection', 'budget'}),
+    ({'status': 'failed', 'error': 'tool_call_recovery_limit'}, {'collection', 'budget'}),
+    ({'status': 'failed', 'error': 'incomplete_generation'}, {'collection', 'generation'}),
+    ({'status': 'failed', 'error': 'teacher_http_429'}, {'collection', 'transport'}),
+    ({'status': 'failed', 'error': 'teacher_transport_error'}, {'collection', 'transport'}),
+    ({'status': 'failed', 'error': 'collection_error', 'error_type': 'JSONDecodeError'},
+     {'collection', 'parse'}),
+    ({'status': 'failed', 'error_type': 'RuntimeError'}, {'collection'}),
+    ({'judge_score': None, 'judge_attempts': []}, {'judge'}),
+    ({'correctness': None}, set()),  # Unjudged is not a judge failure.
+    ({'recovered_tool_errors': 2}, {'tool_call'}),
+    ({'tool_error_counts': {'invalid_tool_call': 2, 'unknown_tool': 0}}, {'tool_call', 'parse'}),
+    ({'error_history': {'complete': True, 'counts': {'incorrect_count': 3, 'collection_fail_count': 2}}},
+     set()),  # Previous attempts must not label the current answer as incorrect.
+])
+def test_error_classification(tmp_path, fields, expected):
+    row = dict(sample(), **fields)
+    record = renderer.prepare_record(row, tmp_path / 'data.jsonl', 1)
+    assert set(record['error_types']) == expected
+    assert record['raw'] == row
+
+
+def test_error_evidence_uses_feedback_and_actual_tool_messages(tmp_path):
+    feedback = dict(role='user', content='<tool_response>Tool call error</tool_response>',
+                    tool_call_error=dict(code='invalid_tool_call', assistant_index=2))
+    tool = dict(role='tool', content='Error executing browser.open: invalid cursor')
+    row = dict(sample(), correctness='Correct', judge_score=1, recovered_tool_errors=1,
+               tool_error_counts={'invalid_tool_call': 1},
+               api_messages=[tool, dict(role='tool', content='Error rendering browser.find: invalid range')])
+    row['messages'].extend([feedback, tool])
+    record = renderer.prepare_record(row, tmp_path / 'data.jsonl', 1)
+    assert set(record['error_types']) == {'parse', 'tool_call', 'tool_execution'}
+    calls = [e for e in record['errors'] if e['type'] == 'tool_call']
+    assert len(calls) == 1
+    assert calls[0]['assistant_message'] == 2
+    assert calls[0]['message'] == 5
+    executions = [e for e in record['errors'] if e['type'] == 'tool_execution']
+    assert len(executions) == 2  # Same tool message in API history is not duplicated.
+    assert executions[0]['message'] == 6
+    assert executions[1]['api_message'] == 1
+
+
+def test_error_words_in_prompts_answers_and_documents_are_not_errors(tmp_path):
+    row = dict(messages=[
+        dict(role='system', content='Error executing browser.open: example'),
+        dict(role='user', content='Explain invalid_tool_call'),
+        dict(role='assistant', content='Error executing browser.open: quoted text'),
+        dict(role='tool', content='Document about errors: Error executing browser.open: example'),
+        dict(role='user', content='<tool_response>invalid_tool_call in document</tool_response>'),
+    ])
+    record = renderer.prepare_record(row, tmp_path / 'data.jsonl', 1)
+    assert record['error_types'] == []
+    assert record['errors'] == []
+
+
 def test_directory_offset_limit_manifest_and_overwrite(tmp_path):
     for split in ['train', 'validation']:
         (tmp_path / f'{split}.jsonl').write_text('\n' + json.dumps(sample()) + '\n')
@@ -170,4 +232,25 @@ def test_offline_client_interactions(tmp_path):
     renderer.render_report(source, destination)
     result = subprocess.run([node, str(Path(__file__).with_name('dataset_html_client_test.js')),
                              str(destination)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_offline_error_filter_interactions(tmp_path):
+    node = shutil.which('node')
+    if not node:
+        pytest.skip('Node.js unavailable')
+    source, destination = tmp_path / 'errors.jsonl', tmp_path / 'errors.html'
+    rows = [dict(id='wrong', correctness='Incorrect', judge_score=0),
+            dict(id='recovered', correctness='Correct', judge_score=1, messages=[
+                dict(role='assistant', content='bad call'),
+                dict(role='user', content='Tool call error', tool_call_error={
+                    'code': 'invalid_tool_call', 'assistant_index': 0})]),
+            dict(id='parse-failed', status='failed', error='invalid_browser_arguments'),
+            dict(id='budget-failed', status='failed', error='tool_budget'),
+            dict(id='unknown', judge_score=None),
+            dict(id='clean', messages=[dict(role='user', content='plain question')])]
+    source.write_text(''.join(json.dumps(r) + '\n' for r in rows), encoding='utf-8')
+    renderer.render_report(source, destination)
+    result = subprocess.run([node, str(Path(__file__).with_name('dataset_html_client_test.js')),
+                             str(destination), 'errors'], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr

@@ -12,13 +12,45 @@ function tree(node) {return [node,...node.children.flatMap(tree)];}
 const markup=fs.readFileSync(process.argv[2],'utf8');
 const scripts=[...markup.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(m=>m[1]);
 const ids={};
-for(const id of ['dataset-data','title','source','manifest','manifestText','stats','search','observation','correctness','role','count','list','page','pagePrev','pageNext','prev','next','expand','collapse','position','detail'])ids[id]=new Element(id);
+for(const id of ['dataset-data','title','source','manifest','manifestText','stats','search','observation','correctness','role','errorOptions','errorMatch','clearErrors','count','list','page','pagePrev','pageNext','prev','next','expand','collapse','position','detail'])ids[id]=new Element(id);
 ids['dataset-data'].textContent=scripts[0];ids.role.value=ids.observation.value=ids.correctness.value='all';
+ids.errorMatch.value='any';
 const document={getElementById:id=>ids[id],createElement:tag=>new Element(tag),
   querySelectorAll:selector=>tree(ids.detail).filter(n=>selector==='.'+n.className)};
 const context=vm.createContext({document,setTimeout,clearTimeout});
 vm.runInContext(scripts[1],context);
 const evaluate=code=>vm.runInContext(code,context);
+if(process.argv[3]==='errors'){
+  const checkboxes=tree(ids.errorOptions).filter(n=>n.tag==='input');
+  const choose=(...types)=>{checkboxes.forEach(n=>{n.checked=types.includes(n.value);});checkboxes[0].onchange();};
+  const matched=()=>JSON.parse(evaluate('JSON.stringify(visible.map(i=>records[i].id))'));
+  assert.equal(checkboxes.length,9);
+  assert.ok(ids.errorOptions.textContent.includes('解析／输出格式错误 (2)'));
+  assert.equal(ids.list.children.length,6);
+  choose('answer');assert.deepEqual(matched(),['wrong']);
+  assert.ok(ids.detail.textContent.includes('最终答案错误 · Incorrect'));
+  choose('answer','parse');assert.deepEqual(matched(),['wrong','recovered','parse-failed']);
+  ids.next.onclick();assert.ok(ids.detail.textContent.includes('对应调用：消息 #1'));
+  assert.ok(ids.detail.textContent.includes('invalid_tool_call'));
+  ids.errorMatch.value='all';ids.errorMatch.onchange();assert.deepEqual(matched(),[]);
+  assert.ok(ids.detail.textContent.includes('没有匹配样本'));
+  choose('parse','tool_call');assert.deepEqual(matched(),['recovered','parse-failed']);
+  ids.correctness.value='Correct';ids.correctness.onchange();assert.deepEqual(matched(),['recovered']);
+  ids.correctness.value='all';ids.correctness.onchange();
+  ids.search.value='invalid_browser_arguments';evaluate('applyFilters()');
+  assert.deepEqual(matched(),['parse-failed']);
+  ids.clearErrors.onclick();assert.deepEqual(matched(),['parse-failed']); // Search stays active.
+  assert.ok(checkboxes.every(n=>!n.checked));
+  ids.search.value='';evaluate('applyFilters()');assert.equal(matched().length,6);
+  choose('judge');assert.deepEqual(matched(),['unknown']);
+  choose('budget');assert.deepEqual(matched(),['budget-failed']);
+  choose('tool_execution');assert.deepEqual(matched(),[]);
+  ids.clearErrors.onclick();ids.observation.value='some';ids.observation.onchange();
+  choose('parse');assert.deepEqual(matched(),[]);
+  ids.observation.value='all';ids.observation.onchange();assert.equal(matched().length,2);
+  assert.ok(ids.stats.textContent.includes('2 / 6'));
+  console.log('PASS: error labels, evidence, any/all multi-select, combined filters, clearing and empty states');
+}else{
 assert.equal(ids.list.children.length,2);
 assert.ok(ids.detail.textContent.includes('中文问题 </script><script>alert(1)</script>'));
 assert.equal(tree(ids.detail).filter(n=>n.tag==='script').length,0);
@@ -45,3 +77,4 @@ assert.ok(ids.detail.textContent.includes('Second question'));
 ids.search.value='no-such-value';evaluate('applyFilters()');
 assert.equal(ids.list.children.length,0);assert.ok(ids.detail.textContent.includes('没有匹配样本'));
 console.log('PASS: rendering, safe text, role boundaries, observation filter, search, navigation and folding');
+}
