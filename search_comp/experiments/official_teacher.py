@@ -22,7 +22,7 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
         raise ValueError('official_student_system_mismatch')
     history = [dict(role='system', content=TEACHER_SYSTEM),
                dict(role='user', content=task_prompt(row['query'], allow_read))]
-    result = dict(id=str(row['id']), benchmark_question_id=str(row['id']), source=SOURCE,
+    result = dict(id=str(row['id']), benchmark_question_id=str(row['id']), source=getattr(args, 'collection_source', SOURCE),
                   protocol=VERSION, call_protocol='research-original', system_prompt_mode=args.collection_mode,
                   question=row['query'], query=row['query'], original_question=row['query'],
                   question_id=question_key(row['query']), answer=row['answer'], status='failed',
@@ -31,6 +31,10 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
                   api_history_version=API_HISTORY_VERSION, conversion_version=CONVERSION_VERSION,
                   teacher_prompt_version=TEACHER_PROMPT_VERSION,
                   tool_executions=[])
+    if getattr(args, 'benchmark', None) == 'hotpotqa':
+        result.update(upstream_dataset='hotpotqa', upstream_split='train',
+                      supporting_facts=row.get('supporting_facts', []),
+                      gold_docids=row.get('gold_docids', []), coverage_complete=row.get('coverage_complete', False))
     usage, seen = UsageCounter(), set()
 
     def report(event, **fields):
@@ -93,6 +97,8 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
             result.update(final_response=content, prediction=answer)
             result['messages'] = student_messages(result)
             validate(result)
+            from search_comp.data.collected import validate_hotpot_evidence
+            validate_hotpot_evidence(result)
             result['status'] = 'completed'
             break
         else:
@@ -103,4 +109,9 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
     result.setdefault('messages', [dict(role='system', content=system), copy.deepcopy(history[1])])
     result.update(usage=usage.snapshot(), retrieved_docids=sorted(tools.retrieved), visited_docids=sorted(tools.visited),
                   tool_call_counts=dict(tools.counts), retrieval_trace=tools.trace)
+    if result.get('source') != SOURCE:
+        gold = set(result.get('gold_docids', []))
+        result['evidence_diagnostics'] = dict(gold_documents=len(gold),
+            retrieved_gold_documents=len(gold & tools.retrieved), read_gold_documents=len(gold & tools.visited),
+            note='Supporting-text coverage diagnostics; not a semantic entailment judgment.')
     return result

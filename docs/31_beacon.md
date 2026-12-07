@@ -1,5 +1,7 @@
 # 31 Beacon 完整实验指南
 
+HotpotQA DeepSeek 训练使用本页现有 `11_train_research.sh`，设 DATASET_NAME=`hotpotqa-deepseek-trajectories`，DATASET_DIR 指向 45 的 prepared。共享助手监督与观测压缩规则，详见 [27](27_hotpotqa_deepseek.md)；训练后 BCP 使用 48 official 并设 GENERATION__ALLOW_VISIT=true。
+
 BrowseComp-Plus 同轮多调用的协议、计数、停止条件和兼容策略统一见 [24 工具调用](24_browsecomp_tool_calls.md)。所有方法默认支持，无需单独开关。
 
 36/37 的 official/official-read 现默认使用原生教师采集，再转换为原有文本学生协议；训练编码和对应 official 评测入口保持一致，不改用 46 浏览器协议。配置与转换契约见 [23 official 教师](23_official_teacher.md)。

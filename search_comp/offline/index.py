@@ -220,6 +220,10 @@ class LocalIndex:
         value["url"] = "local://" + quote(value["docid"], safe="")
         return value
 
+    def search_with_scores(self, query, topk=5):
+        """Expose descending scores while preserving SQLite BM25 result order."""
+        return [dict(doc, score=-float(doc['rank'])) for doc in self.search(query, topk)]
+
     def get(self, docid):
         result = self.connection.execute("SELECT * FROM documents WHERE docid=?", (str(docid),)).fetchone()
         if result is None:

@@ -1,5 +1,7 @@
 # 20 模型、训练数据与 benchmark 准备
 
+HotpotQA **train 教师数据**使用 [27 HotpotQA DeepSeek](27_hotpotqa_deepseek.md) 的 42–45 独立流程；复用本页 32 已建好的 abstracts/BM25。42 只准备训练题并核查支持句，不改 dev 题和语料。
+
 本地采集轨迹的 40 质量配方与 88 错误桶统计集中在 [26 轨迹质量](26_trajectory_quality.md)。默认关闭分桶抽样，RECOVERY_POLICY=exclude；按错误次数保留比例和历史 unknown 均有明确配置。
 
 BrowseComp-Plus 同轮多调用的协议、计数、停止条件和兼容策略统一见 [24 工具调用](24_browsecomp_tool_calls.md)。所有方法默认支持，无需单独开关。

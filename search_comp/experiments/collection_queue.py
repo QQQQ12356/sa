@@ -6,7 +6,7 @@ from itertools import count
 import json
 import sqlite3
 
-from search_comp.data.collected import SOURCE
+from search_comp.data.collected import SOURCES
 from .collection_store import CollectionStore, collection_lock
 from .runtime import job, path, read_json, stamp, write_json
 
@@ -112,7 +112,7 @@ def preview_collection(*, collection_dir, candidate_order='failure-count', retry
             with closing(sqlite3.connect(filename.as_uri() + '?mode=ro', uri=True)) as source:
                 source.backup(memory)
             identity = json.loads(memory.execute('SELECT value FROM identity').fetchone()[0])
-            if identity.get('source') != SOURCE:
+            if identity.get('source') not in SOURCES:
                 raise ValueError('not a collected trajectory dataset')
             if not target_count and (directory / 'summary.json').is_file():
                 target_count = read_json(directory / 'summary.json').get('target', 0)

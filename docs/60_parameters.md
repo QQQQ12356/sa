@@ -1,5 +1,7 @@
 # 60 脚本参数与修改手册
 
+HotpotQA DeepSeek 的 42–45 参数按题目准备、教师采集、判分和 SFT 四类集中维护在 [27 参数表](27_hotpotqa_deepseek.md#3-42-题目准备参数)。43 固定 native/official-read、BM25、top-5/512 和全文读取；Plain/Beacon 新增 DATASET_NAME=`hotpotqa-deepseek-trajectories`。
+
 BrowseComp-Plus 同轮多调用的协议、计数、停止条件和兼容策略统一见 [24 工具调用](24_browsecomp_tool_calls.md)。所有方法默认支持，无需单独开关。
 
 六种采集入口的 `SA_MAX_QUESTIONS`（默认 0=全部）支持终端预先 export，SH 未设置环境值时使用默认 0；更新旧脚本并重启后生效。该参数控制本次可参与采集的不同问题范围；正数取按题集顺序去重后的前 N 题。它与当前范围内累计完整目标 `SA_TARGET_COUNT` 分开，TARGET_COUNT 不得超过所选题数。失败重试不扩展范围，同一 PROFILE 可调整范围并复用已有轨迹，范围外历史保留且不计入本次目标；例子与归档说明见 [22 限定问题数](22_trajectory_collection.md#限定参与采集的问题数)。

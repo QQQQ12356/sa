@@ -89,7 +89,8 @@ def verify_sqlite(args, manifest):
 
 def verify_index(args, manifest):
     print(f"[offline {args.benchmark}] checking local index; verify_checksum={args.verify_index}", flush=True)
-    if getattr(args, 'prompt_profile', None) == 'official' and not manifest.get('canonical_corpus'):
+    if (getattr(args, 'prompt_profile', None) == 'official' and args.benchmark == 'browsecomp-plus'
+            and not manifest.get('canonical_corpus')):
         raise ValueError('official task profile requires the complete official corpus')
     if getattr(args, "retriever", "bm25") == DENSE_BACKEND:
         dense = read_vector_manifest(args.vector_index_dir, manifest, args.embedding_model_path, args.verify_index)
@@ -101,7 +102,7 @@ def verify_index(args, manifest):
     else:
         metadata = verify_sqlite(args, manifest)
         assets = manifest.get("assets", {})
-        if manifest["canonical_corpus"] and assets.get("bm25_files"):
+        if args.benchmark == 'browsecomp-plus' and manifest["canonical_corpus"] and assets.get("bm25_files"):
             lucene = lucene_metadata(args.root, assets, args.verify_index)
             metadata = dict(metadata, retriever="bm25", ranking=lucene)
         elif metadata["version"] == CORPUS_VERSION:
@@ -112,7 +113,8 @@ def verify_index(args, manifest):
         from search_comp.data.browsecomp_plus_official import VERSION, SOURCE_URL, task_prompt
         import hashlib
 
-        corpus = parquet_corpus_metadata(args.root, manifest, args.verify_index)
+        corpus = (parquet_corpus_metadata(args.root, manifest, args.verify_index)
+                  if args.benchmark == 'browsecomp-plus' else {})
         directory = args.snippet_tokenizer_path
         identity = directory / 'download_manifest.json'
         if identity.is_file() and json.loads(identity.read_text(encoding='utf-8')).get('repo_id') != 'Qwen/Qwen3-0.6B':

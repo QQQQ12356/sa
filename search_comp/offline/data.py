@@ -146,6 +146,25 @@ def load_official_functions(path, names):
     return namespace
 
 
+def hotpot_question(row):
+    """Parse one raw train/dev row without discarding its caller-owned context."""
+    qid = str(row.get("_id", row.get("id", "")))
+    facts = row["supporting_facts"]
+    if isinstance(facts, dict):
+        if len(facts["title"]) != len(facts["sent_id"]):
+            raise ValueError("mismatched supporting fact fields")
+        facts = [list(pair) for pair in zip(facts["title"], facts["sent_id"])]
+    if not isinstance(facts, list) or any(not isinstance(f, list) or len(f) != 2
+            or not isinstance(f[0], str) or type(f[1]) is not int or f[1] < 0 for f in facts):
+        raise ValueError("invalid Hotpot supporting facts")
+    item = dict(id=qid, query=row["question"], answer=row["answer"], supporting_facts=facts)
+    if not qid:
+        raise ValueError("missing HotpotQA question ID")
+    required_text(item["query"], "question")
+    required_text(item["answer"], "answer")
+    return item
+
+
 def questions(path, benchmark, official, encrypted=False):
     decode = None
     if benchmark == "browsecomp-plus" and encrypted:
@@ -158,16 +177,8 @@ def questions(path, benchmark, official, encrypted=False):
     columns = ["query_id", "query", "answer"] if benchmark == "browsecomp-plus" else None
     for row in records(path, parquet_columns=columns):
         if benchmark == "hotpotqa":
-            qid = str(row.get("_id", row.get("id", "")))
-            facts = row["supporting_facts"]
-            if isinstance(facts, dict):
-                if len(facts["title"]) != len(facts["sent_id"]):
-                    raise ValueError("mismatched supporting fact fields")
-                facts = [list(pair) for pair in zip(facts["title"], facts["sent_id"])]
-            if not isinstance(facts, list) or any(not isinstance(f, list) or len(f) != 2
-                    or not isinstance(f[0], str) or type(f[1]) is not int or f[1] < 0 for f in facts):
-                raise ValueError("invalid Hotpot supporting facts")
-            item = dict(id=qid, query=row["question"], answer=row["answer"], supporting_facts=facts)
+            item = hotpot_question(row)
+            qid = item["id"]
         else:
             qid = str(row["query_id"])
             item = dict(id=qid, query=decode(row["query"]) if decode else row["query"],

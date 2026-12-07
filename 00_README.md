@@ -1,5 +1,7 @@
 # SearchAgent 实验手册
 
+HotpotQA 训练轨迹使用独立的 **42 → 43 → 44 → 45** 入口：复用现有 abstracts/SQLite BM25，DeepSeek 原生教师执行 search/get_document，输出 official-read SFT 数据。完整操作、参数和证据覆盖说明集中在 [27 HotpotQA DeepSeek](docs/27_hotpotqa_deepseek.md)。数据身份为 `hotpotqa-deepseek-trajectories`；不依赖 Search-R1，原 HotpotQA 47 测试继续保留。
+
 采集文档导航：[22 全模式采集与校验](docs/22_trajectory_collection.md) · [23 official 原生教师与文本学生](docs/23_official_teacher.md) · [25 续收调度与旧库迁移](docs/25_collection_scheduling.md) · [26 质量筛选与拟合](docs/26_trajectory_quality.md) · [35 检索索引](docs/35_browsecomp_plus_dense.md)。36/37 默认原生教师采集，保留现有学生文本协议，旧采集可选择 text 续收。
 
 在 Linux/cu126 环境中进行训练和正式评测；Windows 可编辑代码并运行不依赖 CUDA 的测试。先完成环境与共享数据准备，再修改对应 Bash 入口中的参数。
@@ -40,6 +42,7 @@ BrowseComp-Plus 的所有评测与轨迹收集路径均允许同轮多个工具�
 |---|---|---|
 | 安装 | [10 环境](docs/10_environment.md) | cu126、Java、独立 vLLM 环境及依赖 |
 | 数据 | [20 数据准备](docs/20_data.md) · [21 BrowseComp-Plus SFT](docs/21_browsecomp_sft.md) · [35 检索索引](docs/35_browsecomp_plus_dense.md) | 模型、训练集、题集、BM25 和向量索引 |
+| HotpotQA 教师 | [27 HotpotQA DeepSeek](docs/27_hotpotqa_deepseek.md) | 42–45 独立全流程、参数、覆盖核查与 official-read 训练 |
 | 教师轨迹 | [22 DeepSeek 采集与本地校验](docs/22_trajectory_collection.md) · [23 official 教师](docs/23_official_teacher.md) · [24 工具调用](docs/24_browsecomp_tool_calls.md) · [25 调度与迁移](docs/25_collection_scheduling.md) · [26 质量筛选与拟合](docs/26_trajectory_quality.md) | 六种模式；41 采集 search/open/find 浏览器轨迹，39 检验，40 准备训练数据；含参数、续收、报告及评测隔离 |
 | 训练 | [30 Plain](docs/30_plain.md) · [31 Beacon](docs/31_beacon.md) | 训练计划、配置和压缩参数 |
 | 评测 | [32 BrowseComp-Plus](docs/32_browsecomp_plus_vllm.md) · [37 HotpotQA](docs/37_hotpotqa_vllm.md) | 三方法的生成、评分与公平对照 |

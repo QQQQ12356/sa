@@ -1,6 +1,41 @@
 """Identity of locally collected teacher trajectories; never alias upstream SFT."""
 
 SOURCE = 'browsecomp-plus-deepseek-trajectories'
+HOTPOT_SOURCE = 'hotpotqa-deepseek-trajectories'
+SOURCES = {SOURCE, HOTPOT_SOURCE}
+
+
+def validate_hotpot_evidence(row):
+    """Check visible evidence and citations; this is not an entailment judge."""
+    if row.get('source') != HOTPOT_SOURCE:
+        return
+    import json
+    import re
+
+    if (row.get('upstream_dataset') != 'hotpotqa' or row.get('upstream_split') != 'train'
+            or row.get('system_prompt_mode') != 'official-read'):
+        raise ValueError('invalid_hotpot_collection_provenance')
+    discovered, observed = set(), set()
+    for execution in row.get('tool_executions', []):
+        body = json.loads(execution['result'])
+        if execution['name'] == 'search':
+            if not isinstance(body, list):
+                raise ValueError('invalid_hotpot_search_result')
+            ids = {str(doc['docid']) for doc in body if isinstance(doc, dict) and doc.get('snippet', '').strip()}
+            discovered.update(ids)
+            observed.update(ids)
+        elif execution['name'] == 'get_document':
+            docid = execution['arguments']['docid']
+            if (docid not in discovered or not isinstance(body, dict)
+                    or str(body.get('docid')) != docid or not body.get('text', '').strip()):
+                raise ValueError('invalid_hotpot_document_read')
+            observed.add(docid)
+    explanation = re.split(r'^\s*(?:\*\*)?Exact Answer(?:\*\*)?\s*:',
+                           row.get('final_response', ''), maxsplit=1, flags=re.M | re.I)[0]
+    citations = {part.strip() for block in re.findall(r'\[([^\[\]\n]+)\]', explanation)
+                 for part in block.split(',') if part.strip()}
+    if not discovered or not citations or not citations <= observed:
+        raise ValueError('missing_or_unobserved_hotpot_citation')
 
 
 def validate_browser_evidence(row):
@@ -30,7 +65,8 @@ def normalize_collected(row, source=SOURCE, index=0, *, recovery_policy='exclude
     row = official_from_api(row)
     from .openseeker import VERSION, question_key, validate
     from .qwen_native import VERSION as NATIVE_VERSION, from_api
-    if row.get('source') != SOURCE or row.get('protocol') not in {VERSION, NATIVE_VERSION}:
+    if (row.get('source') != source.split('/')[0] or row.get('source') not in SOURCES
+            or row.get('protocol') not in {VERSION, NATIVE_VERSION}):
         raise ValueError('expected verified collected trajectory identity')
     if (row.get('status') != 'completed' or row.get('correctness') != 'Correct'
             or row.get('judge_score') != 1):
@@ -39,6 +75,7 @@ def normalize_collected(row, source=SOURCE, index=0, *, recovery_policy='exclude
         raise ValueError('collected question identity differs from the original question')
     validate(row)
     validate_browser_evidence(row)
+    validate_hotpot_evidence(row)
     from .trajectory_quality import SUPERVISION_VERSION, error_counts
     if recovery_policy not in {'exclude', 'mask'}:
         raise ValueError('invalid recovery policy')

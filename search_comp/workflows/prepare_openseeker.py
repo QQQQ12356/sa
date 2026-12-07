@@ -95,8 +95,8 @@ def dump(f, obj):
     f.write(json.dumps(obj, ensure_ascii=False) + '\n')
 
 def row_adapter(source, system_prompt_mode='normalized'):
-    from search_comp.data.collected import SOURCE as COLLECTED, normalize_collected
-    if source == COLLECTED:
+    from search_comp.data.collected import SOURCES as COLLECTED_SOURCES, normalize_collected
+    if source in COLLECTED_SOURCES:
         return partial(normalize_collected, recovery_policy=globals().get('RECOVERY_POLICY', 'exclude'))
     if source == SOURCE:
         if isinstance(system_prompt_mode, dict):
@@ -140,9 +140,9 @@ def run(args):
                 or prompt_options['planner_prompt_mode'] not in {'normalized', 'original'}):
             p.error('invalid MAIN_PROMPT_MODE/PLANNER_PROMPT_MODE')
     selection = selection_from_args(args)
-    from search_comp.data.collected import SOURCE as COLLECTED
+    from search_comp.data.collected import SOURCES as COLLECTED_SOURCES
     from search_comp.data.trajectory_quality import sampling_from_args
-    quality = sampling_from_args(args) if args.source == COLLECTED else None
+    quality = sampling_from_args(args) if args.source in COLLECTED_SOURCES else None
     if not 0 <= args.val_fraction + args.test_fraction < 1 or min(args.val_fraction, args.test_fraction) < 0:
         p.error('invalid split fractions')
     # Validate tokenizer availability before creating output artifacts.
@@ -287,17 +287,17 @@ def run(args):
                         system_prompt_mode=system_prompt_mode, dataset_id=REPO,
                         sft_shards=dict(sft_shards), prompt_modes=dict(prompt_modes),
                         question_references=reference_digests)
-    from search_comp.data.collected import SOURCE as COLLECTED
-    if args.source == COLLECTED:
+    from search_comp.data.collected import SOURCES as COLLECTED_SOURCES
+    if args.source in COLLECTED_SOURCES:
         evidence = [json.loads((file.parent / 'manifest.json').read_text(encoding='utf-8')) for file in args.input]
         manifest.update(training_only=True, adapter_version='collected-teacher-v1',
                         error_sampling=quality.record(), error_buckets=bucket_summary,
                         prompt_modes=dict(Counter(e['collection_identity']['mode'] for e in evidence)),
                         collection_evidence=evidence,
-                        note='Collected from benchmark questions; exclude training overlaps in independent evaluation.')
+                        note='Collected teacher demonstrations; exclude training-question overlaps in independent evaluation.')
     if native_systems:
         from search_comp.data.qwen_native import collection_environment, encoding_contract
-        if args.source != COLLECTED:
+        if args.source not in COLLECTED_SOURCES:
             raise ValueError('native browser preparation requires verified collected trajectories')
         manifest.update(native_system=next(iter(native_systems)),
                         adapter_version='collected-teacher-v2-native',

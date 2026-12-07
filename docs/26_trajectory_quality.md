@@ -1,5 +1,7 @@
 # 26 轨迹质量筛选、错误桶统计与拟合评测
 
+HotpotQA 教师轨迹的 45 号准备入口使用同一错误桶和完整计长规则，来源为 `hotpotqa-deepseek-trajectories`。其支持句覆盖、引用验证与答案判分边界见 [27 HotpotQA DeepSeek](27_hotpotqa_deepseek.md)。
+
 本文集中说明 40 prepare 的质量配方、88 错误桶统计、训练后评测的题目范围。采集与检验主流程见 [22](22_trajectory_collection.md)，原生教师转换见 [23](23_official_teacher.md)，工具错误反馈见 [24](24_browsecomp_tool_calls.md)，整题重试及数据库迁移见 [25](25_collection_scheduling.md)。
 
 ## 1. 先选择要回答的问题

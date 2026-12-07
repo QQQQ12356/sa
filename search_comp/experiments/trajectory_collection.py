@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
-from search_comp.data.collected import SOURCE, validate_browser_evidence
+from search_comp.data.collected import SOURCE, HOTPOT_SOURCE, SOURCES, validate_browser_evidence, validate_hotpot_evidence
 from search_comp.data.openseeker import VERSION, parse_calls, question_key, validate
 from search_comp.evaluation.em_f1 import compute_em, compute_f1
 from .collection_progress import CollectionProgress, UsageCounter
@@ -267,7 +267,7 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
             progress_interval=10, question_retries=0, prompt_date=None, retriever='bm25',
             vector_index_dir=None, embedding_model_path=None, embedding_device='cuda:0', verify_index=True,
             max_recoverable_tool_errors=0, max_consecutive_tool_errors=2, teacher_protocol='text',
-            max_questions=0, candidate_order='failure-count'):
+            max_questions=0, candidate_order='failure-count', questions_dir=None):
     configure(environment)
     if candidate_order not in {'original', 'failure-count'}:
         raise ValueError('CANDIDATE_ORDER must be original or failure-count')
@@ -282,6 +282,10 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         raise ValueError('native official teachers require MAX_RECOVERABLE_TOOL_ERRORS=0')
     if mode not in MODES:
         raise ValueError('unknown collection mode')
+    benchmark = 'hotpotqa' if questions_dir else 'browsecomp-plus'
+    source = HOTPOT_SOURCE if questions_dir else SOURCE
+    if questions_dir and (mode != 'official-read' or not official_native or retriever != 'bm25'):
+        raise ValueError('HotpotQA requires official-read, native teacher and local BM25')
     if type(max_recoverable_tool_errors) is not int or max_recoverable_tool_errors < 0:
         raise ValueError('MAX_RECOVERABLE_TOOL_ERRORS must be a nonnegative integer')
     if type(max_consecutive_tool_errors) is not int or max_consecutive_tool_errors < 1:
@@ -303,7 +307,7 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
     from search_comp.workflows.offline_benchmark import (agent_prompt, prepared_questions, verify_index as verify_retrieval_index,
         open_documents, open_retrieval, make_local_tools, load_snippet_tokenizer)
     native = mode == 'qwen-native'
-    args = offline_options('browsecomp-plus', benchmark_dir,
+    args = offline_options(benchmark, benchmark_dir,
         prompt_profile=PROMPT_PROFILES[mode],
         prompt_data=path(prompt_data) if prompt_data else None,
         allow_visit=native or mode.endswith('-read') or mode == 'openseeker', topk=topk,
@@ -313,6 +317,7 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         embedding_device=embedding_device, verify_index=verify_index,
         snippet_tokenizer_path=path(snippet_tokenizer_path) if snippet_tokenizer_path else None)
     args.collection_mode = mode
+    args.collection_source = source
     args.teacher_protocol = teacher_protocol
     if native:
         if prompt_data:
@@ -328,7 +333,13 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         raise ValueError('original modes require prepared original PROMPT_DATA')
     if mode.startswith('official') and prompt_data:
         raise ValueError('official modes use the fixed official task; leave PROMPT_DATA empty')
-    rows, manifest = prepared_questions(args.root, 'browsecomp-plus')
+    rows, manifest = prepared_questions(args.root, benchmark)
+    if questions_dir:
+        from .hotpotqa_deepseek import load_questions
+        rows, question_manifest = load_questions(path(questions_dir), manifest)
+        args.title_weight = question_manifest['title_weight']
+        # Keep corpus provenance; replace only the question identity used by resume.
+        manifest = dict(manifest, **{key: question_manifest[key] for key in ('questions', 'questions_sha256', 'split')})
     rows, available_questions, question_selection = select_questions(rows, max_questions)
     if target_count > len(rows):
         raise ValueError('TARGET_COUNT exceeds selected unique questions; reduce TARGET_COUNT '
@@ -350,8 +361,8 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         thinking=thinking, effort=effort, temperature=temperature, top_p=top_p,
         max_tokens=max_tokens, timeout=timeout, attempts=attempts, **teacher_tools)
     tokenizer = None if native else load_snippet_tokenizer(path(tokenizer_path))
-    directory = ROOT / 'artifacts/datasets' / SOURCE / 'collections' / slug(mode) / slug(profile)
-    identity = dict(source=SOURCE, mode=mode, system=system, prompt_source=prompt_source,
+    directory = ROOT / 'artifacts/datasets' / source / 'collections' / slug(mode) / slug(profile)
+    identity = dict(source=source, mode=mode, system=system, prompt_source=prompt_source,
         max_questions=max_questions, question_selection=question_selection, available_questions=available_questions,
         selected_question_count=len(rows), candidate_order=candidate_order,
         api_history_version=browser_history_version if native else API_HISTORY_VERSION,
@@ -371,6 +382,8 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                               'config.json', 'special_tokens_map.json', 'added_tokens.json',
                               'vocab.json', 'merges.txt'} or p.suffix == '.model')},
         code_sha256={str(p.relative_to(ROOT)): digest(p) for p in sorted((ROOT / 'search_comp').rglob('*.py'))})
+    if questions_dir:
+        identity.update(questions_dir=str(path(questions_dir)), question_manifest=question_manifest)
     if official_native:
         from search_comp.data.official_native import (
             API_HISTORY_VERSION as official_history_version, CONVERSION_VERSION,
@@ -516,7 +529,7 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
 
 
 def judge_collection(*, collection_dir, run_name, urls, model, workers, attempts, max_tokens,
-                     timeout, enable_thinking, environment):
+                     timeout, enable_thinking, environment, expected_source=None):
     configure(environment)
     positive(workers, 'judge workers')
     positive(attempts, 'judge attempts')
@@ -525,8 +538,11 @@ def judge_collection(*, collection_dir, run_name, urls, model, workers, attempts
     from search_comp.offline.data import records
     directory = path(collection_dir)
     identity = read_json(directory / 'collection.json')
-    if identity.get('source') != SOURCE:
+    source = identity.get('source')
+    if source not in SOURCES:
         raise ValueError('not a collected trajectory dataset')
+    if expected_source is not None and source != expected_source:
+        raise ValueError('collection source differs from the selected judge launcher')
     # Reserve a stable snapshot while collection/export is excluded.
     with collection_lock(directory):
         source_digest = digest(directory / 'trajectories.jsonl')
@@ -560,10 +576,11 @@ def judge_collection(*, collection_dir, run_name, urls, model, workers, attempts
     from search_comp.data.official_native import from_api as official_from_api
     rows = [official_from_api(row) for row in rows]
     for row in rows:
-        if row.get('source') != SOURCE or row.get('status') != 'completed':
+        if row.get('source') != source or row.get('status') != 'completed':
             raise ValueError('foreign/incomplete collection row')
         validate(row)
         validate_browser_evidence(row)
+        validate_hotpot_evidence(row)
     client = ChatJudge(','.join(endpoint_urls(urls)), model, os.environ.get('SA_VLLM_API_KEY', 'EMPTY'),
                        max_tokens, timeout, enable_thinking)
     output = directory / 'judgments' / stamp(slug(run_name))
@@ -608,7 +625,7 @@ def judge_collection(*, collection_dir, run_name, urls, model, workers, attempts
                     em += row['em']
                     f1 += row['f1']
                     print(f'[judge] done={number}/{len(rows)} correct={correct} errors={errors}', flush=True)
-        write_json(output / 'manifest.json', dict(settings, source=SOURCE, collection_identity=identity,
+        write_json(output / 'manifest.json', dict(settings, source=source, collection_identity=identity,
             collection_identity_history=identity_history,
             count=len(rows), correct=correct, judge_errors=errors, complete=errors == 0,
             accuracy=correct / len(rows), em=em / len(rows), f1=f1 / len(rows),

@@ -8,7 +8,7 @@ import shutil
 from types import SimpleNamespace
 
 from search_comp.data.browsecomp_sft import SOURCE as BROWSECOMP_SFT
-from search_comp.data.collected import SOURCE as COLLECTED
+from search_comp.data.collected import SOURCES as COLLECTED_SOURCES
 from search_comp.evaluation.checkpoints import resolve_checkpoint
 from .runtime import ROOT, configure, digest, job, path, read_json, slug, stamp, write_json
 from .training import TRAINING_SOURCES
@@ -156,7 +156,7 @@ def evaluate(*, method, benchmark, benchmark_dir, training_run, model_path, prom
         raise ValueError("SA_OVERLAP 必须为 filter / off / train")
     if overlap == 'train' and (training_run is None or benchmark not in {'browsecomp', 'browsecomp-plus'}):
         raise ValueError('OVERLAP=train requires TRAINING_RUN and BrowseComp/BrowseComp-Plus')
-    if source == COLLECTED and benchmark == 'browsecomp-plus' and profile in {'original', 'official'}:
+    if source in COLLECTED_SOURCES and benchmark == 'browsecomp-plus' and profile in {'original', 'official'}:
         modes = set(spec.get('dataset_manifest', {}).get('prompt_modes', {}))
         expected = profile + ('-read' if generation.get('allow_visit') else '')
         if modes != {expected}:

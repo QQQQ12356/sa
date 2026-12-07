@@ -39,6 +39,24 @@ COLLECT_SCHEMA = {'PROFILE': {'env': 'SA_PROFILE', 'type': 'str'},
 
 OFFICIAL_COLLECT_SCHEMA = dict(COLLECT_SCHEMA, TEACHER_PROTOCOL={'env': 'SA_TEACHER_PROTOCOL', 'type': 'str'})
 
+# HotpotQA reuses the local BM25 corpus and fixes the complete official-read contract.
+HOTPOT_COLLECT_SCHEMA = {key: value for key, value in COLLECT_SCHEMA.items() if key not in {
+    'PROMPT_DATA', 'TOKENIZER_PATH', 'TOPK', 'SNIPPET_TOKENS', 'READ_TOKENS',
+    'RETRIEVER', 'VECTOR_INDEX_DIR', 'EMBEDDING_MODEL_PATH', 'EMBEDDING_DEVICE',
+    'MAX_RECOVERABLE_TOOL_ERRORS', 'MAX_CONSECUTIVE_TOOL_ERRORS'}}
+HOTPOT_COLLECT_SCHEMA['QUESTIONS_DIR'] = {'env': 'SA_QUESTIONS_DIR', 'type': 'str'}
+
+HOTPOT_QUESTIONS_SCHEMA = {
+    'PHASE': {'env': 'SA_PHASE', 'type': 'str'},
+    'PROFILE': {'env': 'SA_PROFILE', 'type': 'str'},
+    'BENCHMARK_DIR': {'env': 'SA_BENCHMARK_DIR', 'type': 'str'},
+    'DATA': {'env': 'SA_DATA', 'type': 'optional'},
+    'REVISION': {'env': 'SA_REVISION', 'type': 'optional'},
+    'COVERAGE_POLICY': {'env': 'SA_COVERAGE_POLICY', 'type': 'str'},
+    'PROTECTED_QUESTIONS': {'env': 'SA_PROTECTED_QUESTIONS', 'type': 'list'},
+    'ENVIRONMENT__HF_HUB_OFFLINE': {'env': 'HF_HUB_OFFLINE', 'type': 'str'},
+}
+
 BROWSER_COLLECT_SCHEMA = {key: value for key, value in COLLECT_SCHEMA.items()
                           if key not in {'PROMPT_DATA', 'TOKENIZER_PATH', 'SNIPPET_TOKENIZER_PATH',
                                          'SNIPPET_TOKENS', 'READ_TOKENS'}}

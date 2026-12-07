@@ -1,5 +1,7 @@
 # 37 HotpotQA：Baseline、Plain 与 Beacon
 
+本页是 HotpotQA dev 的 search/visit + answer/sp 测试流程。新增 train 的 DeepSeek **search/get_document + Explanation/Exact Answer/Confidence** 采集流程见 [27](27_hotpotqa_deepseek.md)；它复用相同本地文档库和 BM25，不改本页测试入口。
+
 Baseline、Plain 和 Beacon 共用 HotpotQA 提示词、fullwiki 题目和独立 Wikipedia abstracts 文档库。Baseline/Plain 生成由本机 vLLM 执行，Beacon 本地加载压缩模型，检索使用 SQLite BM25，`search` 和 `visit` 返回带零基句子编号的正文。模型输出 `{"answer": "...", "sp": [["文档标题", 0]]}`，供原有 HotpotQA 评分器计算答案、支持事实和联合指标。
 
 ## 1. 准备数据和模型

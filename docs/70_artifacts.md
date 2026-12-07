@@ -1,5 +1,7 @@
 # 70 产物目录、命名与归档规范
 
+HotpotQA 教师数据独立存于 `artifacts/datasets/hotpotqa-deepseek-trajectories/`，分为 raw、questions、collections/official-read、prepared 和 jobs；语料仍由 BENCHMARK_DIR 引用。完整目录、身份与恢复说明见 [27 产物](27_hotpotqa_deepseek.md#6-产物与恢复)。
+
 40 新增 prepared/error_buckets.json，manifest.error_sampling 保存抽样与监督契约，measurements/rejected 保存各行错误计数、split 和拒绝理由；采集及检验行新增冻结 error_history。88 的 reports/<run>/error_buckets.json、error_buckets.csv 汇总数据/prepare/模型评分。新评测 overlap.json 保存 mode、训练原题与模糊重合题，summary.metrics.json.training_overlap 保存分组结果。字段和分母口径集中见 [26](26_trajectory_quality.md#6-产物与验证)。
 
 BrowseComp-Plus 同轮多调用的协议、计数、停止条件和兼容策略统一见 [24 工具调用](24_browsecomp_tool_calls.md)。所有方法默认支持，无需单独开关。

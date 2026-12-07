@@ -1,5 +1,7 @@
 # 32 BrowseComp-Plus：Baseline、Plain 与 Beacon
 
+使用 HotpotQA official-read 教师数据训练后的协议对齐测试：Plain/Beacon 用 48，GENERATION__ALLOW_VISIT=true，OVERLAP=filter；Baseline 可用 50 official-read。训练与采集见 [27](27_hotpotqa_deepseek.md)。HotpotQA 训练语料不能替代本页的 BCP 官方测试语料。
+
 BrowseComp-Plus 同轮多调用的协议、计数、停止条件和兼容策略统一见 [24 工具调用](24_browsecomp_tool_calls.md)。所有方法默认支持，无需单独开关。
 
 36/37 的 official/official-read 现默认使用原生教师采集，再转换为原有文本学生协议；训练编码和对应 official 评测入口保持一致，不改用 46 浏览器协议。配置与转换契约见 [23 official 教师](23_official_teacher.md)。

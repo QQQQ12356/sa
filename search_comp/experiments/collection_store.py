@@ -54,6 +54,7 @@ class CollectionStore:
         self.db = connection if connection is not None else sqlite3.connect(filename)
         self.changed_fields = []
         self.mode = identity.get('mode')
+        self.source = identity.get('source', SOURCE)
         self.backup_path = None
         try:
             tables = {name for name, in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -241,7 +242,7 @@ class CollectionStore:
         known = {key for key, in self.db.execute('SELECT key FROM questions')}
         for manifest_path in sorted((directory / 'judgments').glob('*/manifest.json')):
             manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
-            if (manifest.get('source') != SOURCE
+            if (manifest.get('source') != self.source
                     or manifest.get('collection_identity', {}).get('mode') != self.mode):
                 continue
             folder = manifest_path.parent
@@ -260,7 +261,7 @@ class CollectionStore:
                         continue
                     row = json.loads(line)
                     label = judgment(row)
-                    if (row.get('source') != SOURCE or row.get('status') != 'completed'
+                    if (row.get('source') != self.source or row.get('status') != 'completed'
                             or label is None):
                         continue
                     key = question_key(row['question'])

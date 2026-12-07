@@ -1,5 +1,7 @@
 # 25 轨迹续收、失败优先级与旧库迁移
 
+本页的状态、失败计数、判分同步与续采机制也适用于 `hotpotqa-deepseek-trajectories`；87 按 COLLECTION_DIR 识别来源。HotpotQA 独立入口见 [27](27_hotpotqa_deepseek.md)。
+
 用于 prepare 难度筛选的计数是当前成功尝试之前的冻结 error_history，不是本节持续变化的队列累计数。新采集保存快照，39 可从旧库内存副本补充，证据不足进入 unknown；40 配方与 88 统计见 [26](26_trajectory_quality.md)。
 
 本文集中维护 34–38、41 六种教师采集模式的候选排序、失败记账、历史恢复与 87 预览工具。首次采集、教师参数、39 答案校验和 40 训练准备仍见 [22 采集主手册](22_trajectory_collection.md)；official 教师协议见 [23](23_official_teacher.md)，工具协议见 [24](24_browsecomp_tool_calls.md)。调度策略变化可以沿用同一 PROFILE，不需要重新收集已有正确轨迹。

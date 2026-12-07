@@ -1,5 +1,7 @@
 # 22 DeepSeek 轨迹采集与本地校验
 
+本页维护 BrowseComp-Plus 来源的六种采集模式。HotpotQA train 的独立 **42 准备题 → 43 official-read 采集 → 44 判分 → 45 SFT** 见 [27 HotpotQA DeepSeek](27_hotpotqa_deepseek.md)，复用本地 abstracts/BM25 及共享教师，不使用 Search-R1。
+
 续收、失败次数优先级、496 题旧库迁移与离线候选预览集中见 [25 调度与迁移](25_collection_scheduling.md)。本手册保留六模式主流程、教师参数、校验、训练准备和轨迹报告；协议专题分别见 [23 official 教师](23_official_teacher.md) 与 [24 工具调用](24_browsecomp_tool_calls.md)。
 
 本流程使用 `deepseek-flash` 回答已准备好的 BrowseComp-Plus 测试题，执行项目现有的本地语料工具，保存多轮推理、搜索、观测和最终回答。随后使用独立的本地模型检验答案，计算现有 EM/F1，导出校验正确的轨迹，再按训练模型 tokenizer 计长和分组划分。

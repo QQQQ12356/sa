@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from search_comp.data.browsecomp_sft import REPO, SHARDS, SOURCE, SYSTEM_PROMPT_MODES
-from search_comp.data.collected import SOURCE as COLLECTED
+from search_comp.data.collected import SOURCE as COLLECTED, HOTPOT_SOURCE, SOURCES as COLLECTED_SOURCES
 from .runtime import ROOT, configure, digest, job, path, read_json, slug, stamp, write_json
 
 
@@ -12,6 +12,7 @@ DATASET_SOURCES = {
     "research": {"research"},
     SOURCE: {SOURCE},
     COLLECTED: {COLLECTED},
+    HOTPOT_SOURCE: {HOTPOT_SOURCE},
 }
 
 
@@ -53,13 +54,13 @@ def prepare_dataset(*, dataset_name, source, snapshot_dir, inputs, profile, mode
     inputs = [path(p) for p in inputs]
     if not inputs or any(not p.is_file() for p in inputs):
         raise ValueError("请填写下载目录 SNAPSHOT_DIR 或完整的 INPUTS 列表")
-    if source == COLLECTED:
+    if source in COLLECTED_SOURCES:
         from search_comp.data.trajectory_quality import ErrorSampling
         ErrorSampling(error_metric, error_keep_ratios, sample_seed, error_sample_splits, recovery_policy)
         modes = set()
         for filename in inputs:
             verified = read_json(filename.parent / 'manifest.json')
-            if (filename.name != 'verified.jsonl' or verified.get('source') != COLLECTED
+            if (filename.name != 'verified.jsonl' or verified.get('source') != source
                     or not verified.get('complete') or digest(filename) != verified.get('verified_sha256')):
                 raise ValueError('collected data requires an unchanged complete local-judge verified.jsonl')
             modes.add(verified['collection_identity']['mode'])
@@ -73,7 +74,7 @@ def prepare_dataset(*, dataset_name, source, snapshot_dir, inputs, profile, mode
                    test_fraction=test_fraction, require_correct=correctness == "Correct", limit=None,
                    min_length=min_length, exact_length=None, correctness=correctness,
                    observations=observations, tokenizer=None)
-    if source == COLLECTED:
+    if source in COLLECTED_SOURCES:
         options.update(error_metric=error_metric, error_keep_ratios=error_keep_ratios,
                        error_sample_splits=error_sample_splits, sample_seed=sample_seed,
                        recovery_policy=recovery_policy)
@@ -96,7 +97,7 @@ def select_dataset(*, dataset_name, prepared, profile, tokenizer, min_length, ma
     manifest = read_json(parent / "manifest.json")
     if manifest["arguments"]["source"] not in DATASET_SOURCES.get(dataset_name, ()):
         raise ValueError("筛选数据来源与 DATASET_NAME 不一致")
-    if dataset_name == COLLECTED:
+    if dataset_name in COLLECTED_SOURCES:
         raise ValueError("采集轨迹请通过 40 与新 PROFILE 重新筛选，保留错误桶和监督契约")
     directory = ROOT / "artifacts/datasets" / dataset_name / "prepared" / slug(profile)
     options = dict(prepared=parent, output=directory, max_length=max_length,
