@@ -1,5 +1,7 @@
 # 23 official / official-read：原生教师与文本学生
 
+MuSiQue train 同样复用本页原生教师/文本学生转换器，数据与索引准备、3/4-hop 选择及独立 48/49/50 入口见 [28 MuSiQue](28_musique_deepseek.md)。语料为共享候选段落池；test 无标签，仅用于排除评测题及提供候选段落。
+
 HotpotQA train 已复用本页的原生教师/文本学生转换器；独立入口、来源、题目覆盖及参数集中在 [27 HotpotQA DeepSeek](27_hotpotqa_deepseek.md)。任务协议相同，语料与题目来源独立；此来源不要求 BrowseComp-Plus 官方语料。
 
 本文集中说明 36/37 的教师交互、转换契约、参数和兼容操作。[22 轨迹采集](22_trajectory_collection.md) 保留全部模式、39 本地判分、40 训练准备及报告的总流程；[25 调度与迁移](25_collection_scheduling.md) 负责跨次启动的失败记账、优先队列、旧库和 87 预览；[35 检索索引](35_browsecomp_plus_dense.md) 负责资源准备；[60 参数](60_parameters.md) 和 [70 产物](70_artifacts.md) 提供全仓库导航。

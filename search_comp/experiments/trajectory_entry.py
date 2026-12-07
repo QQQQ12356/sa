@@ -57,6 +57,20 @@ HOTPOT_QUESTIONS_SCHEMA = {
     'ENVIRONMENT__HF_HUB_OFFLINE': {'env': 'HF_HUB_OFFLINE', 'type': 'str'},
 }
 
+MUSIQUE_COLLECT_SCHEMA = dict(HOTPOT_COLLECT_SCHEMA)
+MUSIQUE_ASSETS_SCHEMA = {
+    key: {'env': 'SA_' + key, 'type': kind} for key, kind in {
+        'VERSION': 'str', 'PHASE': 'str', 'REVISION': 'optional', 'TITLE_WEIGHT': 'float',
+        'INDEX_REPO': 'optional', 'INDEX_REVISION': 'optional'}.items()
+}
+MUSIQUE_QUESTIONS_SCHEMA = {
+    key: {'env': 'SA_' + key, 'type': kind} for key, kind in {
+        'PROFILE': 'str', 'BENCHMARK_DIR': 'str', 'HOPS': 'list', 'COVERAGE_POLICY': 'str',
+        'PROTECTED_QUESTIONS': 'list', 'SELECTION': 'str', 'SEED': 'int', 'LIMIT': 'int'}.items()
+}
+for _schema in (MUSIQUE_ASSETS_SCHEMA, MUSIQUE_QUESTIONS_SCHEMA):
+    _schema['ENVIRONMENT__HF_HUB_OFFLINE'] = {'env': 'HF_HUB_OFFLINE', 'type': 'str'}
+
 BROWSER_COLLECT_SCHEMA = {key: value for key, value in COLLECT_SCHEMA.items()
                           if key not in {'PROMPT_DATA', 'TOKENIZER_PATH', 'SNIPPET_TOKENIZER_PATH',
                                          'SNIPPET_TOKENS', 'READ_TOKENS'}}

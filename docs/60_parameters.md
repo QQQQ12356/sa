@@ -1,5 +1,7 @@
 # 60 脚本参数与修改手册
 
+MuSiQue 的 data/46–50 参数按资源、训练题选择、教师采集、判分、SFT 五类集中维护在 [28 参数手册](28_musique_deepseek.md#3-46-资源参数)。48 固定 native/official-read、SQLite BM25、top-5/512、完整段落读取；Plain/Beacon 支持 DATASET_NAME=`musique-deepseek-trajectories`。
+
 HotpotQA DeepSeek 的 42–45 参数按题目准备、教师采集、判分和 SFT 四类集中维护在 [27 参数表](27_hotpotqa_deepseek.md#3-42-题目准备参数)。43 固定 native/official-read、BM25、top-5/512 和全文读取；Plain/Beacon 新增 DATASET_NAME=`hotpotqa-deepseek-trajectories`。
 
 BrowseComp-Plus 同轮多调用的协议、计数、停止条件和兼容策略统一见 [24 工具调用](24_browsecomp_tool_calls.md)。所有方法默认支持，无需单独开关。

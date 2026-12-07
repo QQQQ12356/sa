@@ -1,5 +1,7 @@
 # SearchAgent 实验手册
 
+MuSiQue 教师轨迹使用与 HotpotQA 同级的 **46 资源下载/预处理/索引 → 47 训练题选择 → 48 DeepSeek 采集 → 49 本地判分 → 50 SFT 筛选**，默认 3/4-hop；来源为 `musique-deepseek-trajectories`。完整操作和全部参数集中在 [28 MuSiQue 核心手册](docs/28_musique_deepseek.md)。首次本地构建 SQLite 索引；已有兼容快照可显式下载，不能当作官方预建索引。
+
 HotpotQA 训练轨迹使用独立的 **42 → 43 → 44 → 45** 入口：复用现有 abstracts/SQLite BM25，DeepSeek 原生教师执行 search/get_document，输出 official-read SFT 数据。完整操作、参数和证据覆盖说明集中在 [27 HotpotQA DeepSeek](docs/27_hotpotqa_deepseek.md)。数据身份为 `hotpotqa-deepseek-trajectories`；不依赖 Search-R1，原 HotpotQA 47 测试继续保留。
 
 采集文档导航：[22 全模式采集与校验](docs/22_trajectory_collection.md) · [23 official 原生教师与文本学生](docs/23_official_teacher.md) · [25 续收调度与旧库迁移](docs/25_collection_scheduling.md) · [26 质量筛选与拟合](docs/26_trajectory_quality.md) · [35 检索索引](docs/35_browsecomp_plus_dense.md)。36/37 默认原生教师采集，保留现有学生文本协议，旧采集可选择 text 续收。

@@ -26,7 +26,8 @@ export NPROC_PER_NODE=1
 # ENVIRONMENT.DISTRIBUTED_BACKEND：多卡后端 ddp/zero2；Plain 另支持 zero3；单卡忽略。
 export DISTRIBUTED_BACKEND=zero2
 
-# DATASET_NAME：research、browsecomp-sft、browsecomp-plus-deepseek-trajectories、hotpotqa-deepseek-trajectories 或 mixed；同时修改 DATASET_DIR。
+# DATASET_NAME：research、browsecomp-sft、browsecomp-plus-deepseek-trajectories、hotpotqa-deepseek-trajectories、musique-deepseek-trajectories 或 mixed；同时修改 DATASET_DIR。
+# MuSiQue 教师：DATASET_NAME=musique-deepseek-trajectories；DATASET_DIR 指向 data/50 输出，见 docs/28_musique_deepseek.md。
 # HotpotQA 教师：DATASET_NAME=hotpotqa-deepseek-trajectories；DATASET_DIR 指向 45 输出，见 docs/27_hotpotqa_deepseek.md。
 # 新教师轨迹示例：artifacts/datasets/browsecomp-plus-deepseek-trajectories/prepared/qwen_native_v1_flash_qwen35_L16384_s42
 export SA_DATASET_NAME=research

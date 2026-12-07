@@ -31,10 +31,12 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
                   api_history_version=API_HISTORY_VERSION, conversion_version=CONVERSION_VERSION,
                   teacher_prompt_version=TEACHER_PROMPT_VERSION,
                   tool_executions=[])
-    if getattr(args, 'benchmark', None) == 'hotpotqa':
-        result.update(upstream_dataset='hotpotqa', upstream_split='train',
+    if getattr(args, 'benchmark', None) in {'hotpotqa', 'musique'}:
+        result.update(upstream_dataset=args.benchmark, upstream_split='train',
                       supporting_facts=row.get('supporting_facts', []),
                       gold_docids=row.get('gold_docids', []), coverage_complete=row.get('coverage_complete', False))
+        if args.benchmark == 'musique':
+            result.update(hops=row['hops'], answer_aliases=row.get('answer_aliases', []))
     usage, seen = UsageCounter(), set()
 
     def report(event, **fields):
@@ -97,8 +99,8 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
             result.update(final_response=content, prediction=answer)
             result['messages'] = student_messages(result)
             validate(result)
-            from search_comp.data.collected import validate_hotpot_evidence
-            validate_hotpot_evidence(result)
+            from search_comp.data.collected import validate_training_evidence
+            validate_training_evidence(result)
             result['status'] = 'completed'
             break
         else:

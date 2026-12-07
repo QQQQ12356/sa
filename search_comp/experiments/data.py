@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from search_comp.data.browsecomp_sft import REPO, SHARDS, SOURCE, SYSTEM_PROMPT_MODES
-from search_comp.data.collected import SOURCE as COLLECTED, HOTPOT_SOURCE, SOURCES as COLLECTED_SOURCES
+from search_comp.data.collected import SOURCE as COLLECTED, HOTPOT_SOURCE, MUSIQUE_SOURCE, SOURCES as COLLECTED_SOURCES
 from .runtime import ROOT, configure, digest, job, path, read_json, slug, stamp, write_json
 
 
@@ -13,6 +13,7 @@ DATASET_SOURCES = {
     SOURCE: {SOURCE},
     COLLECTED: {COLLECTED},
     HOTPOT_SOURCE: {HOTPOT_SOURCE},
+    MUSIQUE_SOURCE: {MUSIQUE_SOURCE},
 }
 
 

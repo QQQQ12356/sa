@@ -1,5 +1,7 @@
 # 20 模型、训练数据与 benchmark 准备
 
+MuSiQue **train 教师数据**使用 [28 MuSiQue 核心手册](28_musique_deepseek.md) 的 46–50 独立流程。46 按 `download-data → download-corpus → prepare → index` 准备固定候选段落池；已有兼容索引可用 `download-index`。47 默认选 3/4-hop，48 采集，49 判分，50 按完整长度和错误桶筛选。
+
 HotpotQA **train 教师数据**使用 [27 HotpotQA DeepSeek](27_hotpotqa_deepseek.md) 的 42–45 独立流程；复用本页 32 已建好的 abstracts/BM25。42 只准备训练题并核查支持句，不改 dev 题和语料。
 
 本地采集轨迹的 40 质量配方与 88 错误桶统计集中在 [26 轨迹质量](26_trajectory_quality.md)。默认关闭分桶抽样，RECOVERY_POLICY=exclude；按错误次数保留比例和历史 unknown 均有明确配置。

@@ -1,5 +1,7 @@
 # 27 HotpotQA DeepSeek：本地语料采集完整 official-read 训练轨迹
 
+需要更深的训练问题时，使用同级的 [28 MuSiQue 流程](28_musique_deepseek.md)。MuSiQue 有独立 46–50 入口和候选段落语料，不复用本页 HotpotQA abstracts 或状态库；公共教师、判分及 SFT 实现共享。
+
 本流程使用 **HotpotQA train + 现有 HotpotQA Wikipedia abstracts/SQLite BM25 + DeepSeek 原生工具调用 + BrowseComp-Plus official-read 任务协议**。训练后在独立的 BrowseComp-Plus 题目和官方语料上测试。无需 Search-R1，不下载其语料或索引，不使用其模型或 RL 流程。
 
 本页集中维护 HotpotQA 教师数据的操作与参数；共享实现分别见 [23 原生教师](23_official_teacher.md)、[25 续采调度](25_collection_scheduling.md)、[26 质量筛选](26_trajectory_quality.md)。原有 [37 HotpotQA 测试](37_hotpotqa_vllm.md)仍使用 search/visit 和 answer/sp，不是本页的采集入口。

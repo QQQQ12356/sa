@@ -1,5 +1,7 @@
 # 31 Beacon 完整实验指南
 
+MuSiQue DeepSeek 训练使用本页 `11_train_research.sh`：设 DATASET_NAME=`musique-deepseek-trajectories`，DATASET_DIR 指向 data/50 的 prepared 版本。共享助手监督与观测压缩规则，完整准备和筛选见 [28 MuSiQue](28_musique_deepseek.md)；独立 BCP 测试沿用现有 official-read 配置。
+
 HotpotQA DeepSeek 训练使用本页现有 `11_train_research.sh`，设 DATASET_NAME=`hotpotqa-deepseek-trajectories`，DATASET_DIR 指向 45 的 prepared。共享助手监督与观测压缩规则，详见 [27](27_hotpotqa_deepseek.md)；训练后 BCP 使用 48 official 并设 GENERATION__ALLOW_VISIT=true。
 
 BrowseComp-Plus 同轮多调用的协议、计数、停止条件和兼容策略统一见 [24 工具调用](24_browsecomp_tool_calls.md)。所有方法默认支持，无需单独开关。

@@ -37,6 +37,10 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def prepared_questions(root, benchmark, limit=-1):
+    if benchmark == 'musique':
+        from search_comp.offline.musique import prepared_environment
+        rows, manifest = prepared_environment(root)
+        return rows[:limit] if limit > 0 else rows, manifest
     verify_official(root, benchmark)
     folder = root / "prepared"
     manifest = json.loads((folder / "manifest.json").read_text())

@@ -2,25 +2,29 @@
 
 SOURCE = 'browsecomp-plus-deepseek-trajectories'
 HOTPOT_SOURCE = 'hotpotqa-deepseek-trajectories'
-SOURCES = {SOURCE, HOTPOT_SOURCE}
+MUSIQUE_SOURCE = 'musique-deepseek-trajectories'
+SOURCES = {SOURCE, HOTPOT_SOURCE, MUSIQUE_SOURCE}
 
 
-def validate_hotpot_evidence(row):
+def validate_training_evidence(row):
     """Check visible evidence and citations; this is not an entailment judge."""
-    if row.get('source') != HOTPOT_SOURCE:
+    datasets = {HOTPOT_SOURCE: 'hotpotqa', MUSIQUE_SOURCE: 'musique'}
+    dataset = datasets.get(row.get('source'))
+    if dataset is None:
         return
+    label = 'hotpot' if dataset == 'hotpotqa' else 'musique'
     import json
     import re
 
-    if (row.get('upstream_dataset') != 'hotpotqa' or row.get('upstream_split') != 'train'
+    if (row.get('upstream_dataset') != dataset or row.get('upstream_split') != 'train'
             or row.get('system_prompt_mode') != 'official-read'):
-        raise ValueError('invalid_hotpot_collection_provenance')
+        raise ValueError(f'invalid_{label}_collection_provenance')
     discovered, observed = set(), set()
     for execution in row.get('tool_executions', []):
         body = json.loads(execution['result'])
         if execution['name'] == 'search':
             if not isinstance(body, list):
-                raise ValueError('invalid_hotpot_search_result')
+                raise ValueError(f'invalid_{label}_search_result')
             ids = {str(doc['docid']) for doc in body if isinstance(doc, dict) and doc.get('snippet', '').strip()}
             discovered.update(ids)
             observed.update(ids)
@@ -28,14 +32,18 @@ def validate_hotpot_evidence(row):
             docid = execution['arguments']['docid']
             if (docid not in discovered or not isinstance(body, dict)
                     or str(body.get('docid')) != docid or not body.get('text', '').strip()):
-                raise ValueError('invalid_hotpot_document_read')
+                raise ValueError(f'invalid_{label}_document_read')
             observed.add(docid)
     explanation = re.split(r'^\s*(?:\*\*)?Exact Answer(?:\*\*)?\s*:',
                            row.get('final_response', ''), maxsplit=1, flags=re.M | re.I)[0]
     citations = {part.strip() for block in re.findall(r'\[([^\[\]\n]+)\]', explanation)
                  for part in block.split(',') if part.strip()}
     if not discovered or not citations or not citations <= observed:
-        raise ValueError('missing_or_unobserved_hotpot_citation')
+        raise ValueError(f'missing_or_unobserved_{label}_citation')
+
+
+# Keep the public HotpotQA validator name for existing consumers.
+validate_hotpot_evidence = validate_training_evidence
 
 
 def validate_browser_evidence(row):
@@ -75,7 +83,7 @@ def normalize_collected(row, source=SOURCE, index=0, *, recovery_policy='exclude
         raise ValueError('collected question identity differs from the original question')
     validate(row)
     validate_browser_evidence(row)
-    validate_hotpot_evidence(row)
+    validate_training_evidence(row)
     from .trajectory_quality import SUPERVISION_VERSION, error_counts
     if recovery_policy not in {'exclude', 'mask'}:
         raise ValueError('invalid recovery policy')

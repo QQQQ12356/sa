@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
-from search_comp.data.collected import SOURCE, HOTPOT_SOURCE, SOURCES, validate_browser_evidence, validate_hotpot_evidence
+from search_comp.data.collected import SOURCE, HOTPOT_SOURCE, MUSIQUE_SOURCE, SOURCES, validate_browser_evidence, validate_training_evidence
 from search_comp.data.openseeker import VERSION, parse_calls, question_key, validate
 from search_comp.evaluation.em_f1 import compute_em, compute_f1
 from .collection_progress import CollectionProgress, UsageCounter
@@ -267,7 +267,7 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
             progress_interval=10, question_retries=0, prompt_date=None, retriever='bm25',
             vector_index_dir=None, embedding_model_path=None, embedding_device='cuda:0', verify_index=True,
             max_recoverable_tool_errors=0, max_consecutive_tool_errors=2, teacher_protocol='text',
-            max_questions=0, candidate_order='failure-count', questions_dir=None):
+            max_questions=0, candidate_order='failure-count', questions_dir=None, question_dataset='hotpotqa'):
     configure(environment)
     if candidate_order not in {'original', 'failure-count'}:
         raise ValueError('CANDIDATE_ORDER must be original or failure-count')
@@ -282,10 +282,12 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         raise ValueError('native official teachers require MAX_RECOVERABLE_TOOL_ERRORS=0')
     if mode not in MODES:
         raise ValueError('unknown collection mode')
-    benchmark = 'hotpotqa' if questions_dir else 'browsecomp-plus'
-    source = HOTPOT_SOURCE if questions_dir else SOURCE
+    if question_dataset not in {'hotpotqa', 'musique'}:
+        raise ValueError('unknown training question dataset')
+    benchmark = question_dataset if questions_dir else 'browsecomp-plus'
+    source = ({'hotpotqa': HOTPOT_SOURCE, 'musique': MUSIQUE_SOURCE}[benchmark] if questions_dir else SOURCE)
     if questions_dir and (mode != 'official-read' or not official_native or retriever != 'bm25'):
-        raise ValueError('HotpotQA requires official-read, native teacher and local BM25')
+        raise ValueError('training questions require official-read, native teacher and local BM25')
     if type(max_recoverable_tool_errors) is not int or max_recoverable_tool_errors < 0:
         raise ValueError('MAX_RECOVERABLE_TOOL_ERRORS must be a nonnegative integer')
     if type(max_consecutive_tool_errors) is not int or max_consecutive_tool_errors < 1:
@@ -335,7 +337,10 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         raise ValueError('official modes use the fixed official task; leave PROMPT_DATA empty')
     rows, manifest = prepared_questions(args.root, benchmark)
     if questions_dir:
-        from .hotpotqa_deepseek import load_questions
+        if benchmark == 'musique':
+            from .musique_deepseek import load_questions
+        else:
+            from .hotpotqa_deepseek import load_questions
         rows, question_manifest = load_questions(path(questions_dir), manifest)
         args.title_weight = question_manifest['title_weight']
         # Keep corpus provenance; replace only the question identity used by resume.
@@ -580,7 +585,7 @@ def judge_collection(*, collection_dir, run_name, urls, model, workers, attempts
             raise ValueError('foreign/incomplete collection row')
         validate(row)
         validate_browser_evidence(row)
-        validate_hotpot_evidence(row)
+        validate_training_evidence(row)
     client = ChatJudge(','.join(endpoint_urls(urls)), model, os.environ.get('SA_VLLM_API_KEY', 'EMPTY'),
                        max_tokens, timeout, enable_thinking)
     output = directory / 'judgments' / stamp(slug(run_name))
