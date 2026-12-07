@@ -1,0 +1,14 @@
+# A800 / Linux x86_64 / R570: use with 01_setup_vllm_conda.sh.
+# cuda-compat-13-0 is extracted separately; it is not a pip dependency.
+-r requirements.vllm.txt
+torch==2.13.0+cu130
+torchvision==0.28.0+cu130
+torchaudio==2.11.0+cu130
+# Keep JIT/toolchain dependencies on CUDA 13.0 with the 13.0 compatibility driver.
+cuda-python==13.0.3
+cuda-bindings==13.0.3
+nvidia-cuda-nvcc==13.0.88
+nvidia-cuda-crt==13.0.88
+nvidia-nvvm==13.0.88
+nvidia-nvjitlink==13.0.88
+nvidia-cuda-cccl==13.0.85

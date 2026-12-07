@@ -36,6 +36,57 @@ source .venv-cu126/bin/activate
 
 ## 2. 安装 vLLM 服务
 
+### A800、570.86.10 驱动：使用独立 Conda 环境
+
+针对 `NVIDIA A800-SXM4-80GB`、驱动 `570.86.10`、`nvidia-smi` 显示 CUDA 12.8 的 Linux x86_64 服务器，新增完整入口：
+
+```bash
+# 在项目根目录执行。若 conda 尚未初始化，先加载自己的 conda.sh。
+source /你的Miniconda路径/etc/profile.d/conda.sh
+bash scripts/tools/sh/01_setup_vllm_conda.sh
+
+# 安装脚本是子进程，结束后需在当前终端激活环境。
+conda activate sa-vllm
+sa-vllm --version
+```
+
+此方案使用 Python 3.12、vLLM 0.31.0、PyTorch 2.13.0+cu130，以及 NVIDIA 官方 `cuda-compat-13-0`。A800 是数据中心 GPU；官方兼容矩阵明确支持 R570 搭配该兼容包。环境内使用 CUDA 13.0 运行库，宿主机继续使用现有 R570 内核驱动和 CUDA 12.8 Toolkit。此方案不是 CUDA 12.8 wheel 方案，也不要求环境运行库与系统 Toolkit 相同。参考 [NVIDIA 前向兼容与支持矩阵](https://docs.nvidia.com/deploy/cuda-compatibility/forward-compatibility.html)、[vLLM 0.31.0 官方发行说明](https://github.com/vllm-project/vllm/releases/tag/v0.31.0)。
+
+脚本要求已安装 Conda、`nvidia-smi`、`dpkg-deb` 和 glibc >= 2.28；适合 Ubuntu 22.04/24.04。无需 sudo。它校验 NVIDIA 官方 deb 的 SHA256，只将驱动用户态兼容库解包到 Conda 环境，不执行 deb 的系统安装脚本。原训练环境保持 cu126。依赖在 [requirements.vllm-cu130.txt](../requirements.vllm-cu130.txt) 中声明，限制 CUDA 编译工具链为 13.0，并通过 PyTorch cu130 源解析。
+
+默认使用可见 GPU 0，下载 `Qwen/Qwen3.5-4B` 并完成一条生成验证。可以改为服务器已有的原始模型或 Plain 检查点：
+
+```bash
+CUDA_VISIBLE_DEVICES=0 \
+SA_VLLM_SMOKE_MODEL=/绝对路径/Qwen3.5-4B \
+bash scripts/tools/sh/01_setup_vllm_conda.sh
+```
+
+`SA_VLLM_SMOKE_MODEL=''` 可跳过模型下载和生成，但这时只表示环境检查通过。GPU 检查包括兼容驱动初始化、BF16 矩阵运算、Triton JIT 内核和两种 Qwen3.5 架构注册。默认模型验证会运行正常的编译/图捕获路径，不默认使用 `--enforce-eager`。它只验证所选检查点；如需确认原始和 Plain 检查点，分别用两者执行模型验证。单卡验证的 `SA_VLLM_SMOKE_MAX_LEN` 默认 4096，`SA_VLLM_SMOKE_GPU_UTIL` 默认 0.80；验证前应确保所选卡有足够空闲显存。
+
+安装生成 `sa-vllm`、`sa-vllm-python` 两个 wrapper，确保从训练环境启动服务时也加载正确兼容库。激活 `sa-vllm` Conda 环境时会设置 `LD_LIBRARY_PATH`、固定的 `TRITON_PTXAS_PATH` 和 `SA_VLLM_BIN`，退出环境时恢复原值。不要在训练环境手动全局加入这些兼容库。宿主驱动升级后应重新配置；wrapper 检测到非 R570 会停止，避免继续注入旧兼容库。
+
+```bash
+# 环境激活后，直接启动原始模型或纯文本 Plain 检查点。
+conda activate sa-vllm
+CUDA_VISIBLE_DEVICES=0 sa-vllm serve /绝对路径/模型目录 \
+  --host 127.0.0.1 --port 8010 --served-model-name sa-qwen35 \
+  --dtype bfloat16 --max-model-len 4096 --gpu-memory-utilization 0.80
+```
+
+对项目既有 Baseline/Plain 入口，激活环境后已有 `SA_VLLM_BIN`。如果从训练环境启动，先在服务环境记录 wrapper 的绝对路径，然后设置：
+
+```bash
+# 将路径替换为自己的 Conda 安装位置。
+conda activate search-comp-qwen35-cu126
+export SA_VLLM_BIN=/你的Miniconda路径/envs/sa-vllm/bin/sa-vllm
+bash scripts/baseline/sh/50_run_browsecomp_plus_official_read.sh serve 8010
+```
+
+安装日志位于 `artifacts/environments/sa-vllm-install-*.log`；环境中的 `sa-vllm-installed.txt` 保存实际安装版本，`sa-vllm-install.json` 记录兼容包来源和模型验证状态。CUDA 初始化错误 803/804 会立即停止；分别表示驱动库不匹配或设备不支持当前前向兼容配置。以上是按官方兼容矩阵设计的安装方案，目标服务器上的完整验证以脚本输出为准。
+
+### 其他主机：独立 uv 环境
+
 按上游的独立 uv 环境方式安装。固定版本支持原始多模态 Qwen3.5 和 Plain 训练产出的纯文本 Qwen3.5。[上游部署方式](https://github.com/i-DeepSearch/observation-masking/blob/main/assets/docs/deployment.md) · [vLLM 安装说明](https://docs.vllm.ai/en/v0.31.0/getting_started/installation/gpu/) · [vLLM 模型注册表](https://github.com/vllm-project/vllm/blob/v0.31.0/vllm/model_executor/models/registry.py)
 
 ```bash
