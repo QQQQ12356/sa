@@ -86,7 +86,18 @@ def test_client_role_boundaries_and_interactions(tmp_path):
              llm_judge=dict(status='error', score=None, source='judge_error', raw={}))]
     source.write_text(''.join(json.dumps(row) + '\n' for row in rows), encoding='utf-8')
     destination = tmp_path / 'roles.html'
-    renderer.render_report(source, destination)
+    judge = tmp_path / 'judge.jsonl'
+    # Keep the detailed client fixture while attaching a saved scoring summary.
+    (tmp_path / 'summary.metrics.json').write_text(json.dumps(dict(
+        complete=False, judge_errors=1, accuracy=0.325, judged_accuracy=0.65,
+        em=0.25, f1=0.2754761904761905, completed_predictions=21, count=40)))
+    # The judge file should contain the same detailed outcomes as the fixture.
+    judge.write_text('\n'.join(json.dumps(dict(id=row['id'],
+        score_source=row['llm_judge']['source'], score=row['llm_judge']['score'],
+        judge_result=dict(reasoning=row['llm_judge'].get('reasoning'),
+                          confidence=row['llm_judge'].get('confidence')),
+        judge_response=row['llm_judge'].get('response'))) for row in rows), encoding='utf-8')
+    renderer.render_report(source, destination, judge_path=judge)
     harness = Path(__file__).with_name('html_report_client_test.js')
     result = subprocess.run([node, str(harness), str(destination)], text=True, capture_output=True)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -135,7 +146,7 @@ def test_judge_join_rejects_duplicates_unknown_ids_and_wrong_questions(tmp_path)
         renderer.merge_judgments([dict(query='Question'), dict(query='Question')], judge)
 
 
-def test_score_selection_checks_provenance_and_uses_latest_complete_job(tmp_path):
+def test_score_selection_checks_provenance_and_includes_finalized_judge_errors(tmp_path):
     def write(path, value):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(value), encoding='utf-8')
@@ -157,6 +168,27 @@ def test_score_selection_checks_provenance_and_uses_latest_complete_job(tmp_path
     assert renderer.resolve_score_file(tmp_path, failed) == failed / 'results/judge.jsonl'
     with pytest.raises(ValueError, match='does not match'):
         renderer.resolve_score_file(tmp_path, wrong)
+
+    # Judge exhaustion writes a full summary before the score job raises.
+    # It must be selected automatically over an older successful score.
+    write(failed / 'results/summary.metrics.json',
+          dict(complete=False, judge_errors=1, count=1, accuracy=0.0))
+    assert renderer.resolve_score_file(tmp_path) == failed / 'results/judge.jsonl'
+    interrupted = score('05', status='failed')
+    write(interrupted / 'results/summary.metrics.json',
+          dict(complete=False, judge_errors=1, count=40))
+    assert renderer.resolve_score_file(tmp_path) == failed / 'results/judge.jsonl'
+    source = tmp_path / 'predictions.jsonl'
+    source.write_text(json.dumps(dict(id='q', status='completed')) + '\n')
+    write(failed / 'results/judge.jsonl',
+          dict(id='q', correct=False, score_source='judge_error', judge_error='judge_attempts_exhausted'))
+    destination = tmp_path / 'failed-score.html'
+    renderer.render_report(source, destination, judge_path=renderer.resolve_score_file(tmp_path))
+    payload = destination.read_text(encoding='utf-8').split('<script id="report-data" type="application/json">')[1].split('</script>')[0]
+    report = json.loads(payload)
+    assert report['summary']['complete'] is False
+    assert report['summary']['accuracy'] == 0.0
+    assert report['rows'][0]['llm_judge']['status'] == 'error'
 
 
 def test_report_launcher_has_optional_score_selection():

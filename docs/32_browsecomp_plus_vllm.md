@@ -272,3 +272,11 @@ export SA_TARGET_EVALUATION_DIR='/新baseline评测根目录'
 只评分时无需重新填写原清单，程序读取已归档快照；快照被修改会拒绝评分。失败恢复 85 同样使用归档清单重新确定计划题集，不改变原来的部分恢复计分口径。续测同时检查清单配置、SHA256 和原有模型/提示词/题集约束。固定清单配 LIMIT=-1 已包含全部计划题，完成后没有新增题可续；增加 ID、换题或改顺序均须新建清单和独立实验，不借 RESUME_FROM 扩展旧固定清单。
 
 配置与回归验证已纳入 `scripts/baseline/sh/90_validate_browsecomp_plus.sh`，核心用例在 `tests/test_question_selection.py`，不需要真实模型。
+
+## 8. Judge 失败后的 HTML 报告
+
+逐题评分重试后仍有 Judge 错误时，评分器会先保存 `judge.jsonl`、`per_question.json` 和 `summary.metrics.json`，再以非零状态退出；汇总中的 `complete=false`，失败题仍保留在主准确率分母中。预检失败或进程中断可能没有完整汇总。
+
+使用 `scripts/tools/sh/81_prediction_report.sh` 查看已有结果：设置 `SA_METHOD=baseline`、`SA_BENCHMARK=browsecomp-plus`，将 `SA_EVALUATION_DIR` 指向原评测根目录。`SA_SCORE_DIR` 留空时，报告自动选择最新匹配评分，也接受已经写完全部逐题结果和 Judge 错误汇总的 failed 任务；未写完的任务不会自动选入。也可显式指定某个评分根目录检查错误。原有预测指纹、评测路径、方法和基准校验继续生效。
+
+报告顶部显示保存的全题准确率、有效 Judge 准确率、EM、F1、召回率和完成生成题数，并在 `complete=false` 时提示评分不完整和 Judge 错误数。逐题 Judge 失败仍显示为“判定失败”，可以筛选查看原始输出和重试记录。顶部汇总对应整次评分，不随筛选变化；下方统计卡片对应当前筛选。生成报告不需要重新答题或重新调用 Judge。

@@ -41,7 +41,7 @@ def reference_index(path):
 
 
 def resolve_score_file(evaluation_dir, score_dir=None):
-    """Select a completed matching job; explicit failed jobs allow error inspection."""
+    """Select the latest matching score, including finalized judge-error summaries."""
     from search_comp.experiments.runtime import read_json, path
     directory = Path(evaluation_dir).resolve()
     evaluation = read_json(directory / 'evaluation.json')
@@ -51,7 +51,7 @@ def resolve_score_file(evaluation_dir, score_dir=None):
         try:
             record = read_json(candidate / 'job.json')
             settings = record.get('settings', {})
-            statuses = {'complete', 'failed'} if score_dir else {'complete'}
+            statuses = {'complete', 'failed'}
             if (record.get('operation') != 'score' or record.get('status') not in statuses
                     or settings.get('predictions_sha256') != evaluation['predictions_sha256']
                     or path(settings.get('evaluation_dir', '')) != directory
@@ -61,6 +61,14 @@ def resolve_score_file(evaluation_dir, score_dir=None):
             result = candidate / 'results' / filename
             if not result.is_file():
                 raise ValueError(f'{candidate}: no per-question LLM Judge results')
+            if record['status'] == 'failed' and not score_dir:
+                # A judge-error run writes its full summary before raising. Do not
+                # automatically select interrupted runs or failed preflights.
+                summary = read_json(candidate / 'results' / 'summary.metrics.json')
+                judgments = read_rows(result)
+                if (summary.get('complete') is not False or not summary.get('judge_errors')
+                        or not record.get('finished_at') or summary.get('count') != len(judgments)):
+                    continue
             matches.append((record.get('finished_at', ''), candidate.name, result))
         except (OSError, ValueError, KeyError):
             if score_dir:
@@ -166,8 +174,11 @@ def render_report(source, destination, template=DEFAULT_TEMPLATE, title=None, re
                 row['answer'] = references[question]
     if judge_path is not None:
         merge_judgments(rows, Path(judge_path))
+    summary_path = Path(judge_path).parent / 'summary.metrics.json' if judge_path is not None else None
+    summary = json.loads(summary_path.read_text(encoding='utf-8')) if summary_path and summary_path.is_file() else None
     payload = json.dumps(
         {'title': title or source.name, 'source': str(source), 'rows': rows,
+         'summary': summary,
          'judge_source': str(judge_path) if judge_path is not None else None},
         ensure_ascii=False, allow_nan=False,
     )

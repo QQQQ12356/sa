@@ -44,6 +44,20 @@ $('title').textContent = report.title;
 $('source').textContent = `来源：${report.source}`;
 const judgeSource = el('div', 'muted', `LLM Judge 来源：${report.judge_source ?? '未提供评分记录'}`);
 $('source').append(judgeSource);
+if (report.summary) {
+  const summary = report.summary;
+  const status = summary.complete === false
+    ? `评分不完整：Judge 失败 ${summary.judge_errors ?? '未知'} 题。全题准确率保留失败题作为分母；结果需补齐判分后确认。`
+    : '评分汇总';
+  $('source').append(el('div', summary.complete === false ? 'warning' : 'muted', status));
+  const metrics = el('div', 'metrics');
+  for (const [field, label] of [['accuracy', '全题准确率'], ['judged_accuracy', '有效 Judge 准确率'], ['em', 'EM'], ['f1', 'F1'], ['evidence_recall', '证据召回率'], ['gold_recall', 'Gold 召回率']]) {
+    const value = number(summary[field]);
+    if (value !== null) metrics.append(el('span', 'metric', `${label}：${(100 * value).toFixed(2)}%`));
+  }
+  if (present(summary.completed_predictions)) metrics.append(el('span', 'metric', `完成生成：${summary.completed_predictions} / ${summary.count ?? rows.length}`));
+  $('source').append(metrics);
+}
 const judgeFilter = el('select'); judgeFilter.id = 'judge';
 judgeFilter.ariaLabel = 'LLM Judge 筛选';
 for (const [value, label] of [['', '全部 Judge'], ...Object.entries(judgeLabels)]) {

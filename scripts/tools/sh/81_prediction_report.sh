@@ -26,7 +26,7 @@ export SA_BENCHMARK=hotpotqa
 # EVALUATION_DIR 可填常规测试根目录或已完成的 BrowseComp-Plus recovery/<运行标签> 目录。
 export SA_EVALUATION_DIR=artifacts/experiments/plain/openseeker/REPLACE_WITH_RUN/evaluation/hotpotqa/REPLACE_WITH_EVALUATION
 
-# SCORE_DIR 常规测试留空时自动选择匹配的评分，也可指定 scores 下的评分根目录。查看 recovery 时留空。
+# SCORE_DIR 留空时选择最新匹配评分（含已写完汇总但有 judge 错误的任务）；也可指定 scores 下的评分根目录。查看 recovery 时留空。
 export SA_SCORE_DIR=''
 
 # TITLE：HTML 标题
