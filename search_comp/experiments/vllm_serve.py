@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import shutil
 from urllib.parse import urlsplit
 
 from search_comp.evaluation.checkpoints import resolve_checkpoint
@@ -33,6 +34,30 @@ def serving_model(run, model, kind, origin):
     return model
 
 
+def resolve_vllm_binary():
+    """Use the sa-vllm Conda environment unless explicitly overridden."""
+    override = os.environ.get("SA_VLLM_BIN")
+    if override:
+        candidates = [Path(override).expanduser()]
+    else:
+        candidates = []
+        prefix = os.environ.get("CONDA_PREFIX")
+        if prefix and (Path(prefix).name == "sa-vllm"
+                       or os.environ.get("CONDA_DEFAULT_ENV") == "sa-vllm"):
+            candidates.extend(Path(prefix) / "bin" / name for name in ("sa-vllm", "vllm"))
+        launcher = shutil.which("sa-vllm")
+        if launcher:
+            candidates.append(Path(launcher))
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate.resolve()
+    target = override or "sa-vllm"
+    raise FileNotFoundError(
+        f"vLLM executable missing: {target}; activate the sa-vllm Conda environment "
+        "or set SA_VLLM_BIN to its executable; see docs/10_environment.md"
+    )
+
+
 def serve(method, settings):
     configure(settings["ENVIRONMENT"])
     _, run, model, kind, origin = resolve_target(method, settings.get("TRAINING_RUN"),
@@ -43,9 +68,7 @@ def serve(method, settings):
     if port not in {urlsplit(url).port for url in urls}:
         raise ValueError("serve port must appear in SA_GENERATION__VLLM_URLS")
     directory = serving_model(run, model, kind, origin)
-    binary = Path(os.environ.get("SA_VLLM_BIN", ".venv-vllm/bin/vllm")).resolve()
-    if not binary.is_file():
-        raise FileNotFoundError(f"vLLM executable missing: {binary}; see docs/10_environment.md")
+    binary = resolve_vllm_binary()
     command = [
         str(binary), "serve", directory, "--host", "127.0.0.1", "--port", str(port),
         "--served-model-name", served_name(origin), "--enable-prefix-caching",
