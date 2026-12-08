@@ -4,14 +4,53 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 SETUP = Path(__file__).resolve().parents[1] / "scripts/tools/py/01_setup_vllm_conda.py"
 spec = importlib.util.spec_from_file_location("vllm_conda_setup", SETUP)
 setup = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(setup)
+
+
+class VllmRuntimeEnvTest(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.prefix = Path(self.temporary.name)
+        compat = self.prefix / "cuda-compat-13-0/usr/local/cuda-13.0/compat"
+        compat.mkdir(parents=True)
+        (compat / "libcuda.so.1").touch()
+        self.python_dir = f"python{sys.version_info.major}.{sys.version_info.minor}"
+
+    def assembler(self, python_dir, package="cu13"):
+        binary = self.prefix / "lib" / python_dir / "site-packages/nvidia" / package / "bin/ptxas"
+        binary.parent.mkdir(parents=True, exist_ok=True)
+        binary.touch()
+        return binary
+
+    def test_ignores_other_python_versions(self):
+        expected = self.assembler(self.python_dir)
+        self.assembler("python3.1")
+        with patch.object(setup, "driver_branch", return_value=570):
+            env = setup.runtime_env(self.prefix)
+        self.assertEqual(env["TRITON_PTXAS_PATH"], str(expected))
+
+    def test_does_not_use_another_python_when_current_assembler_is_missing(self):
+        self.assembler("python3.1")
+        with patch.object(setup, "driver_branch", return_value=570):
+            with self.assertRaisesRegex(RuntimeError, "ptxas"):
+                setup.runtime_env(self.prefix)
+
+    def test_rejects_multiple_assemblers_in_current_python(self):
+        self.assembler(self.python_dir)
+        self.assembler(self.python_dir, "cuda_nvcc")
+        with patch.object(setup, "driver_branch", return_value=570):
+            with self.assertRaisesRegex(RuntimeError, "ptxas"):
+                setup.runtime_env(self.prefix)
 
 
 @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "requires native Bash")

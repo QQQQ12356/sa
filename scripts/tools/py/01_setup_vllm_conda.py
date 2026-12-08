@@ -51,7 +51,10 @@ def runtime_env(prefix):
         ":" + env["LD_LIBRARY_PATH"] if env.get("LD_LIBRARY_PATH") else ""
     )
     # Use the pinned CUDA 13.0 assembler rather than a newer bundled assembler.
-    ptxas = sorted((prefix / "lib").glob("python*/site-packages/nvidia/**/ptxas"))
+    # Other Python-version directories may remain in an existing Conda prefix.
+    python_dir = f"python{sys.version_info.major}.{sys.version_info.minor}"
+    packages = prefix / "lib" / python_dir / "site-packages"
+    ptxas = sorted(packages.glob("nvidia/**/ptxas"))
     if len(ptxas) != 1:
         raise RuntimeError(f"无法唯一定位 CUDA 13.0 ptxas：{ptxas}")
     env["TRITON_PTXAS_PATH"] = str(ptxas[0])
