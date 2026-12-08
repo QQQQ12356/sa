@@ -46,7 +46,7 @@ def test_directory_preserves_splits_bytes_manifest_and_audit(tmp_path):
         (source / f'{split}.jsonl').write_bytes(keep + remove)
     manifest = dict(protocol='openseeker-chatml-v3-original-answer', tokenizers={'model': {'hash': 'abc'}},
                     arguments={'max_length': 6144, 'output': 'old'}, counts={'input': 999},
-                    distributions={'obsolete': 123})
+                    distributions={'obsolete': 123}, prepared_lengths={'obsolete': 123})
     (source / 'manifest.json').write_text(json.dumps(manifest))
     report = filterer.filter_dataset(source, output)
     assert report['totals'] == dict(input=6, kept=3, removed=3)
@@ -60,6 +60,7 @@ def test_directory_preserves_splits_bytes_manifest_and_audit(tmp_path):
     assert result['arguments']['max_length'] == 6144
     assert result['counts']['train'] == 1
     assert 'distributions' not in result
+    assert 'prepared_lengths' not in result
     assert json.loads((output / 'parent_manifest.json').read_text()) == manifest
     audit = [json.loads(line) for line in (output / 'removed_records.jsonl').read_text().splitlines()]
     assert len(audit) == 3 and all(item['line'] == 2 for item in audit)

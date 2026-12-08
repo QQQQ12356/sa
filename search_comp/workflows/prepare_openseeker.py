@@ -44,6 +44,27 @@ def stats(values):
                 **{f'over_{n}': int((x > n).sum()) for n in (8192, 16384, 32768, 65536)})
 
 
+def prepared_length_statistics(directory, models):
+    """Summarize saved lengths after all filtering, deduplication and sampling."""
+    keys = [f'{model}/{kind}' for model in models for kind in ('total', 'observations', 'assistant')]
+    combined = {key: [] for key in keys}
+    splits = {}
+    for split in ('train', 'validation', 'test'):
+        values = {key: [] for key in keys}
+        count = 0
+        for row in rows(Path(directory) / f'{split}.jsonl'):
+            count += 1
+            for model in models:
+                for kind in ('total', 'observations', 'assistant'):
+                    values[f'{model}/{kind}'].append(row['lengths'][model][kind])
+        splits[split] = dict(count=count, distributions={key: stats(v) for key, v in values.items()})
+        for key, lengths in values.items():
+            combined[key].extend(lengths)
+    return dict(unit='tokens', scope='final retained trajectories after filtering, deduplication and sampling',
+                all=dict(count=sum(s['count'] for s in splits.values()),
+                         distributions={key: stats(v) for key, v in combined.items()}), splits=splits)
+
+
 def initialize(models, offline, system_prompt_mode='normalized', recovery_policy='exclude'):
     global TOKENIZERS, SYSTEM_PROMPT_MODE, RECOVERY_POLICY
     SYSTEM_PROMPT_MODE = system_prompt_mode
@@ -276,7 +297,8 @@ def run(args):
         raise ValueError('prepare one protocol and one native system/date per dataset version')
     manifest = dict(protocol=next(iter(protocols), VERSION), arguments={k: str(v) if isinstance(v, Path) else v for k,v in vars(args).items()},
                     counts=dict(counters), roles=dict(roles), tools=dict(tools), correctness=dict(correctness),
-                    distributions={k:stats(v) for k,v in metrics.items()}, inputs=[])
+                    distributions={k:stats(v) for k,v in metrics.items()},
+                    prepared_lengths=prepared_length_statistics(args.output, args.models), inputs=[])
     manifest['arguments']['input'] = [str(p.resolve()) for p in args.input]
     if args.source == 'research':
         manifest.update(adapter_version=ADAPTER_VERSION, training_only=True,

@@ -154,6 +154,13 @@ def test_prepare_pipeline_exact_quotas_invalid_counts_and_order_independence(tmp
     assert len(kept) == 4
     assert sum(row['error_counts']['tool_recovery'] == 0 for row in kept) == 2
     manifest = json.loads((tmp_path / 'a/manifest.json').read_text())
+    lengths = manifest['prepared_lengths']
+    expected = [row['lengths']['mock']['total'] for row in kept]
+    assert lengths['all']['count'] == lengths['splits']['train']['count'] == len(kept)
+    assert lengths['splits']['train']['distributions']['mock/total']['mean'] == sum(expected) / len(expected)
+    assert lengths['all']['distributions']['mock/total']['n'] == 4
+    assert lengths['splits']['validation']['distributions']['mock/total'] == {'n': 0}
+    assert lengths == json.loads((tmp_path / 'b/manifest.json').read_text())['prepared_lengths']
     assert manifest['counts']['duplicate_question'] == 1
     assert manifest['counts']['invalid'] == 1
     assert sum(manifest['error_buckets']['input_buckets'].values()) == len(rows)

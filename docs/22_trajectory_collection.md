@@ -83,6 +83,8 @@ prepared manifest 保存 `native_system`、各 tokenizer 的 `native_encoding`�
 
 长度以新编码重新测量，不能沿用旧 ChatML 的 lengths。较长示范可能超过默认 16384；如选择 32768，应同时将 40 的 MAX_LENGTH、PROFILE 中的长度名和两个训练入口的 TRAINING__MAX_LENGTH 调整到匹配值，并根据显存选择训练配置。新编码不保证每条教师轨迹都能进入目标长度的数据集。
 
+prepare 的 `manifest.json` 同时保存两种长度统计：原有 `distributions` 对应成功规范化并测长的样本（包括后来被筛除的样本）；新增 `prepared_lengths` 对应所有筛选、去重和错误桶采样完成后实际写出的数据，直接读取最终 JSONL 中的 `lengths`，无需重新 tokenize。`prepared_lengths.all` 为三个分片合计，`prepared_lengths.splits.train/validation/test` 为分片统计，每项包含 `count` 和 `distributions`。例如，训练集平均完整轨迹长度在 `prepared_lengths.splits.train.distributions["<tokenizer名称或路径>/total"].mean`。每个 tokenizer 分别统计 `total`、`observations`、`assistant`，单位为 token，包含平均值、最小/最大值、P50/P90/P95/P99 和超长计数；空分片保留 `count=0` 及 `n=0`，不生成虚假的平均值。总平均按样本计算，不是各分片平均值的简单平均。该字段由新 prepare 任务生成，已有 manifest 不会自动改写。
+
 旧版 `flash_browser` 使用手工追加工具说明的文本 API，新版改为原生 tools 且 API system 恢复为 baseline 基础文本，二者采集身份不兼容。保留旧目录，新建 `flash_browser_tools` 或自定义新 PROFILE；不要删除旧数据库或修改旧 identity 来强行续收。新版本内重复运行同一 SH 才是续收。
 
 已经使用原生 tools 的 v3 API 历史可复用：重复运行同一采集 PROFILE 时，导出会从 `api_messages` 转为结构化轨迹，数据库和历史尝试保留；39 也可直接读取旧 v3 的 trajectories.jsonl 并在判定前转换，40 支持从完整 verified 记录转换。无需重新调用教师，只需重新准备新的数据版本。若旧教师看到过超出共享策略的长观测，则拒绝迁移该条，需按新策略重新采集。没有 v3 API 原始历史的手工文本轨迹不能猜测还原。旧检验与新结构化轨迹按相同 API 事实匹配，不因显示格式转换丢失判定身份。
