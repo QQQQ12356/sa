@@ -817,7 +817,7 @@ class BeaconCausalLMMixin:
                         do_sample=False, temperature=1.0, top_p=1.0,
                         eos_token_ids=None, stop_texts=None, tokenizer=None,
                         reuse_cache=False, question_input_ids=None, repetition_penalty=1.0,
-                        generation_state=None):
+                        generation_state=None, presence_penalty=0.0):
         """Beacon 模式生成：先编码上下文为 beacon K/V，再自回归生成答案。
 
         ``regions`` 指定
@@ -833,6 +833,8 @@ class BeaconCausalLMMixin:
         if not math.isfinite(repetition_penalty) or repetition_penalty <= 0:
             raise ValueError("repetition_penalty 必须为有限正数")
 
+        if not math.isfinite(presence_penalty) or not -2 <= presence_penalty <= 2:
+            raise ValueError("presence_penalty must be finite and in [-2, 2]")
         was_training = self.training
         self.eval()
         try:
@@ -840,7 +842,7 @@ class BeaconCausalLMMixin:
                 return self._beacon_generate_loop(
                     input_ids, regions, max_new_tokens, do_sample, temperature, top_p,
                     eos_token_ids, stop_texts, tokenizer, reuse_cache, question_input_ids,
-                    repetition_penalty, generation_state,
+                    repetition_penalty, generation_state, presence_penalty,
                 )
         finally:
             self.train(was_training)
@@ -848,7 +850,7 @@ class BeaconCausalLMMixin:
     def _beacon_generate_loop(self, input_ids, regions, max_new_tokens, do_sample,
                               temperature, top_p, eos_token_ids, stop_texts, tokenizer,
                               reuse_cache=False, question_input_ids=None, repetition_penalty=1.0,
-                              generation_state=None):
+                              generation_state=None, presence_penalty=0.0):
         state_options = {} if generation_state is None else {'generation_state': generation_state}
         _mem, logits = self.prefill_and_get_cache(
             input_ids, regions, return_last_logits=True, reuse_cache=reuse_cache,
@@ -864,8 +866,11 @@ class BeaconCausalLMMixin:
             stop = GeneratedTextStop(tokenizer, stop_texts)
             stop_tokens = deque(maxlen=stop.suffix_length)
 
+        from ..evaluation.presence_penalty import apply_presence_penalty
+        seen_generated = set()
         for index in range(max_new_tokens):
             logits = apply_visible_repetition_penalty(logits, _mem._visible_token_ids, repetition_penalty)
+            logits = apply_presence_penalty(logits, seen_generated, presence_penalty)
             if do_sample:
                 logits = logits / temperature
                 if top_p < 1.0:
@@ -885,6 +890,7 @@ class BeaconCausalLMMixin:
             generated.append(next_token)
             token_id = next_token.item()
             generated_ids.append(token_id)
+            seen_generated.add(token_id)
             ended = token_id in eos
             if stop is not None:
                 stop_tokens.append(next_token)

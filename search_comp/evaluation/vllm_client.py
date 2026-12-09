@@ -34,10 +34,12 @@ class VllmClient:
         self.sampling = dict(
             temperature=options.get("temperature", 1.0) if options.get("decoding") == "sample" else 0,
             top_p=options.get("top_p", 1.0), repetition_penalty=options.get("repetition_penalty", 1.0),
+            presence_penalty=options.get("presence_penalty", 0.0),
             seed=options.get("seed", 42),
         )
         self.metadata = dict(backend="vllm", checkpoint=model_path, model_origin=origin,
                              tool_protocol=tool_protocol, served_model=self.model,
+                             presence_scope="current_completion",
                              **self.sampling)
         cards = self.request("GET", "models").json()["data"]
         card = next((card for card in cards if card["id"] == self.model), None)

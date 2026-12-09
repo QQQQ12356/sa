@@ -108,6 +108,7 @@ class ReplayTools:
 def add_decoding_arguments(parser):
     parser.add_argument('--decoding', choices=['greedy', 'sample'], default='greedy')
     parser.add_argument('--repetition-penalty', type=float, default=1.0)
+    parser.add_argument('--presence-penalty', type=float, default=0.0)
     parser.add_argument('--temperature', type=float, default=1.0)
     parser.add_argument('--top-p', type=float, default=1.0)
     parser.add_argument('--generation-seed', type=int, default=42)
@@ -117,6 +118,7 @@ def decoding_options(args):
     """Validate shared native options; omit defaults for existing integrations."""
     values = dict(decoding=getattr(args, 'decoding', 'greedy'),
                   repetition_penalty=getattr(args, 'repetition_penalty', 1.0),
+                  presence_penalty=getattr(args, 'presence_penalty', 0.0),
                   temperature=getattr(args, 'temperature', 1.0),
                   top_p=getattr(args, 'top_p', 1.0),
                   seed=getattr(args, 'generation_seed', 42))
@@ -124,32 +126,38 @@ def decoding_options(args):
         raise ValueError('decoding must be greedy or sample')
     if not math.isfinite(values['repetition_penalty']) or values['repetition_penalty'] <= 0:
         raise ValueError('repetition-penalty must be finite and positive')
+    if not math.isfinite(values['presence_penalty']) or not -2 <= values['presence_penalty'] <= 2:
+        raise ValueError('presence-penalty must be finite and in [-2, 2]')
     if not math.isfinite(values['temperature']) or values['temperature'] <= 0:
         raise ValueError('temperature must be finite and positive')
     if not math.isfinite(values['top_p']) or not 0 < values['top_p'] <= 1:
         raise ValueError('top-p must be in (0, 1]')
     if values['seed'] < 0 or values['seed'] > 2**31 - 1:
         raise ValueError('generation-seed must be between 0 and 2147483647')
-    defaults = dict(decoding='greedy', repetition_penalty=1.0, temperature=1.0, top_p=1.0, seed=42)
+    defaults = dict(decoding='greedy', repetition_penalty=1.0, presence_penalty=0.0, temperature=1.0, top_p=1.0, seed=42)
     return {} if values == defaults else values
 
 
 class ModelGenerator:
     def __init__(self, model, tokenizer, beacon=False, decoding='greedy', repetition_penalty=1.0,
-                 temperature=1.0, top_p=1.0, seed=42, reuse_plain_cache=True, reuse_beacon_cache=True):
+                 temperature=1.0, top_p=1.0, seed=42, reuse_plain_cache=True, reuse_beacon_cache=True,
+                 presence_penalty=0.0):
         self.model, self.tokenizer, self.beacon = model, tokenizer, beacon
         self.reuse_plain_cache = reuse_plain_cache and not beacon
         self.plain_state = None
         self.beacon_state = BeaconGenerationState() if beacon and reuse_beacon_cache else None
         self.question_input_ids = None
         self.cached_input_tokens = None
+        self.presence_penalty = presence_penalty
         self.decoding, self.repetition_penalty = decoding, repetition_penalty
         self.temperature, self.top_p, self.seed = temperature, top_p, seed
         decoding_options(SimpleNamespace(decoding=decoding, repetition_penalty=repetition_penalty,
+                                        presence_penalty=presence_penalty,
                                         temperature=temperature, top_p=top_p, generation_seed=seed))
         config = model.config.to_dict()
         self.metadata = dict(kind='beacon' if beacon else 'plain', do_sample=decoding == 'sample',
                              decoding=decoding, repetition_penalty=repetition_penalty,
+                             presence_penalty=presence_penalty, presence_scope='current_completion',
                              temperature=temperature, top_p=top_p, generation_seed=seed,
                              checkpoint=getattr(model.config, '_name_or_path', ''),
                              model_config_sha256=hashlib.sha256(
@@ -203,6 +211,8 @@ class ModelGenerator:
             if self.beacon:
                 penalty = ({'repetition_penalty': self.repetition_penalty}
                            if self.repetition_penalty != 1.0 else {})
+                if self.presence_penalty:
+                    penalty['presence_penalty'] = self.presence_penalty
                 sampling = (dict(do_sample=True, temperature=self.temperature, top_p=self.top_p)
                             if self.decoding == 'sample' else {})
                 cache_options = ({'generation_state': self.beacon_state}
@@ -228,6 +238,9 @@ class ModelGenerator:
                     cache_options.update(use_cache=True, return_dict_in_generate=True)
                     if past is not None:
                         cache_options['past_key_values'] = past
+                if self.presence_penalty:
+                    from .presence_penalty import CompletionPresencePenalty
+                    cache_options['logits_processor'] = [CompletionPresencePenalty(start, self.presence_penalty)]
                 # Full IDs are used by stopping and repetition penalty. With
                 # past_key_values, Transformers forwards only the uncached suffix.
                 out = self.model.generate(input_ids=ids, attention_mask=torch.ones_like(ids),

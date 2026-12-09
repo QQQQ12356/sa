@@ -21,3 +21,15 @@ python -m search_comp.trainer.merge_lora \
 Plain 的 46 会从原检查点解析到同级的 `checkpoint-200_merged`。同一次实验的不同权重应使用独立的 `SA_RUN_NAME`。启动 vLLM 后检查 `/v1/models` 的名称与路径，测试完成后检查 `results/manifest.json` 中的 `model` 字段。Beacon 的周期检查点与提示词选择按 [31 Beacon](31_beacon.md) 配置。
 
 已有结果在同方法、同题集的入口填入 `SA_EVALUATION_DIR`。三种方法均用各自的 46 评 BrowseComp-Plus，用 47 评 HotpotQA。旧 Beacon 独立评分入口保留用于兼容旧实验。读取 `results/predictions.jsonl` 核对题目、轨迹和答案。使用 `scripts/tools/sh/81_prediction_report.sh` 可将轨迹和匹配的评分记录渲染为同一份 HTML 报告。
+
+所有模型生成测试入口（baseline/plain/beacon 的 46–51 中已有入口、Beacon 的 40/42/44，以及工具 84）均显式配置 presence penalty：
+
+```bash
+export SA_GENERATION__PRESENCE_PENALTY=1.5
+```
+
+在所运行的 `.sh` 内修改该值；脚本内的显式 export 会覆盖调用者预先设置的同名环境变量。直接调用底层评测 CLI 时用 `--presence-penalty 1.5`。取值须为有限数且位于 `[-2, 2]`；0 关闭，正数抑制重复，负数鼓励重复。底层 CLI/API 默认仍为 0，便于兼容已有调用。评分和 Judge 参数不受此设置影响。
+
+vLLM、原生 Transformers 和 Beacon 采用相同作用域：每轮 assistant 生成重新计数，只对本轮已经生成过的 token 的 logit 减去该值，每个候选 token 只扣一次，不随出现次数累加；问题、历史轮次和本轮检索输入不计入。greedy 和 sample 都生效；惩罚在温度和 top-p 筛选之前执行。结果的 `generation_config` 记录 `presence_penalty` 和 `presence_scope=current_completion`。
+
+1.5 是抗复读实验起点，需用相同题集比较 0、0.5、1.0、1.5 的准确率、完成率和输出 token 数后选值。对比 Plain/Beacon/Baseline 时保持相同设置。新参数不会修复旧输出；更改后用新 `SA_RUN_NAME` 重跑生成，不能仅重跑评分，也不要混入旧参数生成的续跑结果。

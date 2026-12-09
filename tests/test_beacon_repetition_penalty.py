@@ -72,7 +72,8 @@ def test_model_generator_passes_beacon_penalty_and_records_scope():
             self.beacon_generate = Mock(return_value=torch.tensor([[2]]))
     model = Model()
     tokenizer = SimpleNamespace(decode=lambda ids, **kwargs: '<eos>')
-    generator = ModelGenerator(model, tokenizer, beacon=True, repetition_penalty=1.1)
+    generator = ModelGenerator(model, tokenizer, beacon=True, repetition_penalty=1.1, presence_penalty=1.5)
     generator({'input_ids': [5, 6], 'regions': [(1, 2)]}, 5)
     assert model.beacon_generate.call_args.kwargs['repetition_penalty'] == 1.1
+    assert model.beacon_generate.call_args.kwargs['presence_penalty'] == 1.5
     assert generator.metadata['repetition_scope'] == 'beacon_visible_tokens'

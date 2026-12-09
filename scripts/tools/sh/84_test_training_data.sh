@@ -52,6 +52,9 @@ export SA_GENERATION__TOOL_CALL_RETRIES=1
 export SA_GENERATION__DECODING=greedy
 # 重复惩罚，1.0 不施加额外惩罚。
 export SA_GENERATION__REPETITION_PENALTY=1.0
+
+# GENERATION.PRESENCE_PENALTY: current-completion token penalty [-2,2]; 0 disables.
+export SA_GENERATION__PRESENCE_PENALTY=1.5
 # 采样温度和 nucleus 概率阈值，只在 sample 模式使用。
 export SA_GENERATION__TEMPERATURE=1.0
 export SA_GENERATION__TOP_P=1.0

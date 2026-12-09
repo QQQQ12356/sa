@@ -26,7 +26,7 @@ def launcher_schema(method, benchmark="browsecomp-plus"):
                 "GENERATION__MAX_TOOL_TOKENS GENERATION__TOOL_COUNT GENERATION__TOOL_CALL_RETRIES "
                 "GENERATION__TOPK GENERATION__SNIPPET_TOKENS GENERATION__READ_TOKENS "
                 "GENERATION__GENERATION_SEED JUDGE__JUDGE_MAX_TOKENS JUDGE__JUDGE_ATTEMPTS"),
-        "float": ("GENERATION__TITLE_WEIGHT GENERATION__REPETITION_PENALTY "
+        "float": ("GENERATION__TITLE_WEIGHT GENERATION__REPETITION_PENALTY GENERATION__PRESENCE_PENALTY "
                   "GENERATION__TEMPERATURE GENERATION__TOP_P JUDGE__JUDGE_TIMEOUT"),
     }.items():
         schema.update({name: {"env": f"SA_{name}", "type": kind} for name in names.split()})

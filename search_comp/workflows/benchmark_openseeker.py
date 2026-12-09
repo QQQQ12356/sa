@@ -298,6 +298,7 @@ def run(args):
                                            preflight=not args.skip_judge_preflight),
                               tools=dict(policy=args.tool_policy, call_retries=args.tool_call_retries),
                               decoding=dict(mode=args.decoding, repetition_penalty=args.repetition_penalty,
+                                            presence_penalty=args.presence_penalty,
                                             temperature=args.temperature, top_p=args.top_p,
                                             generation_seed=args.generation_seed)), indent=2))
         return

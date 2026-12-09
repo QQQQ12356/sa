@@ -48,8 +48,8 @@ def test_multiturn_reuses_old_documents_and_matches_full_recompute(architecture,
     model = tiny_qwen3() if architecture == 'qwen3' else _tiny_model(position)
     model.beacon_config.beacon_pos = position
     model.beacon_config.beacon_information_mode = mode
-    cached = ModelGenerator(model, Tokenizer(), beacon=True, repetition_penalty=1.1)
-    full = ModelGenerator(model, Tokenizer(), beacon=True, repetition_penalty=1.1, reuse_beacon_cache=False)
+    cached = ModelGenerator(model, Tokenizer(), beacon=True, repetition_penalty=1.1, presence_penalty=1.5)
+    full = ModelGenerator(model, Tokenizer(), beacon=True, repetition_penalty=1.1, reuse_beacon_cache=False, presence_penalty=1.5)
     cached.start_question('Q')
     prompt = dict(input_ids=[10, 11, 20, 21, 22, 23, 30, 31], regions=[(2, 6)])
     # Treat assistant output as reserialized: this exercises the stable tool

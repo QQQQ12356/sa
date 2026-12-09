@@ -96,8 +96,8 @@ class PlainGenerationTests(unittest.TestCase):
         )
         model = Qwen3_5ForCausalLM(cfg).eval()
         tokenizer = Tokenizer()
-        cached = ModelGenerator(model, tokenizer, repetition_penalty=1.1)
-        full = ModelGenerator(model, tokenizer, repetition_penalty=1.1, reuse_plain_cache=False)
+        cached = ModelGenerator(model, tokenizer, repetition_penalty=1.1, presence_penalty=1.5)
+        full = ModelGenerator(model, tokenizer, repetition_penalty=1.1, reuse_plain_cache=False, presence_penalty=1.5)
         prefill_lengths = []
 
         def record_length(_model, _args, kwargs):

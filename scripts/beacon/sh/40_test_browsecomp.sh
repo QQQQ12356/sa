@@ -112,6 +112,9 @@ export SA_GENERATION__DECODING=greedy
 # GENERATION.REPETITION_PENALTY：重复惩罚，正有限值；1.0 不施加额外惩罚。
 export SA_GENERATION__REPETITION_PENALTY=1.0
 
+# GENERATION.PRESENCE_PENALTY: current-completion token penalty [-2,2]; 0 disables.
+export SA_GENERATION__PRESENCE_PENALTY=1.5
+
 # GENERATION.TEMPERATURE：sample 时的正温度；greedy 不采样。
 export SA_GENERATION__TEMPERATURE=1.0
 
