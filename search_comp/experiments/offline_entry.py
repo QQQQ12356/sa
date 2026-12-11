@@ -33,6 +33,8 @@ def launcher_schema(method, benchmark="browsecomp-plus"):
     method_fields = {"MODEL_PATH": "str"} if method == "baseline" else {
         "TRAINING_RUN": "str", "CHECKPOINT": "optional", "OVERLAP": "str", "OVERLAP_THRESHOLD": "float",
     }
+    if method == "beacon":
+        method_fields['GENERATION__BEACON_MODE'] = 'str'
     if method in {"baseline", "plain"}:
         method_fields.update(GENERATION__VLLM_URLS="str",
                              GENERATION__VLLM_CONCURRENCY="int", GENERATION__VLLM_TIMEOUT="float")

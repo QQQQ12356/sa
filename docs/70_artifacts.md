@@ -28,7 +28,11 @@ BrowseComp-Plus 同轮多调用的协议、计数、停止条件和兼容策略�
 
 89 旧轨迹兼容工具在输入目录旁生成新 PROFILE，保存 legacy_zero.json（原/新 SHA256、原因及每文件处理数量）和 legacy_error_assumption 行级标记；prepared 保留划分并重算可恢复的统计，旧摘要另存 original_error_buckets.json。89 不复制或修改采集数据库；采集输入仅生成供 39 使用的快照。操作及人工假设与真实计数的区别见 [26](26_trajectory_quality.md#221-89将旧-unknown-历史计数显式按-0-兼容)。
 
+Beacon 推理子模式记录在评测 `generation.beacon_mode` 和生成器元数据 `beacon_mode` 中，取值 immediate/delay；模型的 `beacon_config` 继续描述原有压缩表示。旧评测缺少该字段按 immediate 解释，续测不允许切换模式。delay 的输出轨迹来自原文临时分支，缓存检查点来自严格压缩后的重放分支；临时 KV/线性状态不归档、不跨题保留。逐轮耗时包含原文生成、压缩提交与输出重放，缓存 token 计数不包括额外重算。机制与参数统一见 [31 §5.2](31_beacon.md#52-beacon-子模式立即压缩与延迟一轮)。
+
 ## 1. 总体规则
+
+Beacon 训练子模式保存为 train.yaml 中的 `beacon.beacon_train_mode` 及模型/adapter 配置中的 `beacon_train_mode`，默认 immediate，延迟训练为 delay；训练摘要也记录此值。它与评测 `generation.beacon_mode` 独立，比较结果时同时核对训练与生成模式。训练/验证 loss 的 delay 执行语义见 [31 §5.3](31_beacon.md#53-delay-训练与验证损失)。
 
 所有新产物位于项目根目录 `artifacts/`，被版本控制忽略。相对路径以项目根解析；Linux 本地模型和已有数据可用绝对路径作为输入。原始外部输入只读取。
 

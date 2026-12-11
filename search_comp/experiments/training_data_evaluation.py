@@ -68,7 +68,7 @@ def evaluate_training_data(*, method, training_run, checkpoint, dataset_dir, spl
     configure(environment)
     if method not in {"plain", "beacon"} or split not in SPLIT_KEYS:
         raise ValueError("METHOD 须为 plain/beacon，SPLIT 须为 train/validation/test")
-    args = SimpleNamespace(**generation)
+    args = SimpleNamespace(**generation, kind=method)
     positive = ("max_context", "max_new_tokens", "max_turns", "max_tool_tokens",
                 "tool_count", "topk", "snippet_tokens", "read_tokens")
     if (any(getattr(args, name) < 1 for name in positive)
@@ -153,7 +153,8 @@ def training_data_prefix(directory, expected_parent, settings, total):
     adjustable = {"limit", "verify_index"}
     old, new = previous["generation"], settings["generation"]
     for key in sorted((old.keys() | new.keys()) - adjustable):
-        if old.get(key) != new.get(key):
+        default = 'immediate' if key == 'beacon_mode' else None
+        if old.get(key, default) != new.get(key, default):
             raise ValueError(f"续测生成配置与原测试不一致: {key}")
     count = read_json(directory / "summary.metrics.json")["count"]
     if not 0 < count < total:

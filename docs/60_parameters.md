@@ -120,6 +120,7 @@ BrowseComp-Plus SFT 默认 `SA_SYSTEM_PROMPT_MODE=by-shard`，`SA_MAIN_PROMPT_MO
 | max_turns | int；200 | 每题最多 assistant 生成轮数，包含思考与工具调用轮次；同轮 N 个调用只占 1 轮 |
 | tool_count | int；BCP=4096，HotpotQA=200 | 每题累计工具调用对象预算，不是每轮上限；同轮 N 个对象计 N 次，超预算整批拒绝。浏览器将 query 列表拆成多次 search；旧 search 协议的单个数组参数仍属于一次调用 |
 | decoding | str；sample | greedy 确定性解码或 sample 采样 |
+| beacon_mode | str；immediate | 仅 Beacon：immediate 在生成前压缩；delay 新正文先供一次 assistant completion 使用，再从旧状态提交 Beacon 并重放输出。SH 为 `SA_GENERATION__BEACON_MODE`，CLI 为 `--beacon-mode`。固定延迟一轮，不使用未来 query；需要题内缓存且 `beacon_preserve_native_linear_state=false`。不改变训练配置、ratio 或 observation_window。机制及成本见 [31 §5.2](31_beacon.md#52-beacon-子模式立即压缩与延迟一轮)。 |
 | repetition_penalty | float；1.0 | 正有限值，1.0 无额外惩罚；Beacon 对当前可见 token 应用惩罚 |
 | temperature | float；1.0 | sample 采样温度，须正且有限；greedy 忽略采样温度 |
 | top_p | float；1.0 | sample 的累积概率阈值，范围 (0,1] |
@@ -219,6 +220,7 @@ BrowseComp-Plus SFT 默认 `SA_SYSTEM_PROMPT_MODE=by-shard`，`SA_MAIN_PROMPT_MO
 | 字段 | 默认值 | 作用与修改提示 |
 |---|---|---|
 | enable_beacon | `true` | 启用 Beacon 模型配置；Beacon 路线保持 True。 |
+| beacon_train_mode | `'immediate'` | 带 labels 的训练/验证前向，immediate 或 delay。SH：`SA_BEACON__BEACON_TRAIN_MODE`。delay 原文 CE 一次、strict 压缩提交、真实 assistant token 重放；输出 KL 在压缩重放分支。要求启用 Beacon 且 preserve_native_linear_state=false。保存至检查点；生成模式仍由 GENERATION.beacon_mode 单独选择。详见 [31 §5.3](31_beacon.md#53-delay-训练与验证损失)。 |
 | beacon_window | `1024` | window 布局文档窗口 token 数 |
 | beacon_stride | `1024` | 兼容校验字段，当前推进按 window；不得大于 window |
 | beacon_window_enabled | `false` | configured/window 模式需 true；whole 使用 false |

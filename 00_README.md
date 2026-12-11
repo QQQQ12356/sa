@@ -18,6 +18,8 @@ HotpotQA 训练轨迹使用独立的 **42 → 43 → 44 → 45** 入口：复用
 
 Beacon 评测默认题内增量复用压缩记忆，避免每轮重新压缩旧工具正文；复用校验、自动回退与延迟检查见 [Beacon 增量推理](docs/31_beacon.md#51-增量推理与延迟检查)。
 
+Beacon 支持 `immediate`（默认立即压缩）与 `delay`（新增工具正文先供 assistant 生成一轮，再压缩并重放）两个推理子模式。编辑 Beacon 测试脚本的 `SA_GENERATION__BEACON_MODE`，无需重新训练。delay 不使用未来 query 引导，要求 strict 线性状态提交，并增加重建开销。机制、参数限制和实验口径集中见 [31 子模式说明](docs/31_beacon.md#52-beacon-子模式立即压缩与延迟一轮)；参数索引见 [60](docs/60_parameters.md)，结果归档见 [70](docs/70_artifacts.md)。
+
 Plain/Beacon 的 BrowseComp-Plus 浏览器实验使用 46，官方任务对齐实验使用 48，原始 SFT 协议实验使用 49；入口固定协议。BrowseComp-Plus SFT 主/辅助分片分别处理，见 [数据接入](docs/21_browsecomp_sft.md#主分片的官方任务对齐)。Baseline 对应增加 48 official、49 original、50 official-read、51 original-read 独立入口；配置与检查见 [32](docs/32_browsecomp_plus_vllm.md#6-baseline-独立协议测试)。
 
 Plain 与 baseline 的同题对照：用 `scripts/tools/sh/86_question_selection.sh` 导出实际选题清单，再在方法脚本设置 `SA_GENERATION__QUESTION_SELECTION`、`LIMIT=-1`。步骤见 [32 固定同题对照](docs/32_browsecomp_plus_vllm.md#7-从-plain-导出固定题目清单对齐-baseline)。
@@ -37,6 +39,8 @@ BrowseComp-Plus 的所有评测与轨迹收集路径均允许同轮多个工具�
 旧轨迹缺少历史计数而被归入 unknown 时，可显式运行 `scripts/tools/sh/89_assume_legacy_error_zero.sh`，在新副本中将三项未知历史计数按 0 兼容，并保留假设标记、文件指纹和原划分。不会修改原数据或自动影响未来采集。参数及三种输入阶段的后续操作见 [26 旧轨迹兼容](docs/26_trajectory_quality.md#221-89将旧-unknown-历史计数显式按-0-兼容)。
 
 ## 文档导航
+
+Beacon 训练也支持 delay：在 `scripts/beacon/sh/10_train_openseeker.sh` 或 `11_train_research.sh` 设置 `SA_BEACON__BEACON_TRAIN_MODE=delay`，使用 strict writer。训练/验证 loss 与生成评测分别配置；生成时仍设置 `SA_GENERATION__BEACON_MODE=delay`。原文 CE、可微压缩提交、无重复 CE 的重放、压缩后 KL 和梯度语义详见 [31 Delay 训练](docs/31_beacon.md#53-delay-训练与验证损失)。
 
 按用途保留以下核心文档，参数含义以参数手册与对应专题为准；每份 Bash 脚本列出该入口的实际默认值。
 

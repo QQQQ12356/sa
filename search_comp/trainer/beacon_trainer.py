@@ -424,6 +424,7 @@ def main_train(
         os.path.join(exp_dir, "train_summary.json"),
         {
             "total_steps": trainer.state.global_step,
+            "beacon_train_mode": beacon_cfg.beacon_train_mode,
             "elapsed_seconds": round(time.time() - t0, 3),
             "final_model_path": final_dir,
             "train_metrics": train_result.metrics,

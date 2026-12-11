@@ -46,6 +46,8 @@ export SA_GENERATION__MAX_NEW_TOKENS=8192
 export SA_GENERATION__MAX_TOOL_TOKENS=32768  # 仅旧 benchmark/training 协议生效。
 export SA_GENERATION__TOOL_COUNT=4096
 export SA_GENERATION__TOOL_CALL_RETRIES=1  # 仅旧 benchmark/training 协议生效。
+# Beacon 子模式：immediate 立即压缩；delay 原文生成一轮后压缩并重放。
+export SA_GENERATION__BEACON_MODE=immediate
 export SA_GENERATION__DECODING=sample
 export SA_GENERATION__REPETITION_PENALTY=1.0
 

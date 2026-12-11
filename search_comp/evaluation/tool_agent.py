@@ -106,6 +106,8 @@ class ReplayTools:
 
 
 def add_decoding_arguments(parser):
+    parser.add_argument('--beacon-mode', choices=['immediate', 'delay'], default='immediate',
+                        help='Beacon only: compress before generation or after one raw completion')
     parser.add_argument('--decoding', choices=['greedy', 'sample'], default='greedy')
     parser.add_argument('--repetition-penalty', type=float, default=1.0)
     parser.add_argument('--presence-penalty', type=float, default=0.0)
@@ -135,13 +137,28 @@ def decoding_options(args):
     if values['seed'] < 0 or values['seed'] > 2**31 - 1:
         raise ValueError('generation-seed must be between 0 and 2147483647')
     defaults = dict(decoding='greedy', repetition_penalty=1.0, presence_penalty=0.0, temperature=1.0, top_p=1.0, seed=42)
-    return {} if values == defaults else values
+    options = {} if values == defaults else values
+    mode = getattr(args, 'beacon_mode', 'immediate')
+    if mode not in {'immediate', 'delay'}:
+        raise ValueError('beacon-mode must be immediate or delay')
+    if mode == 'delay':
+        if getattr(args, 'kind', None) not in (None, 'beacon'):
+            raise ValueError('delay mode is only supported by Beacon')
+        options['beacon_mode'] = mode
+    return options
 
 
 class ModelGenerator:
     def __init__(self, model, tokenizer, beacon=False, decoding='greedy', repetition_penalty=1.0,
                  temperature=1.0, top_p=1.0, seed=42, reuse_plain_cache=True, reuse_beacon_cache=True,
-                 presence_penalty=0.0):
+                 presence_penalty=0.0, beacon_mode='immediate'):
+        if beacon_mode not in {'immediate', 'delay'}:
+            raise ValueError('beacon_mode must be immediate or delay')
+        if beacon_mode == 'delay' and (not beacon or not reuse_beacon_cache):
+            raise ValueError('delay requires Beacon with reuse_beacon_cache=True')
+        if beacon_mode == 'delay' and model.beacon_config.beacon_preserve_native_linear_state:
+            raise ValueError('delay requires beacon_preserve_native_linear_state=False')
+        self.beacon_mode = beacon_mode
         self.model, self.tokenizer, self.beacon = model, tokenizer, beacon
         self.reuse_plain_cache = reuse_plain_cache and not beacon
         self.plain_state = None
@@ -163,6 +180,7 @@ class ModelGenerator:
                              model_config_sha256=hashlib.sha256(
                                  json_text(config).encode()).hexdigest())
         if beacon:
+            self.metadata['beacon_mode'] = beacon_mode
             self.metadata['beacon_config'] = model.beacon_config.to_dict()
             self.metadata['beacon_cross_turn_cache'] = self.beacon_state is not None
         else:
@@ -217,6 +235,8 @@ class ModelGenerator:
                             if self.decoding == 'sample' else {})
                 cache_options = ({'generation_state': self.beacon_state}
                                  if self.beacon_state is not None else {})
+                if self.beacon_mode == 'delay':
+                    cache_options['beacon_mode'] = self.beacon_mode
                 if self.question_input_ids is not None:
                     cache_options['question_input_ids'] = torch.tensor([self.question_input_ids], device=ids.device)
                 try:

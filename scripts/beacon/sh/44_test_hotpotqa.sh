@@ -65,6 +65,8 @@ export SA_GENERATION__TOOL_COUNT=200
 export SA_GENERATION__TOOL_CALL_RETRIES=1
 
 # GENERATION.DECODING 可选 greedy 或 sample。
+# Beacon 子模式：immediate 立即压缩；delay 原文生成一轮后压缩并重放。
+export SA_GENERATION__BEACON_MODE=immediate
 export SA_GENERATION__DECODING=greedy
 
 # GENERATION.REPETITION_PENALTY：重复惩罚，正有限值；1.0 不施加额外惩罚。

@@ -44,6 +44,8 @@ bash scripts/plain/sh/47_run_hotpotqa.sh
 - **只评分**：把同方法已完成的 HotpotQA 测试根目录填入 `SA_EVALUATION_DIR`，执行 47 号脚本。只算官方指标时可关闭 vLLM，也无需 GPU。题目版本和题数从原测试记录读取。
 - **续测**：把已完成的测试根目录填入 `SA_RESUME_FROM`，清空 `SA_EVALUATION_DIR`，把 `LIMIT` 改为更大的累计题数。模型、题集和生成预算沿用原测试。[36 续测](36_browsecomp_plus_resume.md)
 
+Beacon 47 可设置 `SA_GENERATION__BEACON_MODE=delay`，默认 immediate；新工具正文保留原文完成一次 assistant 生成后，再 strict 提交 Beacon 并重放生成内容。无需重训，不改变 HotpotQA 的工具协议和预算。实现边界与额外成本见 [31 §5.2](31_beacon.md#52-beacon-子模式立即压缩与延迟一轮)。Baseline/Plain 不使用此参数；子模式对照使用不同 RUN_NAME，续测保持原模式。
+
 ## 3. 生成参数
 
 表中的生成字段在 Bash 中使用 `SA_GENERATION__` 前缀。其余顶层参数包括 `SA_BENCHMARK_DIR`（已准备的数据版本）、`SA_RUN_NAME`（新评测的标签）和第 2 节的运行模式。服务侧使用 `SA_VLLM_BIN`（可执行文件）、`SA_VLLM_TP`（单副本 GPU 数，默认 1）、`VLLM_GPU_MEMORY_UTILIZATION`（显存使用比例，默认 0.90）。如启用 `SA_VLLM_API_KEY`，两终端使用相同值。多副本时一端口一服务，用命令前的 `CUDA_VISIBLE_DEVICES` 分配显卡。

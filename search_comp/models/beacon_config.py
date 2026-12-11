@@ -49,6 +49,8 @@ class BeaconConfig:
 
     #: 是否启用 beacon 压缩机制（False 时退化为普通 causal LM）
     enable_beacon: bool = True
+    #: 带 labels 的训练/验证前向；推理仍由 GENERATION.beacon_mode 单独选择。
+    beacon_train_mode: str = "immediate"
     #: 滑动窗口大小（token 数）。文档区按此大小切分窗口
     beacon_window: int = 1024
     #: 窗口步长（token 数）。窗口无重叠，append 和 intersect 均按 window 分 chunk
@@ -148,6 +150,12 @@ class BeaconConfig:
 
     def __post_init__(self) -> None:
         """校验参数合法性。"""
+        if self.beacon_train_mode not in {"immediate", "delay"}:
+            raise ValueError("beacon_train_mode 必须为 immediate 或 delay")
+        if self.beacon_train_mode == "delay" and (
+            not self.enable_beacon or self.beacon_preserve_native_linear_state
+        ):
+            raise ValueError("delay 训练要求启用 Beacon 且 beacon_preserve_native_linear_state=False")
         if self.beacon_compression_mode not in ("fixed", "random"):
             raise ValueError("beacon_compression_mode 必须为 fixed 或 random")
         ratios = self.beacon_compression_ratios
@@ -305,6 +313,7 @@ class BeaconConfig:
             f"训练候选={self.beacon_compression_ratios}；验证/生成ratio={self.beacon_ratio}；"
             if self.beacon_compression_mode == "random" else "compression_mode=fixed；"
         )
+        compression = f"train_mode={self.beacon_train_mode}；" + compression
         if self.beacon_information_mode == "whole":
             loss = self.beacon_information_loss is not False and self.beacon_continuation_loss_weight > 0
             return (compression + f"每个 <information> 整段一次前向；pos={self.beacon_pos}；"

@@ -4,11 +4,15 @@ Baseline 通过 `SA_MODEL_PATH` 指向下载的原始 Qwen3.5-4B。Plain 和 Bea
 
 要评测已保存的周期权重，将 `SA_CHECKPOINT` 改为 `checkpoint-200`，也可填该训练实验 `models/model/checkpoint-200` 的完整路径。训练仍在运行或任务失败时可用已完整保存的检查点。确认该目录在评测期间会被保留。
 
+Beacon 的 immediate/delay 是评测推理子模式，由 `SA_GENERATION__BEACON_MODE` 选择，可使用同一最终权重或周期 adapter，不需要另建 delay 训练检查点。delay 要求检查点 `beacon_preserve_native_linear_state=false`；不满足时会报错，不自动改写模型配置。两种模式使用独立 RUN_NAME，机制、开销与对照口径见 [31 §5.2](31_beacon.md#52-beacon-子模式立即压缩与延迟一轮)。
+
 | 权重类型 | Plain | Beacon |
 |---|---|---|
 | 全量权重 | vLLM 读取原目录，包含 config 与完整权重或分片 | 原生加载器读取模型参数和 Beacon 配置 |
 | 最终 LoRA | 训练自动合并，测试读取 `final_model_path` | 训练流程保存 Beacon 权重和配套配置 |
 | 周期 LoRA | 先生成同级的 `checkpoint-200_merged`，再设置原步数 `checkpoint-200` | 直接加载 adapter 和对应的 `beacon_state.pt` |
+
+Delay 训练的权重和 adapter 仍使用上述同一目录规范，`beacon_train_mode=delay` 随 Beacon config 保存；不新增权重格式。加载这类权重后，带 labels 的验证前向使用 delay；生成子模式仍以测试脚本配置为准，不自动继承训练模式。训练设置和监督语义见 [31 §5.3](31_beacon.md#53-delay-训练与验证损失)。
 
 用 cu126 环境合并 Plain 的周期 adapter。将环境变量 `TRAINING_RUN` 和 `MODEL_PATH` 改为实际实验目录和训练基座路径。
 

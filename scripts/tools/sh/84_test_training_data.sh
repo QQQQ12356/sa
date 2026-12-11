@@ -49,6 +49,8 @@ export SA_GENERATION__TOOL_COUNT=20
 # 遇到非法调用格式时允许模型修正的次数；0 表示立即停止。
 export SA_GENERATION__TOOL_CALL_RETRIES=1
 # 解码模式可选 greedy 或 sample。
+# Beacon 子模式；Plain 必须为 immediate。说明见 docs/31_beacon.md 的 5.2。
+export SA_GENERATION__BEACON_MODE=immediate
 export SA_GENERATION__DECODING=greedy
 # 重复惩罚，1.0 不施加额外惩罚。
 export SA_GENERATION__REPETITION_PENALTY=1.0

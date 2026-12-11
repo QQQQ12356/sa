@@ -61,6 +61,7 @@ export SA_GENERATION__LIMIT=10
 | `SA_GENERATION__TOOL_COUNT` | `20` | 单题累计调用对象数；同轮 N 个调用计 N 次。单个 search 携带 query 数组仍计一次；协议与停止边界见 [24 工具调用](24_browsecomp_tool_calls.md)。 |
 | `SA_GENERATION__TOOL_CALL_RETRIES` | `1` | 非法调用格式的修正次数，可设 0。 |
 | `SA_GENERATION__DECODING` | `greedy` | Plain 和 Beacon 都支持 `greedy` 与 `sample`。 |
+| `SA_GENERATION__BEACON_MODE` | `immediate` | Beacon 可选 delay：新观测原文生成一次后压缩并重放，要求 strict 线性状态；Plain 必须为 immediate。该入口是生成式评测，不会把训练 forward 改成延迟。详细说明见 [31 §5.2](31_beacon.md#52-beacon-子模式立即压缩与延迟一轮)。 |
 | `SA_GENERATION__REPETITION_PENALTY` | `1.0` | 正有限值，1.0 表示无额外重复惩罚。 |
 | `SA_GENERATION__TEMPERATURE` | `1.0` | `sample` 模式的温度，使用正有限值。 |
 | `SA_GENERATION__TOP_P` | `1.0` | `sample` 模式的 nucleus 阈值，范围 `(0,1]`。 |

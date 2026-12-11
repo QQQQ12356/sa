@@ -25,7 +25,7 @@ HotpotQA 的独立数据准备、生成和评分见 [37 HotpotQA vLLM](37_hotpot
 
 Beacon 在 `scripts/beacon/sh/46_run_browsecomp_plus.sh` 填写 `SA_TRAINING_RUN` 和可选 `SA_CHECKPOINT`，默认 `PROMPT_PROFILE=qwen-native`。直接执行该脚本，无需服务终端。`NUM_WORKERS=1` 表示一个本地模型副本；多副本需要足够的可见 GPU。fast tokenizer 的 offset mapping 用于定位工具正文，模板对工具正文做非原样转换时会报错，避免压缩错误区间。
 
-Beacon 默认在题内增量复用全注意力 K/V 与线性压缩状态，只前向新增后缀；工具调用重渲染时优先回退至已压缩正文的检查点。token 前缀或压缩区间不匹配则自动重算。原生浏览器的 `turn_stats` 同时记录完整 `input_tokens` 和实际 `cached_input_tokens`；两者之差才是本轮模型预填充的输入量。缓存边界、方法语义和延迟对照见 [31 增量推理](31_beacon.md#51-增量推理与延迟检查)。
+Beacon 默认在题内增量复用全注意力 K/V 与线性压缩状态，只前向新增后缀；工具调用重渲染时优先回退至已压缩正文的检查点。token 前缀或压缩区间不匹配则自动重算。原生浏览器的 `turn_stats` 同时记录完整 `input_tokens` 和实际 `cached_input_tokens`；两者之差表示本轮未缓存的原始提示词长度；delay 另有提交和重放计算。缓存边界、方法语义和延迟对照见 [31 增量推理](31_beacon.md#51-增量推理与延迟检查)。
 
 ```bash
 bash scripts/beacon/sh/46_run_browsecomp_plus.sh
@@ -53,6 +53,8 @@ bash scripts/plain/sh/46_run_browsecomp_plus.sh
 ```
 
 多副本时，在脚本的 `SA_GENERATION__VLLM_URLS` 中列出本机端口，例如 `http://127.0.0.1:8010/v1,http://127.0.0.1:8011/v1`，为每个端口分别运行 `serve PORT`，通过命令前的 `CUDA_VISIBLE_DEVICES=...` 指定各自 GPU。服务模型名和权重路径会在生成前核验。一个副本使用多张卡时传入 `SA_VLLM_TP` 及足够的可见卡。服务和 dense 查询编码可放在不同 GPU。
+
+Beacon 推理子模式在 46/48/49 的同一入口中通过 `SA_GENERATION__BEACON_MODE=immediate|delay` 选择，默认 immediate。delay 让本轮新增正文参与一次完整生成后再压缩，使用现有权重，要求 strict 线性状态，并包含提交及重放成本；机制与限制集中见 [31 §5.2](31_beacon.md#52-beacon-子模式立即压缩与延迟一轮)。两种子模式使用独立 RUN_NAME，续测不能切换模式。delay 下输入长度减缓存长度不能代表全部前向计算量。
 
 ## 3. 参数
 

@@ -75,11 +75,13 @@ class BeaconMemory:
         return self._pos >= self._seq_len
 
     def fork(self):
-        """Snapshot inference state without copying the full attention history.
+        """Snapshot persistent state without copying full attention history.
 
         Full-attention K/V are immutable and replaced by concatenation. Linear
         kernels may update their input state, so only those small tensors need
         independent storage at a checkpoint.
+        Clones preserve autograd for delay training; branch loss lists are
+        copied separately by the training scheduler.
         """
         memory = copy(self)
         memory._cache = list(self._cache)
@@ -648,12 +650,11 @@ class BeaconCausalLMMixin:
                 self._mem._distill_positions = positions
                 self._mem._teacher_logits = teacher_logits.detach().to(input_ids.device)
 
-        last_logits = None
-        while not self._mem.finish:
-            win_ids, win_labels, attn_mask, position_embeddings, past = self._mem.step()
-            new_past, _logits = self._native_forward(win_ids, win_labels, attn_mask, position_embeddings, past)
-            last_logits = _logits
-            self._mem.update_memory(new_past)
+        if labels is not None and self.beacon_config.beacon_train_mode == "delay":
+            from .beacon_delay import forward_delayed
+            last_logits = forward_delayed(self, regions)
+        else:
+            last_logits = self._run_beacon_windows()
 
         ce_loss = self._mem.output()
         readout = None
@@ -710,6 +711,15 @@ class BeaconCausalLMMixin:
         }
         self._last_loss_parts = {name: value.detach() for name, value in loss_parts.items()}
         return loss, last_logits
+
+    def _run_beacon_windows(self):
+        """Execute the current memory plan, retaining its differentiable losses."""
+        last_logits = None
+        while not self._mem.finish:
+            window = self._mem.step()
+            new_past, last_logits = self._native_forward(*window)
+            self._mem.update_memory(new_past)
+        return last_logits
 
     def _mem_full_cache_past(self):
         """构造 decode 用的 full-attn 层 past 4 元组列表。"""
@@ -817,7 +827,7 @@ class BeaconCausalLMMixin:
                         do_sample=False, temperature=1.0, top_p=1.0,
                         eos_token_ids=None, stop_texts=None, tokenizer=None,
                         reuse_cache=False, question_input_ids=None, repetition_penalty=1.0,
-                        generation_state=None, presence_penalty=0.0):
+                        generation_state=None, presence_penalty=0.0, beacon_mode="immediate"):
         """Beacon 模式生成：先编码上下文为 beacon K/V，再自回归生成答案。
 
         ``regions`` 指定
@@ -825,11 +835,20 @@ class BeaconCausalLMMixin:
         ``reuse_cache=True`` 时只传入新增输入和相对压缩区，接续已有缓存生成。
         默认在返回前提交全部输出 token。评测器传入 ``generation_state`` 时，
         保存压缩边界及精确前缀，并把最后一个尚未前向的输出 token 留给下一轮处理。
+        ``beacon_mode='delay'`` 让新增正文先参与一次原文生成，然后提交原有
+        Beacon 压缩表示并重放输出；需要已 prepare 的 generation_state。
         """
         if regions is None and compress_start is not None and compress_end is not None:
             regions = [(int(compress_start), int(compress_end))]
         if regions is None:
             raise ValueError("必须提供 regions 或 compress_start/compress_end")
+        if beacon_mode not in {"immediate", "delay"}:
+            raise ValueError("beacon_mode 必须为 immediate 或 delay")
+        if beacon_mode == "delay":
+            if generation_state is None:
+                raise ValueError("delay 模式需要 generation_state，以识别本轮新增正文")
+            if self.beacon_config.beacon_preserve_native_linear_state:
+                raise ValueError("delay 模式要求 beacon_preserve_native_linear_state=False")
         if not math.isfinite(repetition_penalty) or repetition_penalty <= 0:
             raise ValueError("repetition_penalty 必须为有限正数")
 
@@ -839,6 +858,13 @@ class BeaconCausalLMMixin:
         self.eval()
         try:
             with torch.no_grad():
+                if beacon_mode == "delay" and generation_state.delay_regions:
+                    from .beacon_delay import generate_delayed
+                    return generate_delayed(
+                        self, input_ids, regions, max_new_tokens, do_sample, temperature,
+                        top_p, eos_token_ids, stop_texts, tokenizer, reuse_cache,
+                        question_input_ids, repetition_penalty, generation_state, presence_penalty,
+                    )
                 return self._beacon_generate_loop(
                     input_ids, regions, max_new_tokens, do_sample, temperature, top_p,
                     eos_token_ids, stop_texts, tokenizer, reuse_cache, question_input_ids,

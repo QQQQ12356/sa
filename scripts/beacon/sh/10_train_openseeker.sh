@@ -129,6 +129,8 @@ export SA_TRAINING__PER_DEVICE_BATCH_SIZE=1
 export SA_TRAINING__LOG_FREQ_STEPS=5
 
 # BEACON.ENABLE_BEACON：启用 Beacon 模型配置；Beacon 路线保持 true。
+# 带 labels 的训练/验证前向：immediate 或 delay；推理模式在评测脚本单独选择。
+export SA_BEACON__BEACON_TRAIN_MODE=immediate
 export SA_BEACON__ENABLE_BEACON=true
 
 # BEACON.BEACON_WINDOW：window 布局文档窗口 token 数

@@ -27,7 +27,7 @@ def online_options(benchmark_dir, **values):
                    judge_enable_thinking=False, skip_judge_preflight=False, limit=-1,
                    max_tokens=8192, tool_count=200, max_context=131072, max_turns=200,
                    tool_policy="stable", tool_call_retries=1, max_tool_tokens=32768,
-                   decoding="greedy", repetition_penalty=1.0, presence_penalty=0.0, temperature=1.0, top_p=1.0,
+                   beacon_mode="immediate", decoding="greedy", repetition_penalty=1.0, presence_penalty=0.0, temperature=1.0, top_p=1.0,
                    generation_seed=42, dry_run=False)
     options.update(values)
     return SimpleNamespace(**options)
@@ -47,7 +47,7 @@ def offline_options(benchmark, benchmark_dir, **values):
                    max_tool_tokens=32768, judge_model=None, llm_judge=False, retrieval_only=False,
                    judge_max_tokens=4096, judge_max_context=32768, judge_temperature=0,
                    judge_attempts=3, judge_enable_thinking=False, skip_judge_preflight=False,
-                   judge_top_p=0.8, judge_top_k=20, seed=42, decoding="greedy",
+                   judge_top_p=0.8, judge_top_k=20, seed=42, beacon_mode="immediate", decoding="greedy",
                    repetition_penalty=1.0, presence_penalty=0.0, temperature=1.0, top_p=1.0, generation_seed=42,
                    dry_run=False)
     options.update(values)
@@ -391,6 +391,9 @@ def run_offline_benchmark(*, method, benchmark, benchmark_dir, training_run=None
         raise ValueError("unsupported offline benchmark")
     if method not in {"baseline", "plain", "beacon"}:
         raise ValueError("method must be baseline, plain or beacon")
+    mode = generation.get('beacon_mode', 'immediate')
+    if mode not in {'immediate', 'delay'} or (mode == 'delay' and method != 'beacon'):
+        raise ValueError('beacon_mode must be immediate, or delay for Beacon only')
     if evaluation_dir or score_after_generation:
         if benchmark == "browsecomp-plus":
             judge = _browsecomp_plus_judge_options(judge)
