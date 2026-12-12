@@ -114,6 +114,37 @@ def test_pinned_assets_selection_and_tamper_checks(environment, tmp_path):
         pipeline.load_questions(directory, manifest)
 
 
+def test_extensionless_hub_blob_prepares_and_indexes(environment, tmp_path):
+    dataset, root = environment
+    destination = tmp_path / 'blob-environment'
+    shutil.copytree(root / 'raw', destination / 'raw')
+    manifest = read_json(destination / 'raw/corpus.manifest.json')
+    item = manifest['files'][CORPUS_FILE]
+    blob = tmp_path / 'hub/blobs' / item['sha256']
+    blob.parent.mkdir(parents=True)
+    shutil.copyfile(item['path'], blob)
+    item['path'] = str(blob.resolve())
+    write_json(destination / 'raw/corpus.manifest.json', manifest)
+    assert not blob.suffix and zipfile.is_zipfile(blob)
+    prepared = qa.prepare_environment(destination, dataset, require_associations=True)
+    assert prepared['documents'] == 1
+    assert next(records(destination / 'prepared/corpus.jsonl'))['text'] == 'Paris is the capital of France.'
+    build_index(destination)
+    assert qa.verify_environment_index(destination, dataset)['count'] == 1
+
+
+@pytest.mark.parametrize('name,body,message', [
+    ('hash-without-suffix', b'PK\x03\x04truncated', 'invalid or incomplete corpus ZIP'),
+    ('corpus.zip', b'not a ZIP', 'invalid or incomplete corpus ZIP'),
+    ('binary-blob', b'\xff\xfe\x00\x00', 'neither a valid ZIP nor UTF-8 text'),
+])
+def test_invalid_binary_corpus_has_actionable_error(tmp_path, name, body, message):
+    filename = tmp_path / name
+    filename.write_bytes(body)
+    with pytest.raises(ValueError, match=message):
+        list(qa.corpus_records(filename))
+
+
 def test_compatible_index_transfer_requires_matching_settings(environment, tmp_path, monkeypatch):
     dataset, root = environment
     destination = tmp_path / 'transfer'

@@ -148,7 +148,9 @@ def verify_download(root, dataset, role):
 
 def corpus_records(filename):
     filename = Path(filename)
-    if filename.suffix == '.zip':
+    # Hub snapshot symlinks resolve to extensionless blobs. Detect the archive
+    # itself: its filename is not a reliable description of its contents.
+    if zipfile.is_zipfile(filename):
         with zipfile.ZipFile(filename) as archive:
             members = sorted(n for n in archive.namelist() if n.endswith('.jsonl'))
             if not members:
@@ -158,7 +160,15 @@ def corpus_records(filename):
                 with archive.open(name) as stream, io.TextIOWrapper(stream, encoding='utf-8') as text:
                     yield from iter_jsonl(text)
     else:
-        yield from records(filename)
+        with filename.open('rb') as stream:
+            signature = stream.read(4)
+        if filename.suffix.lower() == '.zip' or signature.startswith(b'PK'):
+            raise ValueError(f'invalid or incomplete corpus ZIP: {filename}; verify the downloaded checksum')
+        try:
+            yield from records(filename)
+        except UnicodeDecodeError as error:
+            raise ValueError(f'corpus is neither a valid ZIP nor UTF-8 text: {filename}; '
+                             'check raw/corpus.manifest.json and the downloaded checksum') from error
 
 
 def document(raw):

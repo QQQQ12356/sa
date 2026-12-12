@@ -150,6 +150,8 @@ export SA_VERSION=wiki18_v1
 
 加速取决于服务端限流、集群出口与网络条件，不承诺固定倍率。aria2/curl 不需要 GPU，也不经过 hf-xet；00_assets 已通过统一下载配置默认使用 auto；需要 SDK 原生下载时显式设 SA_DOWNLOAD_ENGINE=hub 或 xet。原始 NQ 的 294 个分片不使用此专用入口。
 
+共享 wiki 的 ZIP 按文件内容识别，支持 Hugging Face snapshots 软链接解析后没有 `.zip` 后缀的 `blobs/<hash>` 缓存。不要重命名 Hub blob 或修改 manifest 来补后缀。若旧代码在 prepare 报 UTF-8 解码错误，先更新代码，再检查原文件是否为有效 ZIP；有效时可保留下载资源、直接重跑 prepare。ZIP 不完整或校验值不符时再处理损坏文件，不使用 errors=ignore 跳过字节。
+
 ### 选题与关联保护
 
 01_questions 在 LIMIT/shuffle 前保护全部 dev/test，去除 train 重复题；额外 PROTECTED_QUESTIONS 可提供其他基准 JSONL。SELECTION=original/shuffle，SEED 固定打乱，选题 LIMIT=0 全部。采集前复核所选记录确为当前快照的原 train 成员。索引只含标题/正文，不含答案、metadata、支持事实或分解。
