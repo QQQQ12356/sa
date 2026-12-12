@@ -117,7 +117,7 @@ NQ 的默认 SH 路径现为 `artifacts/benchmarks/nq/flashrag_v1`；这只是�
 
 ### 共享 wiki 与本地资源
 
-前四套 QA 保留 `CORPUS_SOURCE=wiki18_100w`：下载固定 FlashRAG 快照中的 `retrieval-corpus/wiki18_100w.zip`。这是所有数据集可共用的上游文件；保持原 100 词 passage 和 ID，忽略官方切分参数，CORPUS_REVISION 留空；CORPUS_PATH 可留空按统一下载模式处理，也可填下述独立下载脚本生成的完整 ZIP。各数据集的 prepared 和索引仍单独校验。新实验可用 `VERSION=wiki18_v1`，并同步修改 01–04、训练/评测的目录和 PROFILE。已有 `flashrag_v1` 继续配原索引使用，不在原目录切换语料。
+前四套 QA 保留 `CORPUS_SOURCE=wiki18_100w`：下载固定 FlashRAG 快照中的 `retrieval-corpus/wiki18_100w.zip`。这是所有数据集可共用的上游文件；保持原 100 词 passage 和 ID，忽略官方切分参数，CORPUS_REVISION 留空；CORPUS_PATH 可留空按统一下载模式处理，也可填下述独立下载脚本生成的完整 ZIP。各数据集的 prepared 和索引仍单独校验。新实验可用 `VERSION=wiki18_v1`，并同步修改 01–04、训练/评测的目录和 PROFILE。已有 `flashrag_v1` 继续配原索引使用，不在原目录切换语料。新建 NQ wiki18 环境另外保存段落连续分组和位置，启用前后各一段的读取窗口；旧环境不自动升级，迁移步骤见 [NQ 相邻段落读取](datasets/nq.md#100-词检索与相邻段落读取)。
 
 `CORPUS_SOURCE=official` 时可设 `CORPUS_PATH=/绝对路径/资源` 导入官方格式文件，适合已有下载或网络受限环境。各文件按 SHA256 固定，本地导入始终标记为显式本地资源，不自动声明完整。NQ 支持官方格式 JSONL/JSONL.GZ/Parquet 目录，其他格式见各数据集说明。`CORPUS_REVISION` 仅用于 NQ 官方 Hub 快照，与问答 REVISION 独立；本地导入和其他官方 URL 资源留空。已有目录切换来源、revision 或本地路径须新 VERSION。
 

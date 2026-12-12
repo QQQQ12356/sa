@@ -69,6 +69,12 @@ def build_index(root, title_weight=1.0):
     root = Path(root)
     prepared = root / "prepared"
     manifest = json.loads((prepared / "manifest.json").read_text())
+    context_policy = manifest.get('reading_context')
+    if context_policy is not None:
+        from .passage_context import POLICY
+        if (context_policy != POLICY or manifest.get('benchmark') != 'nq'
+                or manifest.get('corpus_source', 'wiki18_100w') != 'wiki18_100w'):
+            raise ValueError('unsupported reading context provenance')
     documents_only = (manifest["canonical_corpus"] and
                       bool(manifest.get("assets", {}).get("bm25_files")))
     if documents_only:
@@ -91,17 +97,30 @@ def build_index(root, title_weight=1.0):
             PRAGMA journal_mode=DELETE;
             PRAGMA cache_size=-65536;
             CREATE TABLE documents(rowid INTEGER PRIMARY KEY, docid TEXT UNIQUE NOT NULL,
-                title TEXT NOT NULL, text TEXT NOT NULL, source_url TEXT, sentences TEXT);
+                title TEXT NOT NULL, text TEXT NOT NULL, source_url TEXT, sentences TEXT,
+                article_id TEXT, passage_position INTEGER);
             CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);
         """)
         if not documents_only:
             connection.execute("""CREATE VIRTUAL TABLE corpus_fts USING fts5(title, text, content='documents',
                 content_rowid='rowid', tokenize='unicode61 remove_diacritics 2')""")
+        previous_context = None
         with corpus.open(encoding="utf-8") as source:
             for line in source:
                 row = json.loads(line)
-                cursor = connection.execute("INSERT INTO documents(docid,title,text,source_url,sentences) VALUES(?,?,?,?,?)",
-                    (row["id"], row["title"], row["text"], row["source_url"], json.dumps(row["sentences"], ensure_ascii=False)))
+                context = row.get('passage_context') if context_policy else None
+                if context_policy:
+                    if (not isinstance(context, dict) or set(context) != {'article_id', 'position'}
+                            or not isinstance(context['article_id'], str) or not context['article_id']
+                            or type(context['position']) is not int or context['position'] < 0):
+                        raise ValueError('missing or invalid passage context')
+                    if context['position']:
+                        if previous_context != (context['article_id'], context['position'] - 1, row['title']):
+                            raise ValueError('passage context is not contiguous in corpus order')
+                    previous_context = (context['article_id'], context['position'], row['title'])
+                cursor = connection.execute("INSERT INTO documents(docid,title,text,source_url,sentences,article_id,passage_position) VALUES(?,?,?,?,?,?,?)",
+                    (row["id"], row["title"], row["text"], row["source_url"], json.dumps(row["sentences"], ensure_ascii=False),
+                     context['article_id'] if context else None, context['position'] if context else None))
                 if not documents_only:
                     connection.execute("INSERT INTO corpus_fts(rowid,title,text) VALUES(?,?,?)",
                                        (cursor.lastrowid, row["title"], row["text"]))
@@ -125,12 +144,16 @@ def build_index(root, title_weight=1.0):
             if missing_relevant and manifest["canonical_corpus"]:
                 raise ValueError("official corpus is missing qrel documents")
         connection.execute("CREATE INDEX document_urls ON documents(source_url)")
+        if context_policy:
+            connection.execute('CREATE UNIQUE INDEX passage_positions ON documents(article_id,passage_position)')
         if not documents_only:
             connection.execute("INSERT INTO corpus_fts(corpus_fts) VALUES('optimize')")
         record = dict(version=CORPUS_VERSION if documents_only else VERSION,
                       benchmark=manifest["benchmark"], count=count,
                       corpus_sha256=manifest["corpus_sha256"], sqlite_version=sqlite3.sqlite_version,
                       missing_relevant_documents=len(missing_relevant), seconds=time.monotonic() - start)
+        if context_policy:
+            record['reading_context'] = context_policy
         if not documents_only:
             record.update(title_weight=title_weight, text_weight=1.0, k1=1.2, b=0.75,
                           tokenizer="unicode61 remove_diacritics 2")
@@ -177,12 +200,16 @@ class LocalIndex:
                 raise FileNotFoundError(f"SQLite document store manifest is missing: {sidecar_path}") from error
             if self.manifest["version"] not in {VERSION, CORPUS_VERSION}:
                 raise ValueError("unsupported index version")
-            for name in ("version", "benchmark", "count", "corpus_sha256", "title_weight"):
+            for name in ("version", "benchmark", "count", "corpus_sha256", "title_weight", 'reading_context'):
                 if self.manifest.get(name) != sidecar.get(name):
                     raise ValueError(f"index manifest differs: {name}")
             if verify and digest(self.path) != sidecar["index_sha256"]:
                 raise ValueError("index checksum changed")
             self.manifest["index_sha256"] = sidecar["index_sha256"]
+            if self.manifest.get('reading_context') is not None:
+                from .passage_context import POLICY
+                if self.manifest['reading_context'] != POLICY or self.manifest['benchmark'] != 'nq':
+                    raise ValueError('unsupported reading context provenance')
         except BaseException:
             self.connection.close()
             raise
@@ -229,6 +256,20 @@ class LocalIndex:
         if result is None:
             raise ValueError(f"document not found: {docid}")
         return self._document(result)
+
+    def get_context(self, docid):
+        """Expand only explicit same-article positions; old indexes stay single-passage."""
+        anchor = self.get(docid)
+        policy = self.manifest.get('reading_context')
+        if policy is None:
+            return [anchor]
+        article, position = anchor.get('article_id'), anchor.get('passage_position')
+        if article is None or position is None:
+            raise ValueError('missing indexed passage context')
+        rows = self.connection.execute('''SELECT * FROM documents
+            WHERE article_id=? AND passage_position BETWEEN ? AND ? ORDER BY passage_position''',
+            (article, max(0, position - policy['before']), position + policy['after']))
+        return [self._document(row) for row in rows]
 
     def get_url(self, url):
         result = self.connection.execute(

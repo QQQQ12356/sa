@@ -95,6 +95,8 @@ def verify_sqlite(args, manifest):
     with index:
         if index.manifest["benchmark"] != args.benchmark or index.manifest["corpus_sha256"] != manifest["corpus_sha256"]:
             raise ValueError("index and dataset have different corpus/benchmark provenance")
+        if index.manifest.get('reading_context') != manifest.get('reading_context'):
+            raise ValueError('index and dataset have different reading context provenance')
         return index.manifest
 
 

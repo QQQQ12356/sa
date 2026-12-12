@@ -185,6 +185,30 @@ def document(raw):
                 text=required_text(text, 'text'), source_url='', sentences=[])
 
 
+def wiki18_documents(filename, *, reading_context=False):
+    """Record conservative article runs in source order, never retrieval order.
+
+    Preserve raw titles for grouping: display-title quote trimming can otherwise
+    merge distinct titles. Gaps, title changes and reordered IDs start new runs.
+    """
+    previous_title, previous_id, article_id, position = None, None, None, 0
+    for raw in corpus_records(filename):
+        doc = document(raw)
+        if reading_context:
+            raw_title = raw['contents'].partition('\n')[0] if 'contents' in raw else raw['title']
+            docid = doc['id']
+            if not docid.isascii() or not docid.isdigit():
+                raise ValueError('wiki18 reading context requires numeric source passage IDs')
+            number = int(docid)
+            if raw_title == previous_title and previous_id is not None and number == previous_id + 1:
+                position += 1
+            else:
+                article_id, position = f'wiki18:{docid}', 0
+            doc['passage_context'] = dict(article_id=article_id, position=position)
+            previous_title, previous_id = raw_title, number
+        yield doc
+
+
 def write_rows(filename, rows):
     with Path(filename).open('x', encoding='utf-8') as target:
         for row in rows:
@@ -243,7 +267,7 @@ def prepare_environment(root, dataset, corpus_limit=0, *, require_associations=F
             corpus_rows = chunk_documents(documents(resource, dataset), corpus_chunk_words)
         else:
             corpus_chunk_words = 0  # Preserve the shared corpus's original passage IDs.
-            corpus_rows = (document(raw) for raw in corpus_records(corpus['files'][CORPUS_FILE]['path']))
+            corpus_rows = wiki18_documents(corpus['files'][CORPUS_FILE]['path'], reading_context=dataset == 'nq')
         dedup = stage / 'corpus-dedup.sqlite'
         duplicates = 0
         with closing(corpus_rows), closing(sqlite3.connect(dedup)) as seen_docs, (stage / 'corpus.jsonl').open('x', encoding='utf-8') as target:
@@ -301,6 +325,9 @@ def prepare_environment(root, dataset, corpus_limit=0, *, require_associations=F
         if guard:
             dump(stage / 'associations.json', guard)
             manifest['association_guard_sha256'] = digest(stage / 'associations.json')
+        if dataset == 'nq' and corpus_source == 'wiki18_100w':
+            from .passage_context import POLICY
+            manifest['reading_context'] = dict(POLICY)
         dump(stage / 'manifest.json', manifest)
         stage.rename(output)
     return manifest
@@ -336,6 +363,7 @@ def verify_environment_index(root, dataset, title_weight=None):
         if (index.manifest.get('benchmark') != dataset or index.manifest.get('version') != VERSION or
                 index.manifest.get('corpus_sha256') != manifest['corpus_sha256'] or
                 index.manifest.get('count') != manifest['documents'] or
+                index.manifest.get('reading_context') != manifest.get('reading_context') or
                 title_weight is not None and index.manifest.get('title_weight') != title_weight):
             raise ValueError('QA index/corpus/settings mismatch')
         return index.manifest
@@ -359,6 +387,7 @@ def download_index(root, dataset, repo, revision=None, title_weight=None):
             if (index.manifest.get('benchmark') != dataset or index.manifest.get('version') != VERSION or
                     index.manifest.get('corpus_sha256') != manifest['corpus_sha256'] or
                     index.manifest.get('count') != manifest['documents'] or
+                    index.manifest.get('reading_context') != manifest.get('reading_context') or
                     title_weight is not None and index.manifest.get('title_weight') != title_weight):
                 raise ValueError('downloaded QA index does not match corpus')
         for name in ('index.sqlite', 'index.manifest.json'):

@@ -158,6 +158,12 @@ class OfficialLocalTools(OriginalLocalTools):
     def get_document(self, docid):
         if not self.allow_visit:
             raise ValueError('get_document disabled in official search-only profile')
+        documents = getattr(self.index, 'documents', self.index)
+        if getattr(documents, 'manifest', {}).get('reading_context'):
+            from .passage_context import context_response
+            passages = documents.get_context(str(docid))
+            self.visited.update(p['docid'] for p in passages)
+            return context_response(docid, passages)
         document = self.index.get(str(docid))
         self.visited.add(str(docid))
         return dict(docid=str(docid), text=document.get('raw_text', document['text']))

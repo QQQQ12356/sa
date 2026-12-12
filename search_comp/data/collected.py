@@ -35,6 +35,13 @@ def validate_training_evidence(row):
                     or str(body.get('docid')) != docid or not body.get('text', '').strip()):
                 raise ValueError(f'invalid_{label}_document_read')
             observed.add(docid)
+            if 'context_docids' in body:
+                from search_comp.offline.passage_context import visible_passages
+                if dataset != 'nq':
+                    raise ValueError(f'invalid_{label}_reading_context')
+                ids = visible_passages(body)
+                discovered.update(ids)
+                observed.update(ids)
     explanation = re.split(r'^\s*(?:\*\*)?Exact Answer(?:\*\*)?\s*:',
                            row.get('final_response', ''), maxsplit=1, flags=re.M | re.I)[0]
     citations = {part.strip() for block in re.findall(r'\[([^\[\]\n]+)\]', explanation)

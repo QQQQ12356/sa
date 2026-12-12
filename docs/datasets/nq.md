@@ -24,6 +24,22 @@ verify 校验 prepared 问答/语料指纹、保护清单、SQLite 索引及 TIT
 
 已完成的阶段直接跳过：已有合格选题时从 02_collect 开始；已有轨迹时从 03_judge 开始；已有完整 verified 时从 04_prepare_sft 开始。续收沿用原 QUESTIONS_DIR 和采集 PROFILE，不能仅为匹配新默认名而重命名已有目录或改 manifest。
 
+### 100 词检索与相邻段落读取
+
+新运行的 NQ `wiki18_100w` prepare 保留每段正文、顺序和 docid，另外写入 `passage_context`（文章连续分组与段内位置）。分组从 ZIP 的原始记录顺序生成：只有原始标题完全相同且来源段落数字 ID 连续时才延续；标题变化、ID 间断/逆序均开始新组。使用清理前的标题，避免引号清理把不同标题合并。这是原始段落库的保守连续分组，不声称恢复了 Wikipedia 页面 ID；不会把分隔开的同名组拼接起来。
+
+新 prepared/index manifest 保存 `reading_context.version=wiki18-neighbors-v1`，窗口为前后各一段。SQLite 为文章分组和段落位置建立联合索引；读取按这些元数据定位，不在运行时猜测 docid±1，也不扫描所有同名段落。搜索的 FTS 文本、top-5、512-token 前缀和排名不变。
+
+在这个版本的索引上，`get_document(B)` 返回 `[A]`、`[B]`、`[C]` 标记的正文（按原文顺序）以及 `context_docids`。文章首尾只返回存在的同组段落，最多三段。正文不重复放入元数据；`visited_docids` 记录所有实际返回的段落，`retrieved_docids` 仍只记录搜索结果。模型可以引用任一返回段落的 ID，也可以继续读取该 ID；采集、Judge/SFT 证据校验和独立测试使用同一返回格式。
+
+旧 prepared/index 没有 `reading_context` 时仍只读取命中段落。`PHASE=verify` 不会给旧索引补邻接关系，也不会改变旧实验。启用此行为须新建环境，例如：
+
+1. 编辑 `scripts/data/nq/sh/00_assets.sh`：`VERSION=wiki18_context_v1`、`CORPUS_SOURCE=wiki18_100w`、`CORPUS_CHUNK_WORDS=0`。下载阶段 `HF_HUB_OFFLINE=0`，依次执行 `PHASE=download-data`、`download-corpus`，复用原固定 ZIP 缓存；再执行 `prepare`、`index`，完成后恢复 `PHASE=verify` 和离线模式。
+2. 将 01/02 及 baseline/plain/beacon 测试脚本的 `BENCHMARK_DIR` 改为 `artifacts/benchmarks/nq/wiki18_context_v1`，01 选题与 02 采集使用新 PROFILE，例如 `nq_wiki18_context_train_v1`、`nq_wiki18_context_v1`；同步 02 的 `QUESTIONS_DIR`。
+3. 03 Judge 和 04 SFT 改用新采集目录与新输出 PROFILE。重新采集轨迹；旧轨迹不能通过改 manifest 变成已经读过相邻段落的轨迹。
+
+此过程需要重新生成 prepared 语料和索引，因为旧产物没有显式段落位置。语料与索引的哈希包含映射身份，现有验证与续跑检查会拒绝混用。训练/测试对照需报告读取窗口；与旧单段读取属于不同的工具设置。
+
 ### 可选：官方 NQ 页面证据池
 
 仅在明确需要该实验设置时，使用另一 VERSION（例如 official_v1），设置 CORPUS_SOURCE=official、CORPUS_CHUNK_WORDS=1024，从 download-data/download-corpus/prepare/index 建立新环境，并同步下游路径和新 PROFILE。不要在已有 wiki 版本内切换来源。
