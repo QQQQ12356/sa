@@ -7,6 +7,9 @@ from .trajectory_entry import (HOTPOT_COLLECT_SCHEMA, JUDGE_SCHEMA, MUSIQUE_ASSE
                                MUSIQUE_QUESTIONS_SCHEMA, PREPARE_SCHEMA)
 
 ASSETS_SCHEMA = dict(MUSIQUE_ASSETS_SCHEMA, CORPUS_LIMIT={'env': 'SA_CORPUS_LIMIT', 'type': 'int'})
+ASSETS_SCHEMA.update({name: {'env': 'SA_' + name, 'type': kind} for name, kind in {
+    'CORPUS_SOURCE': 'str', 'CORPUS_REVISION': 'optional', 'CORPUS_PATH': 'optional',
+    'CORPUS_CHUNK_WORDS': 'int'}.items()})
 QUESTIONS_SCHEMA = {k: v for k, v in MUSIQUE_QUESTIONS_SCHEMA.items() if k not in {'HOPS', 'COVERAGE_POLICY'}}
 COLLECT_SCHEMA = HOTPOT_COLLECT_SCHEMA
 MIX_SCHEMA = {name: {'env': 'SA_' + name, 'type': kind} for name, kind in {

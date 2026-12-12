@@ -16,7 +16,7 @@ cd -- "$PROJECT_ROOT"
 export HF_ENDPOINT=https://huggingface.co
 export HF_HUB_OFFLINE=1
 export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}"
-export SA_BENCHMARK_DIR=artifacts/benchmarks/musique/v1
+export SA_BENCHMARK_DIR=artifacts/benchmarks/musique/official_v2
 
 export SA_MODEL_PATH=/models/Qwen3.5-4B
 export SA_RUN_NAME=baseline-musique-official-read

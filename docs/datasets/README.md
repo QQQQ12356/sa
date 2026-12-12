@@ -18,4 +18,4 @@
 | research | [Research](research.md) | research 轨迹，示范 held-out 不是 benchmark 金标准 |
 | mixed | [混合训练](mixed.md) | mixed，允许零权重，合并所有来源保护题 |
 
-前四套 QA 共享固定 FlashRAG 问答快照和 Wikipedia passages，MuSiQue 使用自己的候选段落池。新 QA/本地轨迹的 prepared validation/test 来自原 train；独立 benchmark 划分及计分口径以每份文件为准。
+前四套 QA 共享固定 FlashRAG 问答快照，默认使用各自官方语料/证据；共享 wiki18_100w 保留为显式可选项。MuSiQue 使用自己的候选段落池；NQ+MuSiQue 按官方单跳种子清单补充关联题排除。新 QA/本地轨迹的 prepared validation/test 来自原 train；独立 benchmark 划分及计分口径以每份文件为准。

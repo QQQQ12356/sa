@@ -12,7 +12,7 @@
 
 五个 QA 入口：`scripts/<method>/<dataset>/sh/01_evaluate.sh`。混合训练也填写 mixed 实验的 TRAINING_RUN，分别在各数据集测试。BrowseComp-Plus 的 46/48/49/50/51 及旧 HotpotQA 的 47 见数据集文档，不混用提示词或评分方式。
 
-新 QA 固定 official-read、BM25、top-5/512、完整历史；与采集使用相同提示词，PROMPT_DATA 留空。运行前确认 BENCHMARK_DIR、片段 tokenizer、模型与训练来源。
+新 QA 固定 official-read、BM25、top-5/512、完整历史；与采集使用相同提示词，PROMPT_DATA 留空。运行前确认 BENCHMARK_DIR、片段 tokenizer、模型与训练来源。采集和三方法测试使用同一官方资源版本/索引；get_document 返回当前索引段的完整正文，官方长文默认已按 1024 词固定分段。语料来源/范围变化应分别报告。
 
 ## 2. 生成与评分
 
@@ -58,7 +58,7 @@ bash scripts/plain/nq/sh/01_evaluate.sh
 
 新 QA 按原发布的独立 test，或没有公开有答案 test 时的 dev 评测；只从原 train 采集。prepared 内轨迹 validation/test 是原 train 示范的拟合划分，不是独立 benchmark。
 
-新 QA 强制核验训练时保存的 train SHA256，并检查实际训练题与完整目标 held-out 的同题重合。OVERLAP=off 或 LIMIT 较小也不能绕过；文件变化/同题重合直接报错。该保护是文本规范化哈希，不保证语义改写全部去重。
+新 QA 强制核验训练时保存的 train SHA256，并检查实际训练题与完整目标 held-out 的同题重合。OVERLAP=off 或 LIMIT 较小也不能绕过；文件变化/同题重合直接报错。MuSiQue 评测还会合并训练 SFT 内嵌的关联规则与目标 benchmark 的官方种子清单，按文本和原始 NQ ID 检查实际 train；NQ 训练缺少内嵌规则时必须在目标 benchmark 补 download-associations。命中即拒绝。保护不保证语义改写全部去重。
 
 BrowseComp/Plus 历史入口：OVERLAP=filter 排除训练重合，off 保留全部并分组，train 只检查训练原题拟合，后者需 TRAINING_RUN 且不是泛化成绩。OVERLAP_THRESHOLD 控制模糊阈值。新 QA 不支持 train 模式。
 

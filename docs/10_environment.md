@@ -168,3 +168,9 @@ uv pip install --python .venv-vllm/bin/python --torch-backend=auto -r requiremen
 | `HF_HOME`、`TORCH_HOME`、`XDG_CACHE_HOME` | 已有缓存路径可复用。默认位于 `artifacts/cache/` |
 
 下载需要身份验证时，通过 `hf auth login` 或终端环境变量 `HF_TOKEN` 配置。裁判与 vLLM 密钥也从环境传入，脚本会作为实验产物归档。
+
+## 4. QA 官方资源处理依赖
+
+四套 QA 的下载和本地预处理使用训练环境中的 huggingface-hub；NQ 官方 Parquet 读取还需要 pyarrow，均已在训练 requirements 中声明。可先执行 `python -c 'import huggingface_hub, pyarrow, sqlite3; print(pyarrow.__version__); print(sqlite3.sqlite_version)'` 检查当前解释器。SQLite 需要 FTS5，项目建索引时会实际验证。官方 tar/zip 解析使用标准库，不执行远程数据集脚本。
+
+HF_ENDPOINT 只影响 Hub 请求，不会改写 Stanford/UW/Dropbox 的官方 URL；URL 不可达时可在联网机器取得同格式资源，再用 CORPUS_PATH 导入。默认下载完整资源，CORPUS_LIMIT 仅限制本地预处理输出，使用小样本测试请显式提供本地小文件。下载源、固定版本、格式和空间说明见各[数据集文件](datasets/README.md)。

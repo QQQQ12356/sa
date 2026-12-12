@@ -218,8 +218,8 @@ def download_index(root, repo, revision=None, title_weight=None):
 def prepare_assets(*, version, phase, revision, title_weight, index_repo, index_revision, environment):
     from search_comp.experiments.runtime import ROOT, configure, job, slug, stamp
     configure(environment)
-    if phase not in {'download-data', 'download-corpus', 'prepare', 'index', 'download-index'}:
-        raise ValueError('PHASE=download-data/download-corpus/prepare/index/download-index')
+    if phase not in {'download-data', 'download-corpus', 'download-associations', 'prepare', 'index', 'download-index'}:
+        raise ValueError('PHASE=download-data/download-corpus/download-associations/prepare/index/download-index')
     if not math.isfinite(title_weight) or title_weight <= 0:
         raise ValueError('TITLE_WEIGHT must be finite and positive')
     root = ROOT / 'artifacts/benchmarks/musique' / slug(version)
@@ -227,7 +227,10 @@ def prepare_assets(*, version, phase, revision, title_weight, index_repo, index_
              dict(version=version, phase=phase, revision=revision, title_weight=title_weight,
                   index_repo=index_repo, index_revision=index_revision)):
         if phase.startswith('download-') and phase != 'download-index':
-            download(root, phase.removeprefix('download-'), revision)
+            from search_comp.data.musique_associations import download_exclusions
+            if phase != 'download-associations':
+                download(root, phase.removeprefix('download-'), revision)
+            download_exclusions(root)
         elif phase == 'prepare':
             prepare_environment(root)
         elif phase == 'index':

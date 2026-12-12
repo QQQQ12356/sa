@@ -10,9 +10,9 @@ cd -- "$PROJECT_ROOT"
 
 export HF_HUB_OFFLINE=1
 # PROFILE：不可覆盖的选题版本；修改筛选条件时换名。
-export SA_PROFILE=musique_train_v1
+export SA_PROFILE=musique_train_v2
 # BENCHMARK_DIR：46 prepare/index（或 download-index）完成的语料环境。
-export SA_BENCHMARK_DIR=artifacts/benchmarks/musique/v1
+export SA_BENCHMARK_DIR=artifacts/benchmarks/musique/official_v2
 # HOPS：允许跳数，默认 3/4-hop；全部题用 [2,3,4]。仅选 answerable train。
 export SA_HOPS='[3,4]'
 # COVERAGE_POLICY：complete 仅保留支持段落全部核验通过的题；all 保留并标记未确认题。

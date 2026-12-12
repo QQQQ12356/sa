@@ -276,16 +276,20 @@ Plain 位于 TRAINING.loss_segments，Beacon 位于 BEACON.loss_segments。默�
 
 ## 11. QA 资源与选题
 
-下列为顶层 SA_字段，00_assets/01_questions 按数据集支持的 SCHEMA 读取；MuSiQue 没有 CORPUS_LIMIT，使用自己的候选段落资源。
+下列为顶层 SA_字段，00_assets/01_questions 按数据集支持的 SCHEMA 读取；MuSiQue 使用自己的候选段落资源，没有 CORPUS_SOURCE/CORPUS_LIMIT/CORPUS_CHUNK_WORDS 等四套 QA 语料开关。
 
 | 字段 | 类型 / 含义 |
 |---|---|
-| VERSION | str，benchmark 资源目录；FlashRAG 默认 flashrag_v1，MuSiQue 默认 v1，改变语料/索引用新版本 |
-| PHASE | str，download-data/download-corpus/prepare/index/download-index；旧编号下载流程使用 download 等，见所属数据集 |
+| VERSION | str，benchmark 资源目录；四套 QA 默认 official_v1，MuSiQue 嵌套入口默认 official_v2（旧编号保留 v1），改变语料/索引用新版本 |
+| PHASE | str，download-data/download-corpus/download-associations/prepare/index/download-index；旧编号下载流程使用 download 等，见所属数据集 |
 | REVISION | optional，源 commit/tag；FlashRAG 空时采用代码固定 commit，MuSiQue 空时首次解析 main，后续复用 pin |
 | TITLE_WEIGHT | finite float>0，BM25 标题相对正文权重，正文固定 1；索引/查询配置一致 |
 | INDEX_REPO / INDEX_REVISION | optional，显式项目 SQLite 索引仓库及 revision；download-index 必须有 repo，无默认官方地址 |
-| CORPUS_LIMIT | int≥0，FlashRAG 语料 0 完整、正数取前 N 段，仅供 smoke 并标子集 |
+| CORPUS_SOURCE | str，official（默认）使用所属官方语料/证据；wiki18_100w 使用共享 FlashRAG passages，切换要新 VERSION |
+| CORPUS_REVISION | optional，仅 NQ 官方 Hub 语料的独立 commit/tag，空用代码固定 commit；其他 URL 发布、共享 wiki、本地导入留空 |
+| CORPUS_PATH | optional，官方格式本地文件/目录，优先于自动下载；记录所有输入 SHA256，本地导入不声明完整；格式见各数据集文件 |
+| CORPUS_CHUNK_WORDS | int≥0，official 默认 1024，长文按空白分词固定切段，0 保留全文；wiki18 忽略并保持原段落/ID；改变须新 VERSION/索引 |
+| CORPUS_LIMIT | int≥0，0 处理全部语料、正数限制预处理输出前 N 段；仅供 smoke 并标子集，不减少下载量 |
 | SELECTION / SEED / LIMIT | original 或 shuffle / 打乱种子 / 选题数量 0 全部，先保护与去重再打乱截取 |
 | HOPS | MuSiQue 的[2,3,4]非空无重复子集，默认[3,4]，仅选择 answerable train |
 | COVERAGE_POLICY | MuSiQue/旧 HotpotQA 的 complete 或 all，控制支持文本覆盖要求；FlashRAG 没有伪覆盖开关 |

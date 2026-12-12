@@ -137,6 +137,17 @@ def evaluate(*, method, benchmark, benchmark_dir, training_run, model_path, prom
         expected = spec.get('data_fingerprints', {}).get('train_data_path')
         if not expected or digest(train_file) != expected:
             raise ValueError('QA evaluation requires the unchanged training data fingerprint')
+        if benchmark == 'musique':
+            from search_comp.data.musique_associations import AssociationMatcher, load_exclusions, merge_guards
+            dataset_manifest = spec.get('dataset_manifest', {})
+            nq_source = 'nq-deepseek-trajectories'
+            nq_training = dataset_name == nq_source or nq_source in dataset_manifest.get('parents', {})
+            embedded = dataset_manifest.get('isolation', {}).get('association_guard')
+            local = load_exclusions(path(benchmark_dir), required=nq_training and not embedded)
+            guard = merge_guards([embedded, local])
+            matcher = AssociationMatcher(guard)
+            if any(matcher.matches(row, 'nq' if dataset_name == nq_source else None) for row in records(train_file)):
+                raise ValueError('MuSiQue evaluation overlaps training single-hop seed questions')
         if any(question_key(r['question']) in blocked for r in
                records(train_file)):
             raise ValueError('QA evaluation overlaps training questions; rebuild disjoint training data')

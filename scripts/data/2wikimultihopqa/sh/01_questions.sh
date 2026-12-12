@@ -10,9 +10,9 @@ cd -- "$PROJECT_ROOT"
 
 export HF_HUB_OFFLINE=1
 
-export SA_PROFILE=2wikimultihopqa_flashrag_train_v1
+export SA_PROFILE=2wikimultihopqa_official_train_v1
 
-export SA_BENCHMARK_DIR=artifacts/benchmarks/2wikimultihopqa/flashrag_v1
+export SA_BENCHMARK_DIR=artifacts/benchmarks/2wikimultihopqa/official_v1
 
 export SA_PROTECTED_QUESTIONS='[]'
 

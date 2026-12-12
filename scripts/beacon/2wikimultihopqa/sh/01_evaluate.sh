@@ -12,7 +12,7 @@ cd -- "$PROJECT_ROOT"
 export HF_ENDPOINT=https://huggingface.co
 export HF_HUB_OFFLINE=1
 export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}"
-export SA_BENCHMARK_DIR=artifacts/benchmarks/2wikimultihopqa/flashrag_v1
+export SA_BENCHMARK_DIR=artifacts/benchmarks/2wikimultihopqa/official_v1
 
 export SA_TRAINING_RUN=artifacts/experiments/beacon/2wikimultihopqa-deepseek-trajectories/REPLACE_WITH_RUN
 export SA_CHECKPOINT=''  # 空值使用最终模型；也可填 checkpoint-200。

@@ -55,7 +55,7 @@ def mix_datasets(*, openseeker_prepared=None, research_prepared=None, profile, t
              dict(settings, parents=parents, output=output)):
         if output.exists():
             raise FileExistsError(f"数据版本已存在；修改 PROFILE: {output}")
-        provenance, tokenizers, protected, snapshots, prompt_modes = {}, {}, set(), [], Counter()
+        provenance, tokenizers, protected, snapshots, prompt_modes, guards = {}, {}, set(), [], Counter(), []
         for name, directory in parents.items():
             manifest_path = directory / "manifest.json"
             manifest = read_json(manifest_path)
@@ -71,6 +71,14 @@ def mix_datasets(*, openseeker_prepared=None, research_prepared=None, profile, t
             protected.update(isolation.get('protected_question_keys', []))
             snapshots.extend(isolation.get('snapshots', []))
             prompt_modes.update(manifest.get('prompt_modes', {}))
+            if isolation.get('association_guard'):
+                guards.append(isolation['association_guard'])
+        from search_comp.data.musique_associations import AssociationMatcher, merge_guards
+        guard = merge_guards(guards)
+        if {'nq-deepseek-trajectories', 'musique-deepseek-trajectories'} <= parents.keys() and not guard:
+            raise ValueError('NQ+MuSiQue mixing requires the official single-hop association guard; '
+                             'download-associations and prepare a new SFT profile first (also for zero weights)')
+        matcher = AssociationMatcher(guard)
         shared_tokenizer = next(iter(tokenizers.values()))
         if any(metadata != shared_tokenizer for metadata in tokenizers.values()):
             raise ValueError("父版本的 tokenizer 计长身份不一致")
@@ -85,6 +93,9 @@ def mix_datasets(*, openseeker_prepared=None, research_prepared=None, profile, t
                 with (directory / f"{split}.jsonl").open("rb") as stream:
                     for offset, row in read_rows(stream):
                         key = question_key(row["question"])
+                        if split == 'train' and matcher.matches(row, 'nq' if name == 'nq-deepseek-trajectories' else None):
+                            excluded['musique_singlehop_association'] += 1
+                            continue
                         if split == 'train' and key in protected:
                             excluded['protected_benchmark'] += 1
                             continue
@@ -135,5 +146,5 @@ def mix_datasets(*, openseeker_prepared=None, research_prepared=None, profile, t
             parents=provenance, counts=counts, available_train=available, excluded=dict(excluded),
             actual_train_ratio=actual_ratio, prompt_modes=dict(prompt_modes),
             isolation=dict(version='qa-isolation-v1', protected_question_keys=sorted(protected),
-                           snapshots=snapshots)))
+                           snapshots=snapshots, **({'association_guard': guard} if guard else {}))))
         print(f"DATASET_DIR = {str(output)!r}; train {':'.join(parents)} = {actual_ratio}")

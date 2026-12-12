@@ -40,6 +40,8 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
             result.update(hops=row['hops'], answer_aliases=row.get('answer_aliases', []))
     if row.get('answer_aliases'):
         result['answer_aliases'] = row['answer_aliases']
+    if row.get('original_nq_ids'):
+        result['original_nq_ids'] = row['original_nq_ids']
     usage, seen = UsageCounter(), set()
 
     def report(event, **fields):

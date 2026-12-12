@@ -7,11 +7,11 @@
 入口为`scripts/data/mixed/sh/00_mix.sh`。DATASETS 是注册来源名到 prepared 目录的 JSON 字典，字段顺序决定 RATIO 顺序；每个父版本需 manifest、train/validation/test 和相同 tokenizer 指纹。
 
 ```bash
-export SA_DATASETS='{"nq-deepseek-trajectories":"artifacts/datasets/nq-deepseek-trajectories/prepared/nq_flashrag_official_read_qwen35_L16384_s42","triviaqa-deepseek-trajectories":"artifacts/datasets/triviaqa-deepseek-trajectories/prepared/triviaqa_flashrag_official_read_qwen35_L16384_s42"}'
+export SA_DATASETS='{"nq-deepseek-trajectories":"artifacts/datasets/nq-deepseek-trajectories/prepared/nq_official_corpus_read_qwen35_L16384_s42","triviaqa-deepseek-trajectories":"artifacts/datasets/triviaqa-deepseek-trajectories/prepared/triviaqa_official_corpus_read_qwen35_L16384_s42"}'
 export SA_RATIO=1:0
 export SA_TOKENIZER=/models/Qwen3.5-4B
 export SA_MAX_LENGTH=16384
-export SA_PROFILE=qa_mix_v1
+export SA_PROFILE=qa_mix_official_v2
 export SA_SEED=42
 ```
 
@@ -26,6 +26,18 @@ export SA_SEED=42
 按 MAX_LENGTH 过滤但不截断；比例约分后以最稀缺正权重池决定最大整数批次，无放回采样，用 SEED 打乱 train，不复制稀缺样本。例如 2:1、可用 100:30，最终 60:30。正权重池不能组成一批时报错；0 权重不限制批次数。比例约束轨迹数，不保证 token 占比。
 
 validation/test 保留合格轨迹，比例只控制 train。输出`artifacts/datasets/mixed/prepared/<PROFILE>`，记录父 manifest/split 指纹、实际比例、数量/token 数、剔除原因和合并 isolation。旧父版本无 isolation 时只能保护现有轨迹 held-out，建议从 verified 重建 QA 父版本以补齐独立题库保护。
+
+<a id="association"></a>
+
+### NQ + MuSiQue 的单跳关联题
+
+仅排除同一完整问题不足以隔离 MuSiQue：其 dev/test 组合题来自原始单跳题。混合器合并所有父 manifest 的 association_guard，按规范化种子文本及可用原始 NQ ID 从 train 排除，早于长度和配比处理；零权重父数据也提供规则。`excluded.musique_singlehop_association` 记录实际删除数，最终 manifest 保留来源证明和冻结规则，训练启动再核查。
+
+DATASETS 同时包含 nq-deepseek-trajectories 与 musique-deepseek-trajectories 时，至少一个父版本必须有经过验证的官方排除规则，即使 RATIO=1:0 或 0:1。缺失会直接报错；没有忽略开关。独立 NQ 新 SFT 已自动携带，MuSiQue 新 SFT 在 benchmark 补齐清单后也携带。
+
+升级已有父数据：在对应 benchmark 用 PHASE=download-associations 补齐固定文件，重新从完整 verified 运行 04_prepare_sft，选择新 PROFILE，然后重新混合。已有 NQ verified 若命中种子会被拒绝，须重新选择安全问题/收集。MuSiQue 不必为补齐隔离重复采集原本安全的组合题。不要直接修改旧 manifest、训练文件或指纹。
+
+保护只覆盖官方公开种子及可恢复的原始 ID，不承诺识别所有语义改写。共享 wiki 环境没有官方 NQ 页的问题映射，仅能使用已知 ID 和文本；请将这个限制随实验设置一起报告。测试 MuSiQue 时还会从训练 manifest 和目标 benchmark 清单合并规则，检查实际训练数据；旧 NQ 模型无内嵌规则时必须给目标 benchmark 补清单，命中关联种子直接拒绝评测。
 
 ## 3. 训练与分别测试
 

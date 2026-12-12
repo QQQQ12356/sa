@@ -29,7 +29,7 @@
 | CUDA_VISIBLE_DEVICES / NPROC_PER_NODE | 可见物理 GPU 与进程数；进程内编号从 0 开始 |
 | DISTRIBUTED_BACKEND / TRAINING.deepspeed | 单卡、DDP 或 ZeRO；ZeRO 完整配置由本 SH 的 DISTRIBUTED 块生成 |
 
-新 QA 产物含冻结 isolation，启动前重新检查实际 train 是否命中保护题。结构化原生浏览器数据另外校验 tokenizer 模板、native encoding 和上下文契约。完整字段见 60，修改后检查归档配置。
+新 QA 产物含冻结 isolation，启动前重新检查实际 train 是否命中保护题和冻结的 MuSiQue 单跳关联规则；混合结果保留零权重来源提供的规则。结构化原生浏览器数据另外校验 tokenizer 模板、native encoding 和上下文契约。完整字段见 60，修改后检查归档配置。
 
 ## 3. 校验计划与正式训练
 

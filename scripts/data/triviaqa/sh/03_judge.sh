@@ -12,7 +12,7 @@ cd -- "$PROJECT_ROOT"
 export HF_HUB_OFFLINE=1
 
 # COLLECTION_DIR：待检验采集目录；必须已有完整轨迹。
-export SA_COLLECTION_DIR='artifacts/datasets/triviaqa-deepseek-trajectories/collections/official-read/triviaqa_flashrag_v1'
+export SA_COLLECTION_DIR='artifacts/datasets/triviaqa-deepseek-trajectories/collections/official-read/triviaqa_official_v1'
 
 # RUN_NAME：检验名称；每次生成独立时间戳目录，可重复检验。
 export SA_RUN_NAME='local_judge'

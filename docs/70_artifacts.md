@@ -27,6 +27,8 @@ artifacts/
 
 QA prepared 包含 train.jsonl、protected.jsonl、questions.jsonl（独立评测）、corpus.jsonl；MuSiQue 和旧 HotpotQA 保留各自布局。datasets/prepared 的 test.jsonl 是轨迹测试划分，两者不可互换。语料缓存路径可能是绝对路径，迁移机器后按资源准备流程建立新版本，不改写旧清单。
 
+官方 QA 资源的 `raw/corpus.manifest.json` 记录 corpus_source、资源 URL/Hub commit、本地路径和 SHA256；`prepared/manifest.json` 另记录 corpus_scope、corpus_chunk_words、corpus_limit、duplicate_documents、excluded_related 与实际输出数。官方证据池不自动标为完整维基，本地导入不自动声明完整。NQ/MuSiQue 的 `raw/musique_associations.manifest.json` 固定单跳种子来源；新 NQ prepared 还保存 `associations.json` 及 association_guard_sha256。SFT/mixed 的 `isolation.association_guard` 冻结合并规则与来源证明，mixed 的 `excluded.musique_singlehop_association` 记录排除条数；原始 NQ ID 只留在本地记录中。
+
 | 文件 | 检查内容 |
 |---|---|
 | job.json | operation、status、配置、代码摘要；失败状态不改成 complete |

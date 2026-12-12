@@ -16,10 +16,10 @@ export HF_HUB_OFFLINE=1
 
 # PROFILE：采集版本名；原目录自动续收。代码/采样/预算变化记录历史；模式、system、题集/语料或检索来源变化需新版本。
 # 原生教师允许同轮多个独立工具调用；切换题目或语料时使用新 PROFILE。
-export SA_PROFILE='2wikimultihopqa_flashrag_v1'
+export SA_PROFILE='2wikimultihopqa_official_v1'
 
 # BENCHMARK_DIR：00_assets 准备的 2wikimultihopqa 本地 BM25 索引根目录。
-export SA_BENCHMARK_DIR='artifacts/benchmarks/2wikimultihopqa/flashrag_v1'
+export SA_BENCHMARK_DIR='artifacts/benchmarks/2wikimultihopqa/official_v1'
 
 # SNIPPET_TOKENIZER_PATH：official 两模式必须使用本地 Qwen3-0.6B tokenizer。
 export SA_SNIPPET_TOKENIZER_PATH='/models/Qwen3-0.6B'
@@ -91,7 +91,7 @@ export SA_VERIFY_INDEX='true'         # 校验索引/语料哈希；false 仍检
 export SA_TOOL_COUNT='200'
 
 # QUESTIONS_DIR：01_questions 打印的目录；只从这里读取 train 题，语料仍用 BENCHMARK_DIR。
-export SA_QUESTIONS_DIR=artifacts/datasets/2wikimultihopqa-deepseek-trajectories/questions/2wikimultihopqa_flashrag_train_v1
+export SA_QUESTIONS_DIR=artifacts/datasets/2wikimultihopqa-deepseek-trajectories/questions/2wikimultihopqa_official_train_v1
 
 # 内部入口身份，无需修改。
 export SA_ENTRY=data/2wikimultihopqa/02_collect

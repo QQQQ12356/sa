@@ -21,7 +21,7 @@
 文档调整检查链接、章节锚点、脚本路径和参数名称。代码变更按范围选择：
 
 ```bash
-python -m pytest -q tests/test_qa_datasets.py tests/test_mixed_data.py tests/test_shell_config.py tests/test_experiment_contracts.py
+python -m pytest -q tests/test_qa_datasets.py tests/test_qa_official_evidence.py tests/test_mixed_data.py tests/test_shell_config.py tests/test_experiment_contracts.py
 # 已安装训练依赖时，额外检查 Beacon 机制
 python -m pytest -q tests/test_beacon_delay_training.py tests/test_beacon_output_distillation.py tests/test_beacon_generation.py
 ```

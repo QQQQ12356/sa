@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# 默认官方证据资源；共享语料可设 CORPUS_SOURCE=wiki18_100w 并使用新 VERSION。
 # 独立数据集入口；参数说明：docs/datasets/README.md、docs/60_parameters.md。
 set -euo pipefail
 PYTHON_BIN="${PYTHON_BIN:-python}"
@@ -12,7 +13,7 @@ export HF_HUB_OFFLINE=0
 
 export SA_PHASE=download-data
 
-export SA_VERSION=flashrag_v1
+export SA_VERSION=official_v1
 
 export SA_REVISION='bcafb8dd07d453be3cbeeeb3f78be1841bddf92c'
 
@@ -23,6 +24,15 @@ export SA_INDEX_REPO=''
 export SA_INDEX_REVISION=''
 
 export SA_CORPUS_LIMIT=0
+
+# official：本数据集官方语料/证据；wiki18_100w：共享FlashRAG语料。
+export SA_CORPUS_SOURCE=official
+# 仅NQ官方HF语料支持revision；空使用代码固定commit，与题目REVISION独立。
+export SA_CORPUS_REVISION=''
+# 可选本地官方格式资源，完整归档SHA256；本地导入不标为官方完整语料。
+export SA_CORPUS_PATH=''
+# 官方长文按固定词数切分；0保留全文。共享wiki保持原100词段落和ID。
+export SA_CORPUS_CHUNK_WORDS=1024
 
 export SA_ENTRY=data/nq/00_assets
 export SA_LAUNCHER="$SCRIPT_DIR/00_assets.sh"

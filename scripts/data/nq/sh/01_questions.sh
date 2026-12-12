@@ -10,9 +10,9 @@ cd -- "$PROJECT_ROOT"
 
 export HF_HUB_OFFLINE=1
 
-export SA_PROFILE=nq_flashrag_train_v1
+export SA_PROFILE=nq_official_train_v1
 
-export SA_BENCHMARK_DIR=artifacts/benchmarks/nq/flashrag_v1
+export SA_BENCHMARK_DIR=artifacts/benchmarks/nq/official_v1
 
 export SA_PROTECTED_QUESTIONS='[]'
 

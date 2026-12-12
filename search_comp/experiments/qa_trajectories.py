@@ -20,6 +20,8 @@ def load_questions(directory, corpus_manifest):
             manifest.get('train_sha256') != corpus_manifest['train_sha256'] or
             digest(directory / 'questions.jsonl') != manifest.get('questions_sha256')):
         raise ValueError('QA train profile/corpus/protected identity changed')
+    if manifest.get('association_guard_sha256') != corpus_manifest.get('association_guard_sha256'):
+        raise ValueError('QA association guard identity changed')
     root = path(manifest['benchmark_dir'])
     _, current = prepared_environment(root, dataset)
     if any(current[key] != corpus_manifest[key] for key in ('corpus_sha256', 'train_sha256', 'protected_sha256')):
@@ -31,6 +33,10 @@ def load_questions(directory, corpus_manifest):
             len({question_key(r['query']) for r in rows}) != len(rows) or
             any(allowed.get(r['id']) != r for r in rows)):
         raise ValueError('QA selected questions must be unmodified train members')
+    from search_comp.data.musique_associations import AssociationMatcher, load_exclusions
+    matcher = AssociationMatcher(load_exclusions(root, required=dataset == 'nq'))
+    if any(matcher.matches(row, dataset) for row in rows):
+        raise ValueError('QA train selection contains MuSiQue held-out seed questions; select a new PROFILE')
     return rows, manifest
 
 
@@ -43,6 +49,9 @@ def prepare_questions(*, dataset, profile, benchmark_dir, protected_questions,
         raise ValueError('LIMIT must be nonnegative; 0 means all')
     root = path(benchmark_dir)
     _, manifest = prepared_environment(root, dataset)
+    from search_comp.data.musique_associations import AssociationMatcher, load_exclusions
+    guard = load_exclusions(root, required=dataset == 'nq')
+    matcher = AssociationMatcher(guard)
     index = verify_environment_index(root, dataset)
     blocked, protected = set(), {}
     for filename in protected_questions:
@@ -53,7 +62,8 @@ def prepare_questions(*, dataset, profile, benchmark_dir, protected_questions,
             if not isinstance(query, str) or not query.strip():
                 raise ValueError('protected rows require query/question')
             blocked.add(question_key(query))
-    rows = [r for r in records(root / 'prepared/train.jsonl') if question_key(r['query']) not in blocked]
+    rows = [r for r in records(root / 'prepared/train.jsonl')
+            if question_key(r['query']) not in blocked and not matcher.matches(r, dataset)]
     if selection == 'shuffle':
         random.Random(seed).shuffle(rows)
     available = len(rows)
@@ -74,7 +84,9 @@ def prepare_questions(*, dataset, profile, benchmark_dir, protected_questions,
             questions_sha256=digest(output / 'questions.jsonl'), corpus_sha256=manifest['corpus_sha256'],
             train_sha256=manifest['train_sha256'], protected_sha256=manifest['protected_sha256'],
             title_weight=index['title_weight'], selection=selection, seed=seed, limit=limit,
-            available_questions=available, protected_questions=protected))
+            available_questions=available, protected_questions=protected,
+            **({'association_guard_sha256': manifest['association_guard_sha256']}
+               if manifest.get('association_guard_sha256') else {})))
     print(f'QUESTIONS_DIR={output}', flush=True)
     return output
 
@@ -88,7 +100,8 @@ def collect(*, dataset, **settings):
 
 def collection_isolation(inputs, source):
     """Recheck membership before tokenization; freeze every held-out question key."""
-    protected, snapshots = set(), []
+    from search_comp.data.musique_associations import load_exclusions, merge_guards
+    protected, snapshots, guards = set(), [], []
     for filename in inputs:
         filename = path(filename)
         verified = read_json(filename.parent / 'manifest.json')
@@ -106,6 +119,9 @@ def collection_isolation(inputs, source):
                     from search_comp.workflows.offline_benchmark import prepared_questions
                     heldout, legacy = prepared_questions(root, 'hotpotqa')
                 protected.update(question_key(r['query']) for r in heldout)
+                guard = load_exclusions(root)
+                if guard:
+                    guards.append(guard)
                 for extra, checksum in selected.get('protected_questions', {}).items():
                     if digest(path(extra)) != checksum:
                         raise ValueError('additional protected questions changed')
@@ -115,6 +131,9 @@ def collection_isolation(inputs, source):
             continue
         root = path(identity['benchmark_dir'])
         dataset = selected['benchmark']
+        guard = load_exclusions(root, required=dataset == 'nq')
+        if guard:
+            guards.append(guard)
         _, manifest = prepared_environment(root, dataset)
         if source != QA_SOURCES[dataset]:
             raise ValueError('QA collection dataset/source mismatch')
@@ -127,6 +146,8 @@ def collection_isolation(inputs, source):
             if (not original or row.get('upstream_split') != 'train' or
                     row.get('question') != original['query'] or row.get('answer') != original['answer']):
                 raise ValueError('verified QA trajectory is not a selected train question')
+            if row.get('original_nq_ids', []) != original.get('original_nq_ids', []):
+                raise ValueError('verified NQ original source IDs changed')
         protected.update(question_key(r['query']) for r in records(root / 'prepared/protected.jsonl'))
         for extra, checksum in selected['protected_questions'].items():
             if digest(path(extra)) != checksum:
@@ -135,7 +156,14 @@ def collection_isolation(inputs, source):
         snapshots.append(dict(benchmark=dataset, split=manifest['split'],
                               protected_sha256=manifest['protected_sha256'],
                               questions_sha256=manifest['questions_sha256']))
-    return dict(version='qa-isolation-v1', protected_question_keys=sorted(protected), snapshots=snapshots) if snapshots else None
+    if not snapshots:
+        return None
+    isolation = dict(version='qa-isolation-v1', protected_question_keys=sorted(protected), snapshots=snapshots)
+    if guards:
+        isolation['association_guard'] = merge_guards(guards)
+        protected.update(isolation['association_guard']['protected_question_keys'])
+        isolation['protected_question_keys'] = sorted(protected)
+    return isolation
 
 
 def validate_isolation(directory, manifest):
@@ -143,9 +171,15 @@ def validate_isolation(directory, manifest):
     if not isolation:
         return
     blocked = set(isolation['protected_question_keys'])
+    from search_comp.data.musique_associations import AssociationMatcher, merge_guards
+    guard = merge_guards([isolation.get('association_guard')])
+    matcher = AssociationMatcher(guard)
+    dataset = 'nq' if manifest.get('arguments', {}).get('source') == QA_SOURCES['nq'] else None
     for row in records(path(directory) / 'train.jsonl'):
         if question_key(row['question']) in blocked:
             raise ValueError('training question overlaps protected benchmark questions')
+        if matcher.matches(row, dataset):
+            raise ValueError('training question overlaps MuSiQue held-out single-hop associations')
 
 
 def score_answers(questions, predictions, output):

@@ -1,14 +1,17 @@
-"""Pinned FlashRAG questions and a query-independent Wikipedia passage corpus.
+"""Pinned FlashRAG questions and dataset-specific or shared retrieval evidence.
 
 No remote dataset code is executed. Large corpus files stay in the Hub cache;
 preparation streams ZIP members and publishes an immutable environment.
 """
 from collections import Counter
+from contextlib import closing
+import hashlib
 import io
 import json
 import math
 from pathlib import Path
 import shutil
+import sqlite3
 import tempfile
 import zipfile
 
@@ -33,10 +36,13 @@ def question(raw, dataset, split):
                 upstream_dataset=dataset, split=split)
 
 
-def download(root, dataset, role, revision=None):
+def download(root, dataset, role, revision=None, *, corpus_source='official',
+             corpus_revision=None, corpus_path=None, with_associations=False):
     from huggingface_hub import HfApi, hf_hub_download
     if dataset not in DATASETS or role not in {'data', 'corpus'}:
         raise ValueError('unknown QA dataset/download role')
+    if corpus_source not in {'official', 'wiki18_100w'}:
+        raise ValueError('CORPUS_SOURCE must be official or wiki18_100w')
     raw = Path(root) / 'raw'
     raw.mkdir(parents=True, exist_ok=True)
     identity = raw / 'source.json'
@@ -47,6 +53,33 @@ def download(root, dataset, role, revision=None):
     if previous and previous != source:
         raise ValueError('QA source changed; choose a new VERSION')
     dump(identity, source)
+    if role == 'data' and with_associations and dataset == 'nq':
+        from search_comp.data.musique_associations import download_exclusions
+        download_exclusions(root)
+    manifest = raw / f'{role}.manifest.json'
+    if role == 'corpus' and manifest.exists():
+        previous_corpus = json.loads(manifest.read_text(encoding='utf-8'))
+        if previous_corpus.get('corpus_source', 'wiki18_100w') != corpus_source:
+            raise ValueError('QA corpus source changed; choose a new VERSION')
+        if corpus_path and previous_corpus.get('resource', {}).get('local_path') != str(Path(corpus_path).resolve()):
+            raise ValueError('QA local corpus path changed; choose a new VERSION')
+        if corpus_revision:
+            resource = previous_corpus.get('resource', {})
+            if resource.get('kind') != 'hf-official':
+                raise ValueError('CORPUS_REVISION only applies to the official NQ Hub snapshot')
+            resolved = HfApi().dataset_info(resource['repo'], revision=corpus_revision).sha
+            if resolved != resource.get('revision'):
+                raise ValueError('QA corpus revision changed; choose a new VERSION')
+        return verify_download(root, dataset, role)
+    if role == 'corpus' and corpus_source == 'official':
+        from .qa_evidence import download as download_evidence
+        resource = download_evidence(root, dataset, corpus_revision, corpus_path)
+        result = dict(source, role=role, corpus_source=corpus_source,
+                      resource=resource, files=resource['files'])
+        dump(manifest, result)
+        return result
+    if role == 'corpus' and (corpus_path or corpus_revision):
+        raise ValueError('wiki18_100w uses the pinned question snapshot; leave CORPUS_PATH/CORPUS_REVISION empty')
     names = ([f'{dataset}/{split}.jsonl' for split in DATASETS[dataset]]
              if role == 'data' else [CORPUS_FILE])
     files = {}
@@ -60,7 +93,8 @@ def download(root, dataset, role, revision=None):
             filename = target
         files[name] = dict(path=str(filename.resolve()), sha256=digest(filename))
     result = dict(source, role=role, files=files)
-    manifest = raw / f'{role}.manifest.json'
+    if role == 'corpus':
+        result['corpus_source'] = corpus_source
     if manifest.exists() and json.loads(manifest.read_text(encoding='utf-8')) != result:
         raise ValueError('QA downloaded assets changed; choose a new VERSION')
     dump(manifest, result)
@@ -71,13 +105,20 @@ def verify_download(root, dataset, role):
     raw = Path(root) / 'raw'
     source = json.loads((raw / 'source.json').read_text(encoding='utf-8'))
     result = json.loads((raw / f'{role}.manifest.json').read_text(encoding='utf-8'))
+    official = role == 'corpus' and result.get('corpus_source') == 'official'
     expected = ({f'{dataset}/{split}.jsonl' for split in DATASETS[dataset]}
-                if role == 'data' else {CORPUS_FILE})
+                if role == 'data' else set(result.get('resource', {}).get('files', {})) if official else {CORPUS_FILE})
     if (source.get('repo') != REPO or source.get('dataset') != dataset or
             not source.get('revision') or result.get('role') != role or
             any(result.get(key) != value for key, value in source.items()) or
             set(result.get('files', {})) != expected):
         raise ValueError('invalid QA download identity')
+    if official:
+        from .qa_evidence import verify
+        if result['files'] != result['resource']['files']:
+            raise ValueError('QA official corpus file identity changed')
+        verify(result['resource'], dataset)
+        return result
     for name, item in result['files'].items():
         filename = raw / name if role == 'data' else Path(item['path'])
         if digest(filename) != item['sha256']:
@@ -120,9 +161,11 @@ def write_rows(filename, rows):
             target.write(json.dumps(row, ensure_ascii=False) + '\n')
 
 
-def prepare_environment(root, dataset, corpus_limit=0):
+def prepare_environment(root, dataset, corpus_limit=0, *, require_associations=False, corpus_chunk_words=0):
     if type(corpus_limit) is not int or corpus_limit < 0:
         raise ValueError('CORPUS_LIMIT must be nonnegative; 0 means the full corpus')
+    if type(corpus_chunk_words) is not int or corpus_chunk_words < 0:
+        raise ValueError('CORPUS_CHUNK_WORDS must be nonnegative')
     root = Path(root)
     assets = verify_download(root, dataset, 'data')
     corpus = verify_download(root, dataset, 'corpus')
@@ -131,6 +174,9 @@ def prepare_environment(root, dataset, corpus_limit=0):
     output = root / 'prepared'
     if output.exists():
         raise FileExistsError('prepared environment exists; choose a new VERSION')
+    from search_comp.data.musique_associations import AssociationMatcher, association_key, load_exclusions
+    guard = load_exclusions(root, required=require_associations and dataset == 'nq')
+    matcher = AssociationMatcher(guard)
     splits, counts = {}, Counter()
     for split in DATASETS[dataset]:
         rows = [question(raw, dataset, split) for raw in records(root / 'raw' / dataset / f'{split}.jsonl')]
@@ -144,6 +190,9 @@ def prepare_environment(root, dataset, corpus_limit=0):
     seen, train = set(), []
     for row in splits['train']:
         key = question_key(row['query'])
+        if matcher.matches(row, dataset):
+            counts['excluded_related'] += 1
+            continue
         if key not in reserved and key not in seen:
             train.append(row)
             seen.add(key)
@@ -152,26 +201,76 @@ def prepare_environment(root, dataset, corpus_limit=0):
     split = evaluation_split(dataset)
     with tempfile.TemporaryDirectory(prefix='prepare-', dir=root) as temp:
         stage = Path(temp)
-        write_rows(stage / 'train.jsonl', train)
         write_rows(stage / 'protected.jsonl', protected)
         write_rows(stage / 'questions.jsonl', splits[split])
         count = 0
-        with (stage / 'corpus.jsonl').open('x', encoding='utf-8') as target:
-            for raw in corpus_records(corpus['files'][CORPUS_FILE]['path']):
+        corpus_source = corpus.get('corpus_source', 'wiki18_100w')
+        nq_ids = {}
+        wanted = {association_key(r['query']) for r in train} if dataset == 'nq' else set()
+        resource = corpus.get('resource', {})
+        if corpus_source == 'official':
+            from .qa_evidence import chunk_documents, documents
+            corpus_rows = chunk_documents(documents(resource, dataset), corpus_chunk_words)
+        else:
+            corpus_chunk_words = 0  # Preserve the shared corpus's original passage IDs.
+            corpus_rows = (document(raw) for raw in corpus_records(corpus['files'][CORPUS_FILE]['path']))
+        dedup = stage / 'corpus-dedup.sqlite'
+        duplicates = 0
+        with closing(corpus_rows), closing(sqlite3.connect(dedup)) as seen_docs, (stage / 'corpus.jsonl').open('x', encoding='utf-8') as target:
+            seen_docs.execute('CREATE TABLE seen (id TEXT PRIMARY KEY, sha TEXT NOT NULL)')
+            for doc in corpus_rows:
                 if corpus_limit and count >= corpus_limit:
                     break
-                target.write(json.dumps(document(raw), ensure_ascii=False) + '\n')
+                upstream = doc.pop('_source_question', None)
+                if upstream:
+                    key = association_key(upstream['query'])
+                    if key in wanted:
+                        nq_ids.setdefault(key, set()).add(upstream['id'])
+                if corpus_source == 'official':
+                    sha = hashlib.sha256(json.dumps([doc['title'], doc['text']], ensure_ascii=False).encode()).hexdigest()
+                    previous = seen_docs.execute('SELECT sha FROM seen WHERE id=?', (doc['id'],)).fetchone()
+                    if previous:
+                        if previous[0] != sha:
+                            raise ValueError('official evidence contains conflicting document IDs')
+                        duplicates += 1
+                        continue
+                    seen_docs.execute('INSERT INTO seen VALUES (?,?)', (doc['id'], sha))
+                target.write(json.dumps(doc, ensure_ascii=False) + '\n')
                 count += 1
+                if count % 10000 == 0:
+                    seen_docs.commit()
+                    print(f'[prepare {dataset}] documents={count} duplicates={duplicates}', flush=True)
+        dedup.unlink()
+        if dataset == 'nq' and nq_ids:
+            retained = []
+            for row in train:
+                original_ids = sorted(nq_ids.get(association_key(row['query']), []))
+                if original_ids:
+                    row['original_nq_ids'] = original_ids
+                if matcher.matches(row, dataset):
+                    counts['excluded_related'] += 1
+                else:
+                    retained.append(row)
+            train = retained
+        if not train:
+            raise ValueError('no train questions remain after MuSiQue association exclusion')
+        write_rows(stage / 'train.jsonl', train)
         if not count:
             raise ValueError('empty corpus')
         manifest = dict(benchmark=dataset, format=FORMAT, split=split,
-            canonical_corpus=not corpus_limit, corpus_limit=corpus_limit,
-            corpus_scope='FlashRAG wiki18_100w passages' + (' (SMOKE subset)' if corpus_limit else ''),
+            canonical_corpus=not corpus_limit and (corpus_source == 'wiki18_100w' or resource.get('canonical', False)),
+            corpus_limit=corpus_limit, corpus_source=corpus_source, corpus_chunk_words=corpus_chunk_words,
+            corpus_scope=(resource['scope'] if corpus_source == 'official' else 'FlashRAG wiki18_100w passages') +
+                         (' (SMOKE subset)' if corpus_limit else ''),
             questions=len(splits[split]), documents=count, raw_counts=dict(counts),
             train_questions=len(train), excluded_train=counts['train'] - len(train),
+            excluded_related=counts['excluded_related'], duplicate_documents=duplicates,
             assets=assets, corpus_assets=corpus,
             **{name + '_sha256': digest(stage / f'{name}.jsonl')
                for name in ('questions', 'train', 'protected', 'corpus')})
+        if guard:
+            dump(stage / 'associations.json', guard)
+            manifest['association_guard_sha256'] = digest(stage / 'associations.json')
         dump(stage / 'manifest.json', manifest)
         stage.rename(output)
     return manifest
@@ -188,6 +287,11 @@ def prepared_environment(root, dataset=None, *, verify_corpus=False):
     for name in ('questions', 'train', 'protected') + (('corpus',) if verify_corpus else ()):
         if digest(folder / f'{name}.jsonl') != manifest[name + '_sha256']:
             raise ValueError(f'QA {name} checksum changed')
+    if manifest.get('association_guard_sha256'):
+        if digest(folder / 'associations.json') != manifest['association_guard_sha256']:
+            raise ValueError('QA association guard checksum changed')
+        from search_comp.data.musique_associations import merge_guards
+        merge_guards([json.loads((folder / 'associations.json').read_text(encoding='utf-8'))])
     rows = list(records(folder / 'questions.jsonl'))
     if (len(rows) != manifest['questions'] or not rows or
             len({r['id'] for r in rows}) != len(rows) or
@@ -232,25 +336,48 @@ def download_index(root, dataset, repo, revision=None, title_weight=None):
 
 
 def prepare_assets(*, dataset, version, phase, revision, title_weight, index_repo,
-                   index_revision, environment, corpus_limit=0):
+                   index_revision, environment, corpus_limit=0, corpus_source='official',
+                   corpus_revision=None, corpus_path=None, corpus_chunk_words=1024):
     from search_comp.experiments.runtime import ROOT, configure, job, slug, stamp
     configure(environment)
-    if dataset not in DATASETS or phase not in {'download-data', 'download-corpus', 'prepare', 'index', 'download-index'}:
+    if dataset not in DATASETS or phase not in {'download-data', 'download-corpus', 'download-associations', 'prepare', 'index', 'download-index'}:
         raise ValueError('invalid dataset/PHASE')
+    if corpus_source not in {'official', 'wiki18_100w'}:
+        raise ValueError('CORPUS_SOURCE must be official or wiki18_100w')
     if not math.isfinite(title_weight) or title_weight <= 0:
         raise ValueError('TITLE_WEIGHT must be finite and positive')
     root = ROOT / 'artifacts/benchmarks' / dataset / slug(version)
     with job(root / 'jobs' / stamp(phase), 'prepare_qa', dict(dataset=dataset, phase=phase,
-             revision=revision, title_weight=title_weight, corpus_limit=corpus_limit)):
+             revision=revision, title_weight=title_weight, corpus_limit=corpus_limit,
+             corpus_source=corpus_source, corpus_revision=corpus_revision, corpus_path=corpus_path,
+             corpus_chunk_words=corpus_chunk_words)):
         if phase in {'download-data', 'download-corpus'}:
-            download(root, dataset, phase.removeprefix('download-'), revision)
+            download(root, dataset, phase.removeprefix('download-'), revision,
+                     corpus_source=corpus_source, corpus_revision=corpus_revision,
+                     corpus_path=corpus_path, with_associations=True)
+        elif phase == 'download-associations':
+            from search_comp.data.musique_associations import download_exclusions
+            download_exclusions(root)
         elif phase == 'prepare':
-            prepare_environment(root, dataset, corpus_limit)
+            downloaded = verify_download(root, dataset, 'corpus')
+            if downloaded.get('corpus_source', 'wiki18_100w') != corpus_source:
+                raise ValueError('CORPUS_SOURCE differs from downloaded assets')
+            prepare_environment(root, dataset, corpus_limit, require_associations=True,
+                                corpus_chunk_words=corpus_chunk_words)
         elif phase == 'index':
-            prepared_environment(root, dataset, verify_corpus=True)
+            _, prepared = prepared_environment(root, dataset, verify_corpus=True)
+            if prepared.get('corpus_source', 'wiki18_100w') != corpus_source:
+                raise ValueError('CORPUS_SOURCE differs from prepared environment')
+            if corpus_source == 'official' and prepared.get('corpus_chunk_words', 0) != corpus_chunk_words:
+                raise ValueError('CORPUS_CHUNK_WORDS differs from prepared environment; choose a new VERSION')
             build_index(root, title_weight)
             verify_environment_index(root, dataset, title_weight)
         else:
+            _, prepared = prepared_environment(root, dataset)
+            if prepared.get('corpus_source', 'wiki18_100w') != corpus_source:
+                raise ValueError('CORPUS_SOURCE differs from prepared environment')
+            if corpus_source == 'official' and prepared.get('corpus_chunk_words', 0) != corpus_chunk_words:
+                raise ValueError('CORPUS_CHUNK_WORDS differs from prepared environment; choose a new VERSION')
             download_index(root, dataset, index_repo, index_revision, title_weight)
     print(f'BENCHMARK_DIR={root}', flush=True)
     return root

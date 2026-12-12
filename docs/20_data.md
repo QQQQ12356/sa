@@ -17,19 +17,46 @@ QA 从原始问答收集教师轨迹；OpenSeeker/Research/上游 BrowseComp-Plu
 
 ## 3. QA 资源与选题
 
-四套 FlashRAG QA 共用 `RUC-NLPIR/FlashRAG_datasets` 的固定 commit `bcafb8dd07d453be3cbeeeb3f78be1841bddf92c`，默认 VERSION=flashrag_v1；语料为 `retrieval-corpus/wiki18_100w.zip`。不执行远程数据集代码。
+四套 QA 的**问答划分**继续使用 `RUC-NLPIR/FlashRAG_datasets` 固定 commit `bcafb8dd07d453be3cbeeeb3f78be1841bddf92c`，保持原 train/dev/test。**检索证据**默认改为各数据集的官方资源，`CORPUS_SOURCE=official`、`VERSION=official_v1`；MuSiQue 使用自己的候选段落池，默认 `official_v2`。不执行远程数据集代码。
+
+| 数据集 | 默认官方语料 / 证据 | 覆盖范围 |
+|---|---|---|
+| HotpotQA | 2017-10-01 Wikipedia abstracts tar.bz2 | 官方 fullwiki 检索语料，含干扰文档 |
+| NQ | google-research-datasets/natural_questions 的 default train+validation 文档 | 原始 NQ 页面证据池，含全部来源页；不是完整 Wikipedia |
+| TriviaQA | triviaqa-rc.tar.gz 的 evidence/wikipedia 和 evidence/web | 官方 RC 证据池；不是全网或完整 Wikipedia |
+| 2WikiMultiHopQA | para_with_hyperlink.zip 的段落 JSONL | 官方段落资源，读取全部标题/句子，不按支持标签选文档 |
+| MuSiQue | MuSiQue-Ans train/dev/test 的全部候选段落 | 含干扰项的去重证据池；不是完整 Wikipedia |
+
+来源链接、版本和本地导入格式分别见各[数据集文件](datasets/README.md)。官方证据池与完整维基检索的难度不同，报告必须注明 `corpus_source`、`corpus_scope`、实际文档数和语料指纹。题目仍是 FlashRAG 开放域版本；NQ/TriviaQA 官方证据池不保证覆盖其每一题，不按参考答案筛选文档。
 
 | 阶段 | 00_assets.sh 中的 PHASE | 行为 |
 |---|---|---|
-| 题目 | download-data | 下载该 QA 的全部公开划分，建立保护范围 |
-| 语料 | download-corpus | 缓存共享 ZIP；各 benchmark 单独生成 prepared/索引 |
-| 预处理 | prepare | 流式转换语料，分离 train、protected 和评测题 |
-| 本地索引 | index | 构建 SQLite FTS5 BM25 |
+| 题目 | download-data | 下载该 QA 的全部公开划分；NQ/MuSiQue 同时下载关联题排除清单 |
+| 语料 | download-corpus | 下载本数据集官方资源；共享语料需显式选择 wiki18_100w |
+| 关联保护 | download-associations | 单独补齐固定 MuSiQue dev/test 单跳种子清单，适用于已有 NQ/MuSiQue 目录 |
+| 预处理 | prepare | 流式转换、官方文档去重/固定切分，分离 train、protected 和评测题 |
+| 本地索引 | index | 为本版本构建 SQLite FTS5 BM25 |
 | 索引导入 | download-index | 替代本地构建，显式填写 INDEX_REPO/INDEX_REVISION |
 
-同一资源环境各阶段沿用相同 VERSION。没有默认官方 SQLite 索引仓库；导入需 index.sqlite 和 index.manifest.json，实际哈希、嵌入来源、语料哈希、文档数和 TITLE_WEIGHT 必须匹配，不能直接使用 FAISS/Lucene 文件。CORPUS_LIMIT=0 为完整语料，正数仅供 smoke 并标注子集。MuSiQue 的候选段落池与 HOPS/COVERAGE_POLICY 是特例，见其文档。
+编辑 SH 后逐次运行，同一资源环境沿用同一 VERSION。00_assets 下载阶段使用网络；已缓存的本地预处理/建索引可离线。官方 URL 归档缓存在 `artifacts/cache/qa-evidence/`，NQ 与共享 wiki 使用 Hub 缓存；各 benchmark 独立生成 prepared/索引。清单记录上游地址/commit、本地路径和每个原文件 SHA256；HotpotQA 额外校验官方 MD5。首次记录的文件被修改后会拒绝复用。
 
-01_questions 在 LIMIT/shuffle 前保护全部 dev/test，去除 train 重复题；额外 PROTECTED_QUESTIONS 可提供其他基准 JSONL。SELECTION=original/shuffle，SEED 固定打乱，选题 LIMIT=0 全部。采集前复核所选记录确为当前快照的原 train 成员。语料只含标题/正文，答案、metadata、支持事实不进入请求。
+`CORPUS_CHUNK_WORDS=1024` 对官方长文按空白分词固定切段，0 保留全文。短文保持原文档 ID，长文 ID 追加切段大小/序号；切分不读取问题、答案或支持标签。`get_document` 返回索引中该段完整正文。`CORPUS_LIMIT=0` 处理全部资源，正数限制**输出段数**，仅供 smoke 并在清单标记子集；不减少下载量。MuSiQue 保持原候选段落，没有这两个参数。
+
+没有默认可直接使用的官方 SQLite 索引仓库。导入需要 `index.sqlite` 和 `index.manifest.json`，索引格式、benchmark、语料 SHA256、段数和 TITLE_WEIGHT 均须匹配，不能直接填 FAISS/Lucene 文件。切分、语料来源或 TITLE_WEIGHT 变化后需要新 VERSION 和匹配索引。
+
+### 共享 wiki 与本地资源
+
+前四套 QA 保留 `CORPUS_SOURCE=wiki18_100w`：下载固定 FlashRAG 快照中的 `retrieval-corpus/wiki18_100w.zip`。这是所有数据集可共用的上游文件；保持原 100 词 passage 和 ID，忽略官方切分参数，CORPUS_REVISION/CORPUS_PATH 留空。各数据集的 prepared 和索引仍单独校验。新实验可用 `VERSION=wiki18_v1`，并同步修改 01–04、训练/评测的目录和 PROFILE。已有 `flashrag_v1` 继续配原索引使用，不在原目录切换语料。
+
+`CORPUS_SOURCE=official` 时可设 `CORPUS_PATH=/绝对路径/资源` 导入官方格式文件，适合已有下载或网络受限环境。各文件按 SHA256 固定，本地导入始终标记为显式本地资源，不自动声明完整。NQ 支持官方格式 JSONL/JSONL.GZ/Parquet 目录，其他格式见各数据集说明。`CORPUS_REVISION` 仅用于 NQ 官方 Hub 快照，与问答 REVISION 独立；本地导入和其他官方 URL 资源留空。已有目录切换来源、revision 或本地路径须新 VERSION。
+
+### 选题与关联保护
+
+01_questions 在 LIMIT/shuffle 前保护全部 dev/test，去除 train 重复题；额外 PROTECTED_QUESTIONS 可提供其他基准 JSONL。SELECTION=original/shuffle，SEED 固定打乱，选题 LIMIT=0 全部。采集前复核所选记录确为当前快照的原 train 成员。索引只含标题/正文，不含答案、metadata、支持事实或分解。
+
+NQ 额外排除 MuSiQue 官方 `dev_test_singlehop_questions_v1.0.json` 中的关联种子：使用固定镜像 commit 和 SHA256，文本按 NFKC、HTML 实体、大小写、标点和空白规范化；有原始 NQ ID 时同时按 ID 匹配。FlashRAG 的 train_0 等是合成 ID，预处理官方 NQ 页面时按规范化问题恢复 `original_nq_ids` 并传递到采集/SFT。共享 wiki 无法补充原始 ID，仍执行种子文本排除。这是公开清单与可恢复 ID 的保护，不是语义改写检测，也不推断 MuSiQue 分解步骤 ID 等于原始 NQ ID。
+
+清单在 `raw/` 固定，NQ 新 prepared 额外保存 `associations.json` 和指纹；SFT 把完整保护规则嵌入 manifest，后续混合/训练不需联网。NQ 缺清单时选题/采集/SFT直接报错；NQ+MuSiQue 混合缺保护规则时也报错，包含零权重情形。升级旧数据的方法见 [NQ](datasets/nq.md#association) 与[混合训练](datasets/mixed.md#association)。
 
 <a id="teacher"></a>
 
@@ -103,6 +130,6 @@ export SA_RECOVERY_POLICY=mask
 
 ## 8. 混合与隔离检查
 
-[混合训练](datasets/mixed.md)支持命名来源、零权重与无放回抽样。所有父来源的保护题集合都合并，零权重也参与；split 优先级 test→validation→train，保护先于长度/比例筛选。新 QA 训练前复核冻结保护集合，测试前核对训练指纹和完整目标题集。
+[混合训练](datasets/mixed.md)支持命名来源、零权重与无放回抽样。所有父来源的保护题集合都合并，零权重也参与；split 优先级 test→validation→train，保护先于长度/比例筛选。新 QA 训练前复核冻结保护集合和 MuSiQue 单跳关联规则，测试前核对训练指纹和完整目标题集；MuSiQue 评测还会复查实际 NQ 训练数据中的关联种子。
 
 共享 Wikipedia 正文是检索环境的一部分，不把共享文档等同于题目划分泄漏；文本哈希保护也不保证基础模型预训练未见过公开题。BrowseComp-Plus 教师可能采自评测题本身，必须按所属文档单独排除训练重合。报告与产物检查见[70](70_artifacts.md)。

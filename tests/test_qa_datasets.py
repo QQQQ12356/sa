@@ -48,13 +48,32 @@ def environment(request, tmp_path, monkeypatch):
             calls.append((repo, revision))
             return SimpleNamespace(sha=REVISION)
     def fetch(repo, filename, **options):
-        assert options['revision'] == REVISION
+        from search_comp.data import musique_associations as associations
+        if repo == associations.REPO:
+            assert options['revision'] == associations.REVISION
+        else:
+            assert options['revision'] == REVISION
         return str(upstream / filename)
     monkeypatch.setitem(sys.modules, 'huggingface_hub', SimpleNamespace(HfApi=API, hf_hub_download=fetch))
     qa.download(root, dataset, 'data')
-    qa.download(root, dataset, 'corpus')
+    qa.download(root, dataset, 'corpus', corpus_source='wiki18_100w')
     assert all(repo == REPO and revision == REVISION for repo, revision in calls)
+    if dataset == 'nq':
+        from search_comp.data import musique_associations as associations
+        seed_file = upstream / associations.FILENAME
+        seed_file.parent.mkdir(parents=True, exist_ok=True)
+        write_json(seed_file, dict(natural_questions=[dict(id=12345, question='Reserved seed query?')]))
+        monkeypatch.setattr(associations, 'SHA256', digest(seed_file))
+        associations.download_exclusions(root)
     qa.prepare_environment(root, dataset)
+    if dataset == 'nq':
+        train_file = root / 'prepared/train.jsonl'
+        train = list(records(train_file))
+        train[0]['original_nq_ids'] = ['67890']
+        jsonl(train_file, train)
+        manifest = read_json(root / 'prepared/manifest.json')
+        manifest['train_sha256'] = digest(train_file)
+        write_json(root / 'prepared/manifest.json', manifest)
     build_index(root)
     for module in (pipeline, tc):
         monkeypatch.setattr(module, 'ROOT', tmp_path)
@@ -203,6 +222,9 @@ def test_native_collection_judge_prepare_and_train(environment, tmp_path, monkey
     row = next(records(collected / 'trajectories.jsonl'))
     assert row['source'] == QA_SOURCES[dataset] and row['upstream_split'] == 'train'
     assert row['status'] == 'completed' and row['answer_aliases'] == ['City of Paris']
+    if dataset == 'nq':
+        assert row['original_nq_ids'] == ['67890']
+        assert '67890' not in json.dumps(histories)
     assert 'Paris' not in json.dumps(histories[0]) and 'answer_leak' not in json.dumps(histories)
     from search_comp.data.official_native import TEACHER_SYSTEM
     assert histories[0][0]['content'] == TEACHER_SYSTEM
@@ -238,7 +260,10 @@ def test_native_collection_judge_prepare_and_train(environment, tmp_path, monkey
     prepared = tmp_path / f'artifacts/datasets/{source}/prepared/fixture'
     from search_comp.experiments.training import resolve_training
     _, manifest, _ = resolve_training('plain', source, prepared, 'student', 'qwen35', dict(max_length=16384), {})
-    assert len(manifest['isolation']['protected_question_keys']) == len(DATASETS[dataset]) - 1
+    assert len(manifest['isolation']['protected_question_keys']) == len(DATASETS[dataset]) - 1 + int(dataset == 'nq')
+    if dataset == 'nq':
+        assert next(records(prepared / 'train.jsonl'))['original_nq_ids'] == ['67890']
+        assert manifest['isolation']['association_guard']['source_ids']['nq'] == ['12345']
     # A modified train export cannot bypass protection just by retaining its manifest.
     jsonl(prepared / 'train.jsonl', [dict(question='dev heldout?')])
     with pytest.raises(ValueError, match='overlaps protected'):
