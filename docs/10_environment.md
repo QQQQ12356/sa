@@ -4,33 +4,48 @@
 
 核心顺序：[数据处理](20_data.md) → [训练配置](30_training.md) → [测试配置](40_evaluation.md)。本文集中保留安装、CUDA 修复与服务环境，凭据从外部运行环境提供。
 
+## 配置文件布局
+
+以下命令均在项目根目录执行。根目录保留 `requirements.txt` 作为统一安装入口；Python 依赖按用途放在 `requirements/`，Conda 环境定义放在 `environments/`。现有版本约束及训练、服务环境的隔离方式保持一致。
+
+| 文件 | 用途 |
+|---|---|
+| [requirements.txt](../requirements.txt) | 汇总训练、在线评测、导出工具与 pytest；不含检索扩展和 vLLM 服务 |
+| [train-cu126.txt](../requirements/train-cu126.txt) | 训练依赖，自动包含同目录的 CUDA 约束 |
+| [constraints-train-cu126.txt](../requirements/constraints-train-cu126.txt) | 限制可选 CUDA 组件版本，不主动安装这些组件 |
+| [browsecomp-plus.txt](../requirements/browsecomp-plus.txt) | cu126 环境的 Pyserini、FAISS 与 HTTP 客户端，沿用训练版本约束 |
+| [eval-openseeker.txt](../requirements/eval-openseeker.txt) | 在线评测工具依赖，包含导出工具，可单独安装 |
+| [tools-export.txt](../requirements/tools-export.txt) | 仅 Excel 导出，可在 CPU 环境独立安装 |
+| [vllm.txt](../requirements/vllm.txt) / [vllm-cu130.txt](../requirements/vllm-cu130.txt) | 独立模型服务；cu130 文件为自包含依赖清单 |
+| [train-cu126.yml](../environments/train-cu126.yml) | Python 3.11、CUDA 12.6 编译工具链及系统构建工具；Java 21 另行安装 |
+
 ## 1. 使用已安装的 cu126 环境
 
 ```bash
 conda activate search-comp-qwen35-cu126
-python -m pip install -r requirements.browsecomp-plus.txt
+python -m pip install -r requirements/browsecomp-plus.txt
 python -m pip check
 java -version
 python -c 'import torch, httpx, json5; print(torch.__version__, torch.version.cuda, torch.cuda.is_available())'
 ```
 
-`requirements.browsecomp-plus.txt` 增加了 vLLM 客户端的 HTTP 和工具参数解析依赖，继续约束原 PyTorch 版本。Java 21 用于 Lucene 读索引以及原生浏览器摘要高亮，`JAVA_HOME` 应指向同一 Java 安装。训练和 Beacon 评测继续使用 cu126 环境。在线 BrowseComp 的网页读取和评分环境见 [在线摘要](datasets/browsecomp.md#summary)。
+`requirements/browsecomp-plus.txt` 增加了 vLLM 客户端的 HTTP 和工具参数解析依赖，继续约束原 PyTorch 版本。Java 21 用于 Lucene 读索引以及原生浏览器摘要高亮，`JAVA_HOME` 应指向同一 Java 安装。训练和 Beacon 评测继续使用 cu126 环境。在线 BrowseComp 的网页读取和评分环境见 [在线摘要](datasets/browsecomp.md#summary)。
 
 从零安装时可用已有 Conda 描述文件准备 Python 和系统工具，也可直接用 uv 建立 Python 环境：
 
 ```bash
 # Conda 方案
-conda env create -f environment.train-cu126.yml
+conda env create -f environments/train-cu126.yml
 conda activate search-comp-qwen35-cu126
 python -m pip install --index-url https://download.pytorch.org/whl/cu126 'torch==2.7.0+cu126'
-python -m pip install -r requirements.txt -r requirements.browsecomp-plus.txt
+python -m pip install -r requirements.txt -r requirements/browsecomp-plus.txt
 ```
 
 ```bash
 # uv 方案。系统另行安装 Git 和 Java 21。
 uv venv .venv-cu126 --python 3.11
 uv pip install --python .venv-cu126/bin/python --index-url https://download.pytorch.org/whl/cu126 'torch==2.7.0+cu126'
-uv pip install --python .venv-cu126/bin/python -r requirements.txt -r requirements.browsecomp-plus.txt
+uv pip install --python .venv-cu126/bin/python -r requirements.txt -r requirements/browsecomp-plus.txt
 source .venv-cu126/bin/activate
 ```
 
@@ -49,7 +64,7 @@ python -m pip show cuda-toolkit cuda-python cuda-bindings nvidia-cuda-runtime nv
 # 检查上方 Required-by；若有必须使用 CUDA 13 的服务依赖，将其移入独立服务环境。
 python -m pip uninstall -y cuda-toolkit cuda-python cuda-bindings \
   nvidia-cuda-runtime nvidia-cuda-nvrtc nvidia-cuda-cupti nvidia-cuda-cccl
-python -m pip install -c requirements.train-cu126.txt \
+python -m pip install -c requirements/train-cu126.txt \
   cuda-toolkit==12.6.3 cuda-python==12.8.0 cuda-bindings==12.8.0
 python -m pip install --index-url https://download.pytorch.org/whl/cu126 'torch==2.7.0+cu126'
 python -m pip check
@@ -57,7 +72,7 @@ python -m pip check
 
 这里的 `cuda-toolkit` 只是 pip 元包；不要添加 `[all]`，其全部组件约束与 PyTorch 固定的个别运行库补丁版本不同。CUDA Python 的拆分 bindings 从 12.8 开始，`12.8.0` 不表示将 PyTorch 运行库升级为 12.8。`cuda-pathfinder` 有独立版本号，不能按 CUDA Toolkit 的版本号降级。保留 PyTorch 依赖的 `*-cu12` 包，也不要把 cuDNN、cuBLAS 等库的独立版本号统一改成 12.6。
 
-如需在后续 pip 安装中约束这些可选组件，可将下面内容另存为 `constraints.train-cu126.txt`；这是可选配置示例，不依赖安装脚本自动创建该文件：
+可选 CUDA 组件的约束已集中维护在 `requirements/constraints-train-cu126.txt`，并由 `requirements/train-cu126.txt` 自动加载。其主要约束为：
 
 ```text
 cuda-toolkit==12.6.3
@@ -69,7 +84,7 @@ nvidia-cuda-cupti<13
 nvidia-cuda-cccl<13
 ```
 
-后续安装扩展时显式同时传入 `-c requirements.train-cu126.txt -c constraints.train-cu126.txt`。若已在本地 requirements 中增加了对该文件的引用，也需同步保留两份文件。约束不主动安装 Toolkit，也不会移除已安装的 CUDA 13 包，因此已有环境仍需先按上方步骤清理。
+后续安装扩展时传入 `-c requirements/train-cu126.txt` 即可同时应用训练依赖与 CUDA 约束；只需限制可选 CUDA 组件时，可单独传入 `-c requirements/constraints-train-cu126.txt`。约束不主动安装 Toolkit，也不会移除已安装的 CUDA 13 包，因此已有环境仍需先按上方步骤清理。
 
 编译 DeepSpeed / causal-conv1d 时，使用环境内的 CUDA 12.6 Toolkit：
 
@@ -111,7 +126,7 @@ sa-vllm --version
 
 此方案使用 Python 3.12、vLLM 0.31.0、PyTorch 2.13.0+cu130，以及 NVIDIA 官方 `cuda-compat-13-0`。A800 是数据中心 GPU；官方兼容矩阵明确支持 R570 搭配该兼容包。环境内使用 CUDA 13.0 运行库，宿主机继续使用现有 R570 内核驱动和 CUDA 12.8 Toolkit。此方案不是 CUDA 12.8 wheel 方案，也不要求环境运行库与系统 Toolkit 相同。参考 [NVIDIA 前向兼容与支持矩阵](https://docs.nvidia.com/deploy/cuda-compatibility/forward-compatibility.html)、[vLLM 0.31.0 官方发行说明](https://github.com/vllm-project/vllm/releases/tag/v0.31.0)。
 
-脚本要求已安装 Conda、`nvidia-smi`、`dpkg-deb` 和 glibc >= 2.28；适合 Ubuntu 22.04/24.04。无需 sudo。它校验 NVIDIA 官方 deb 的 SHA256，只将驱动用户态兼容库解包到 Conda 环境，不执行 deb 的系统安装脚本。原训练环境保持 cu126。依赖在 [requirements.vllm-cu130.txt](../requirements.vllm-cu130.txt) 中声明，限制 CUDA 编译工具链为 13.0，并通过 PyTorch cu130 源解析。
+脚本要求已安装 Conda、`nvidia-smi`、`dpkg-deb` 和 glibc >= 2.28；适合 Ubuntu 22.04/24.04。无需 sudo。它校验 NVIDIA 官方 deb 的 SHA256，只将驱动用户态兼容库解包到 Conda 环境，不执行 deb 的系统安装脚本。原训练环境保持 cu126。依赖在 [requirements/vllm-cu130.txt](../requirements/vllm-cu130.txt) 中声明，限制 CUDA 编译工具链为 13.0，并通过 PyTorch cu130 源解析。
 
 默认使用可见 GPU 0，下载 `Qwen/Qwen3.5-4B` 并完成一条生成验证。可以改为服务器已有的原始模型或 Plain 检查点：
 
@@ -150,7 +165,7 @@ bash scripts/baseline/sh/50_run_browsecomp_plus_official_read.sh serve 8010
 
 ```bash
 uv venv .venv-vllm --python 3.12
-uv pip install --python .venv-vllm/bin/python --torch-backend=auto -r requirements.vllm.txt
+uv pip install --python .venv-vllm/bin/python --torch-backend=auto -r requirements/vllm.txt
 .venv-vllm/bin/vllm --version
 .venv-vllm/bin/python -c 'import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available())'
 ```

@@ -1,5 +1,6 @@
 # First install torch from the official cu126 index; see docs/10_environment.md.
 # Explicit local version prevents an accidental switch to another CUDA wheel.
+-c constraints-train-cu126.txt
 torch==2.7.0+cu126
 triton==3.3.0
 transformers==5.9.0

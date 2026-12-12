@@ -68,7 +68,7 @@ progress.json、summary.json 和 jobs/*的 queue_summary/candidates/questions �
 ## 3. Excel 汇总
 
 ```bash
-python -m pip install -r requirements.tools-export.txt
+python -m pip install -r requirements/tools-export.txt
 bash scripts/tools/sh/82_benchmark_excel.sh
 ```
 

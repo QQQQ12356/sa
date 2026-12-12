@@ -154,7 +154,7 @@ class DenseIndex:
         try:
             import faiss
         except ImportError as error:
-            raise RuntimeError("dense retrieval requires FAISS; install requirements.browsecomp-plus.txt") from error
+            raise RuntimeError("dense retrieval requires FAISS; install requirements/browsecomp-plus.txt") from error
 
         self.documents = documents
         directory = Path(directory)

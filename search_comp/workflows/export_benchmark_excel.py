@@ -231,7 +231,7 @@ def export_benchmarks(*, inputs, output_dir, run_name, include_details, include_
     try:
         from openpyxl import Workbook
     except ImportError as error:
-        raise RuntimeError("请在 Linux 安装 python -m pip install -r requirements.tools-export.txt") from error
+        raise RuntimeError("请在 Linux 安装 python -m pip install -r requirements/tools-export.txt") from error
 
     output_dir = path(output_dir)
     if not output_dir.is_relative_to((ROOT / "artifacts").resolve()):

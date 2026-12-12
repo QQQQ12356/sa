@@ -151,7 +151,7 @@ def install():
     run([sys.executable, "-m", "pip", "install", "uv==0.9.18"])
     run([
         sys.executable, "-m", "uv", "pip", "install", "--python", sys.executable,
-        "--torch-backend=cu130", "-r", ROOT / "requirements.vllm-cu130.txt",
+        "--torch-backend=cu130", "-r", ROOT / "requirements/vllm-cu130.txt",
     ])
     run([sys.executable, "-m", "pip", "check"])
     env = runtime_env(prefix)

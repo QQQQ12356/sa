@@ -33,8 +33,8 @@ def validate():
         if any(isinstance(node, ast.Import) and any(a.name == "argparse" for a in node.names)
                or isinstance(node, ast.ImportFrom) and node.module == "argparse" for node in ast.walk(tree)):
             raise AssertionError(f"公共脚本不应要求拼接命令行参数: {filename}")
-    for filename in [ROOT / "00_README.md", *sorted((ROOT / "docs").glob("*.md"))]:
-        if not re.match(r"\d{2}_", filename.name):
+    for filename in [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]:
+        if filename.parent == ROOT / "docs" and filename.name != "README.md" and not re.match(r"\d{2}_", filename.name):
             raise AssertionError(f"文档缺少序号前缀: {filename}")
         for target in re.findall(r"\[[^\]]*\]\(([^)]+)\)", filename.read_text(encoding="utf-8")):
             if "://" not in target and not target.startswith("#"):

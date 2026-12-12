@@ -1,4 +1,6 @@
-# Linux 环境统一依赖；先由 scripts/tools/00_setup_environment.py 安装 CUDA PyTorch。
--r requirements.train-cu126.txt
--r requirements.eval-openseeker.txt
+# Linux training, online evaluation, export tools, and tests.
+# Install CUDA PyTorch first; see docs/10_environment.md.
+# Retrieval and vLLM server dependencies are installed separately.
+-r requirements/train-cu126.txt
+-r requirements/eval-openseeker.txt
 pytest>=8,<10

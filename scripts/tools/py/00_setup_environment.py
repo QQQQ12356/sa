@@ -28,11 +28,12 @@ if __name__ == "__main__":
     os.environ.setdefault("XDG_CACHE_HOME", str(ROOT / "artifacts/cache"))
     venv.EnvBuilder(with_pip=True).create(ENVIRONMENT_DIR)
     python = str(ENVIRONMENT_DIR / "bin/python")
-    subprocess.run([python, "-m", "pip", "install", TORCH_SPEC, "--index-url", TORCH_INDEX], check=True)
+    constraints = str(ROOT / "requirements/constraints-train-cu126.txt")
+    subprocess.run([python, "-m", "pip", "install", "-c", constraints, TORCH_SPEC, "--index-url", TORCH_INDEX], check=True)
     subprocess.run([python, "-m", "pip", "install", "-r", str(ROOT / "requirements.txt")], check=True)
     if INSTALL_DEEPSPEED:
         os.environ["DS_BUILD_OPS"] = "0"
-        subprocess.run([python, "-m", "pip", "install", DEEPSPEED_SPEC, "--no-build-isolation"], check=True)
+        subprocess.run([python, "-m", "pip", "install", "-c", str(ROOT / "requirements/train-cu126.txt"), DEEPSPEED_SPEC, "--no-build-isolation"], check=True)
     freeze = subprocess.check_output([python, "-m", "pip", "freeze"], text=True)
     (ENVIRONMENT_DIR / "installed_requirements.txt").write_text(freeze, encoding="utf-8")
     print(f"环境已安装。后续脚本使用此解释器：{python}")

@@ -1,4 +1,4 @@
-# Linux x86_64. Install Python packages separately, in the order documented in
+# Linux x86_64 system dependencies. Install Python packages separately, following
 # docs/10_environment.md (torch must precede DeepSpeed / causal-conv1d).
 name: search-comp-qwen35-cu126
 channels:

@@ -1,5 +1,5 @@
 # 独立评测环境，不覆盖训练环境；与固定官方版本的直接工具依赖对齐。
--r requirements.tools-export.txt
+-r tools-export.txt
 # BrowseComp 工具固定版本在对应 artifacts/benchmarks/browsecomp/VERSION/vendor/OpenSeeker 中准备。
 openai==2.26.0
 qwen-agent==0.0.34
@@ -13,4 +13,4 @@ tqdm==4.67.3
 python-dotenv==1.2.2
 e2b==2.20.3
 e2b-code-interpreter==2.6.2
-# Beacon 的在线 BrowseComp 需要摘要端点，见 docs/11_sglang_summary.md。
+# Beacon 的在线 BrowseComp 需要摘要端点，见 docs/datasets/browsecomp.md#summary。

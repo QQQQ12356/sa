@@ -1,0 +1,13 @@
+# Constraints for optional pip CUDA packages in the torch 2.7.0+cu126 environment.
+# Constraints do not install a Toolkit; Conda supplies the 12.6 compiler.
+# Do not install cuda-toolkit[all]: some of its component pins differ from torch.
+cuda-toolkit==12.6.3
+# Split Python bindings start at CUDA 12.8; their version is not torch's runtime.
+cuda-python==12.8.0
+cuda-bindings==12.8.0
+# CUDA 13 uses these unsuffixed distributions. Fail resolution if requested
+# instead of silently adding a second CUDA major; CUDA 12 uses *-cu12 packages.
+nvidia-cuda-runtime<13
+nvidia-cuda-nvrtc<13
+nvidia-cuda-cupti<13
+nvidia-cuda-cccl<13

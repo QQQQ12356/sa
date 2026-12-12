@@ -1,6 +1,8 @@
-# A800 / Linux x86_64 / R570: use with 01_setup_vllm_conda.sh.
-# cuda-compat-13-0 is extracted separately; it is not a pip dependency.
--r requirements.vllm.txt
+# Standalone dependencies for the sa-vllm Conda environment (Linux x86_64).
+# Install from the project root with:
+# uv pip install --python "$CONDA_PREFIX/bin/python" --torch-backend=cu130 -r requirements/vllm-cu130.txt
+# R570/A800 also needs the separately configured cuda-compat-13-0 libraries.
+vllm==0.31.0
 torch==2.13.0+cu130
 torchvision==0.28.0+cu130
 torchaudio==2.11.0+cu130

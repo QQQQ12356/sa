@@ -85,7 +85,7 @@ class ExportSourceTests(ExportFixture, unittest.TestCase):
         self.assertEqual(list(exporter.detail_rows(filename)), [(3, dict(type="item", item_index=8, score=1))])
 
 
-@unittest.skipUnless(importlib.util.find_spec("openpyxl"), "Install requirements.tools-export.txt on Linux")
+@unittest.skipUnless(importlib.util.find_spec("openpyxl"), "Install requirements/tools-export.txt on Linux")
 class ExcelExportTests(ExportFixture, unittest.TestCase):
     def export(self, summaries, **options):
         settings = dict(inputs=[str(value) for value in summaries], output_dir=self.root / "artifacts/reports",
