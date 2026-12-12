@@ -7,7 +7,7 @@
 入口为`scripts/data/mixed/sh/00_mix.sh`。DATASETS 是注册来源名到 prepared 目录的 JSON 字典，字段顺序决定 RATIO 顺序；每个父版本需 manifest、train/validation/test 和相同 tokenizer 指纹。
 
 ```bash
-export SA_DATASETS='{"nq-deepseek-trajectories":"artifacts/datasets/nq-deepseek-trajectories/prepared/nq_official_corpus_read_qwen35_L16384_s42","triviaqa-deepseek-trajectories":"artifacts/datasets/triviaqa-deepseek-trajectories/prepared/triviaqa_official_corpus_read_qwen35_L16384_s42"}'
+export SA_DATASETS='{"nq-deepseek-trajectories":"artifacts/datasets/nq-deepseek-trajectories/prepared/nq_wiki18_read_qwen35_L16384_s42","triviaqa-deepseek-trajectories":"artifacts/datasets/triviaqa-deepseek-trajectories/prepared/triviaqa_official_corpus_read_qwen35_L16384_s42"}'
 export SA_RATIO=1:0
 export SA_TOKENIZER=/models/Qwen3.5-4B
 export SA_MAX_LENGTH=16384

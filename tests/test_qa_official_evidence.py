@@ -245,6 +245,10 @@ def test_asset_phase_rejects_changed_chunk_configuration(official_environment, t
         qa.prepare_assets(**settings, corpus_chunk_words=100)
     qa.prepare_assets(**settings, corpus_chunk_words=1024)
     assert qa.verify_environment_index(destination, dataset)['count'] > 0
+    settings['phase'] = 'verify'
+    with pytest.raises(ValueError, match='CHUNK_WORDS differs'):
+        qa.prepare_assets(**settings, corpus_chunk_words=100)
+    qa.prepare_assets(**settings, corpus_chunk_words=1024)
 
 
 def test_zero_weight_musique_still_excludes_nq_seed_and_id(tmp_path, monkeypatch, seed_guard):

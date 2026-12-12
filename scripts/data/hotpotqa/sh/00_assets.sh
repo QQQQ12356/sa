@@ -11,6 +11,8 @@ cd -- "$PROJECT_ROOT"
 
 export HF_HUB_OFFLINE=0
 
+# 已有本统一入口的 prepared/兼容索引时可用 verify（OFFLINE=1），随后从需要的阶段继续。
+# 旧 32/42 的 v1 环境继续使用旧入口；不在此覆盖或迁移已有产物。
 export SA_PHASE=download-data
 
 export SA_VERSION=official_v1

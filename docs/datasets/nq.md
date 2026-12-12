@@ -10,15 +10,25 @@
 | 发布 train / dev / test 数量 | 79,168 / 8,757 / 3,610，实际数量以下载/预处理 manifest 为准 |
 | 教师收集 | 原 train，先排除全部 dev/test 规范化同题 |
 | 独立评测 | test |
-| 语料/索引 | 官方 NQ train+validation 来源页面证据池 / SQLite FTS5 BM25 |
+| 语料/索引 | 默认复用已处理的 wiki18_100w / SQLite FTS5 BM25；官方 NQ 页面池保留为可选配置 |
 | 轨迹身份 | `nq-deepseek-trajectories` |
 | 指标 | answer-only、答案别名取最佳 EM/F1；不是支持事实/joint 分数 |
 
 采用 FlashRAG 发布的开放域 Natural Questions 版本；dev 与 test 均受保护，默认只在 test 报独立结果。
 
-## 2. 官方证据资源
+## 2. 复用现有 wiki18_100w 环境
 
-默认从 [Google 官方 HF 数据集](https://huggingface.co/datasets/google-research-datasets/natural_questions) 下载 `default/train-*.parquet` 与 `default/validation-*.parquet` 全部文档分片，固定 commit `e8103d566bef4154c2c12b17c6095ec5275840cc`；不重复读取 dev 配置。来源参考 [Natural Questions 官方项目](https://github.com/google-research-datasets/natural-questions)。下载包含原始 HTML/标注等字段，预处理仅读取 id、document、question，正文由非 HTML tokens 组成；不读取 annotations 答案。所有来源页统一去重并按 1024 词切分，不按当前问题挑页或按答案挑段。
+NQ 入口默认 `VERSION=flashrag_v1`、`CORPUS_SOURCE=wiki18_100w`、`PHASE=verify`、`HF_HUB_OFFLINE=1`，衔接已经下载并处理好的资源。`flashrag_v1` 是已有版本的默认目录名，不是对本机产物的自动探测；实际版本名不同，修改 00 的 VERSION，并同步 01/02 和三种方法评测入口的 BENCHMARK_DIR。
+
+verify 校验 prepared 问答/语料指纹、保护清单、SQLite 索引及 TITLE_WEIGHT，不下载、不重做 prepare、不重建 index；会生成独立校验 job 记录。原 wiki 的 100 词 passage 和 ID 保持不变，不转换为官方 NQ 页面池。需要已有 `prepared/manifest.json`、`questions.jsonl`、`train.jsonl`、`protected.jsonl`、`corpus.jsonl`、`index.sqlite` 和 `index.manifest.json`。只有原始 ZIP 或只有处理后的语料还不够：缺哪个阶段就只补哪个阶段，索引文件必须是本项目兼容的 SQLite 索引。
+
+已完成的阶段直接跳过：已有合格选题时从 02_collect 开始；已有轨迹时从 03_judge 开始；已有完整 verified 时从 04_prepare_sft 开始。续收沿用原 QUESTIONS_DIR 和采集 PROFILE，不能仅为匹配新默认名而重命名已有目录或改 manifest。
+
+### 可选：官方 NQ 页面证据池
+
+仅在明确需要该实验设置时，使用另一 VERSION（例如 official_v1），设置 CORPUS_SOURCE=official、CORPUS_CHUNK_WORDS=1024，从 download-data/download-corpus/prepare/index 建立新环境，并同步下游路径和新 PROFILE。不要在已有 wiki 版本内切换来源。
+
+此配置从 [Google 官方 HF 数据集](https://huggingface.co/datasets/google-research-datasets/natural_questions) 下载 `default/train-*.parquet` 与 `default/validation-*.parquet` 全部文档分片，固定 commit `e8103d566bef4154c2c12b17c6095ec5275840cc`；不重复读取 dev 配置。来源参考 [Natural Questions 官方项目](https://github.com/google-research-datasets/natural-questions)。下载包含原始 HTML/标注等字段，预处理仅读取 id、document、question，正文由非 HTML tokens 组成；不读取 annotations 答案。所有来源页统一去重并按 1024 词切分，不按当前问题挑页或按答案挑段。
 
 这是官方来源页的检索池，包含 train+validation 的文档；训练问题仍只来自开放域 NQ train，dev/test 问题受保护。它不等同于完整维基或标准 DPR wiki18_100w 设置，也不保证覆盖 FlashRAG 开放域版本所有题目。官方 Parquet 体积较大，准备下载缓存、输出 JSONL、索引及预处理暂存空间；CORPUS_LIMIT 不缩小下载。
 
@@ -36,11 +46,11 @@ NQ 的 download-data 自动取得 MuSiQue 官方 dev/test 单跳种子排除文�
 
 ## 3. 数据处理入口
 
-编辑 `scripts/data/nq/sh/00_assets.sh`，保持 VERSION=official_v1、CORPUS_SOURCE=official，依次修改 PHASE 为 download-data、download-corpus、prepare、index，每次运行同一个文件。已有兼容索引时用 download-index 替代 index，必须显式配置 INDEX_REPO。
+编辑 `scripts/data/nq/sh/00_assets.sh`，VERSION 指向已有 wiki 环境，保持 CORPUS_SOURCE=wiki18_100w、PHASE=verify。首次准备才依次运行 download-data、download-corpus、prepare、index；下载阶段 HF_HUB_OFFLINE=0。仅缺关联清单时用 download-associations 补齐后再回到 verify。已有语料但缺索引时只运行 index；download-index 仅用于显式配置的兼容 INDEX_REPO。
 
 ```bash
 bash scripts/data/nq/sh/00_assets.sh
-# 索引完成后，先编辑各文件中的模型/服务路径，再按顺序执行
+# 校验通过后，编辑各文件中的模型/服务路径；已有产物可从对应阶段继续
 bash scripts/data/nq/sh/01_questions.sh
 bash scripts/data/nq/sh/02_collect.sh
 bash scripts/data/nq/sh/03_judge.sh
@@ -49,13 +59,15 @@ bash scripts/data/nq/sh/04_prepare_sft.sh
 
 | 阶段字段 | 本入口默认值 / 修改方式 |
 |---|---|
-| BENCHMARK_DIR | `artifacts/benchmarks/nq/official_v1` |
-| 选题 PROFILE | `nq_official_train_v1`；SELECTION=shuffle、SEED=42、LIMIT=0 全部合格 train |
-| 采集 PROFILE | `nq_official_v1`；QUESTIONS_DIR 填 01 输出，TARGET_COUNT 先用 5，凭据由外部 DEEPSEEK_API_KEY 提供 |
+| BENCHMARK_DIR | `artifacts/benchmarks/nq/flashrag_v1`；实际已有版本不同则同步修改 |
+| 选题 PROFILE | `nq_wiki18_train_v1`；SELECTION=shuffle、SEED=42、LIMIT=0 全部合格 train；已有选题无需重跑 |
+| 采集 PROFILE | `nq_wiki18_v1`；QUESTIONS_DIR 填 01 输出或已有选题，TARGET_COUNT 先用 5，凭据由外部 DEEPSEEK_API_KEY 提供；续收填原 PROFILE |
 | 裁判 | COLLECTION_DIR 填 02 输出，URLS/MODEL 匹配本地裁判服务；只用完整 verified.jsonl |
-| SFT PROFILE | `nq_official_corpus_read_qwen35_L16384_s42`；INPUTS 填 03 输出，MODELS 与后续训练 MODEL_PATH 一致 |
+| SFT PROFILE | `nq_wiki18_read_qwen35_L16384_s42`；INPUTS 填 03 输出，MODELS 与后续训练 MODEL_PATH 一致 |
 
 采集固定与 MuSiQue 相同的 native teacher/official-read、top-5/512 和索引段完整读取。覆盖不足的失败或不正确回答不进入合格训练；不保证语料包含每题答案。预算、续收、错误桶和隔离规则统一见 20 与 60。
+
+与旧 HotpotQA 的对应关系是：资源准备对应 32，01_questions 对应 42 的 prepare，02/03/04 分别对应 43/44/45；采集、Judge、SFT 使用同一核心实现。NQ 不具备旧 HotpotQA 的 supporting_facts/context，因此不伪造 complete 支持句覆盖筛选，保留自身 dev/test 与 MuSiQue 关联题保护。
 
 ## 4. 训练与测试入口
 

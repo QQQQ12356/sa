@@ -371,7 +371,7 @@ def prepare_assets(*, dataset, version, phase, revision, title_weight, index_rep
                    corpus_revision=None, corpus_path=None, corpus_chunk_words=1024):
     from search_comp.experiments.runtime import ROOT, configure, job, slug, stamp
     configure(environment)
-    if dataset not in DATASETS or phase not in {'download-data', 'download-corpus', 'download-associations', 'prepare', 'index', 'download-index'}:
+    if dataset not in DATASETS or phase not in {'download-data', 'download-corpus', 'download-associations', 'prepare', 'index', 'download-index', 'verify'}:
         raise ValueError('invalid dataset/PHASE')
     if corpus_source not in {'official', 'wiki18_100w'}:
         raise ValueError('CORPUS_SOURCE must be official or wiki18_100w')
@@ -395,6 +395,18 @@ def prepare_assets(*, dataset, version, phase, revision, title_weight, index_rep
                 raise ValueError('CORPUS_SOURCE differs from downloaded assets')
             prepare_environment(root, dataset, corpus_limit, require_associations=True,
                                 corpus_chunk_words=corpus_chunk_words)
+        elif phase == 'verify':
+            # Reuse an existing environment without downloading or rebuilding it.
+            _, prepared = prepared_environment(root, dataset)
+            if prepared.get('corpus_source', 'wiki18_100w') != corpus_source:
+                raise ValueError('CORPUS_SOURCE differs from prepared environment')
+            if corpus_source == 'official' and prepared.get('corpus_chunk_words', 0) != corpus_chunk_words:
+                raise ValueError('CORPUS_CHUNK_WORDS differs from prepared environment; choose a new VERSION')
+            from search_comp.data.musique_associations import load_exclusions
+            load_exclusions(root, required=dataset == 'nq')
+            verify_environment_index(root, dataset, title_weight)
+            print(f'[verify {dataset}] corpus_source={prepared.get("corpus_source", "wiki18_100w")} '
+                  f'documents={prepared["documents"]} train_questions={prepared["train_questions"]}', flush=True)
         elif phase == 'index':
             _, prepared = prepared_environment(root, dataset, verify_corpus=True)
             if prepared.get('corpus_source', 'wiki18_100w') != corpus_source:

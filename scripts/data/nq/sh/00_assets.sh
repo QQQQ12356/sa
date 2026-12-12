@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 默认官方证据资源；共享语料可设 CORPUS_SOURCE=wiki18_100w 并使用新 VERSION。
+# 默认复用已处理的 wiki18_100w 环境；VERSION 必须填写已有目录名。
 # 独立数据集入口；参数说明：docs/datasets/README.md、docs/60_parameters.md。
 set -euo pipefail
 PYTHON_BIN="${PYTHON_BIN:-python}"
@@ -9,11 +9,14 @@ PROJECT_ROOT=$(cd -- "$SCRIPT_DIR/../../../.." && pwd)
 (( $# == 0 )) || { echo '请编辑 SH 参数，不接受附加参数。' >&2; exit 2; }
 cd -- "$PROJECT_ROOT"
 
-export HF_HUB_OFFLINE=0
+# verify 离线校验已有 prepared/索引，不重新下载、预处理或建索引。
+# 首次准备才依次改 PHASE=download-data/download-corpus/prepare/index，下载时 OFFLINE=0。
+# 旧环境缺关联题清单时只补 download-associations，再回到 verify。
+export HF_HUB_OFFLINE=1
 
-export SA_PHASE=download-data
+export SA_PHASE=verify
 
-export SA_VERSION=official_v1
+export SA_VERSION=flashrag_v1
 
 export SA_REVISION='bcafb8dd07d453be3cbeeeb3f78be1841bddf92c'
 
@@ -25,14 +28,14 @@ export SA_INDEX_REVISION=''
 
 export SA_CORPUS_LIMIT=0
 
-# official：本数据集官方语料/证据；wiki18_100w：共享FlashRAG语料。
-export SA_CORPUS_SOURCE=official
+# wiki18_100w：复用共享 FlashRAG 语料；official 需使用另一 VERSION。
+export SA_CORPUS_SOURCE=wiki18_100w
 # 仅NQ官方HF语料支持revision；空使用代码固定commit，与题目REVISION独立。
 export SA_CORPUS_REVISION=''
 # 可选本地资源；official 按原格式导入，wiki18 可填 02_download_wiki18 输出的 ZIP。
 export SA_CORPUS_PATH=''
 # 官方长文按固定词数切分；0保留全文。共享wiki保持原100词段落和ID。
-export SA_CORPUS_CHUNK_WORDS=1024
+export SA_CORPUS_CHUNK_WORDS=0
 
 export SA_ENTRY=data/nq/00_assets
 export SA_LAUNCHER="$SCRIPT_DIR/00_assets.sh"

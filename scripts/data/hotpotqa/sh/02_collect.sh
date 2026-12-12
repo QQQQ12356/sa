@@ -8,8 +8,8 @@ PROJECT_ROOT=$(cd -- "$SCRIPT_DIR/../../../.." && pwd)
 (( $# == 0 )) || { echo '请编辑 SH 参数，不接受命令行附加参数。' >&2; exit 2; }
 cd -- "$PROJECT_ROOT"
 
-# hotpotqa train + 独立Wikipedia passages/BM25 + DeepSeek native + official-read。
-# 固定 search top-5/512 tokens，get_document 返回完整正文；使用共享 wiki18_100w 语料。
+# hotpotqa train + 本版本语料/BM25 + DeepSeek native + official-read。
+# 固定 search top-5/512 tokens，get_document 返回完整正文；默认官方 abstracts，也支持显式共享 wiki 版本。
 # 参数详见 docs/datasets/README.md；外部设置 DEEPSEEK_API_KEY。
 # 本地 tokenizer 与索引均预先准备；API 调用不受此开关影响。
 export HF_HUB_OFFLINE=1

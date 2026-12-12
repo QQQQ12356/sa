@@ -79,12 +79,12 @@ QA 从原始问答收集教师轨迹；OpenSeeker/Research/上游 BrowseComp-Plu
 
 ## 3. QA 资源与选题
 
-四套 QA 的**问答划分**继续使用 `RUC-NLPIR/FlashRAG_datasets` 固定 commit `bcafb8dd07d453be3cbeeeb3f78be1841bddf92c`，保持原 train/dev/test。**检索证据**默认改为各数据集的官方资源，`CORPUS_SOURCE=official`、`VERSION=official_v1`；MuSiQue 使用自己的候选段落池，默认 `official_v2`。不执行远程数据集代码。
+四套 QA 的**问答划分**继续使用 `RUC-NLPIR/FlashRAG_datasets` 固定 commit `bcafb8dd07d453be3cbeeeb3f78be1841bddf92c`，保持原 train/dev/test。HotpotQA、TriviaQA、2WikiMultiHopQA 新资源入口默认 `CORPUS_SOURCE=official`、`VERSION=official_v1`；NQ 默认复用已有 `flashrag_v1` 的 `wiki18_100w`，00_assets 默认只做 verify。MuSiQue 使用自己的候选段落池，默认 `official_v2`。不执行远程数据集代码。
 
 | 数据集 | 默认官方语料 / 证据 | 覆盖范围 |
 |---|---|---|
 | HotpotQA | 2017-10-01 Wikipedia abstracts tar.bz2 | 官方 fullwiki 检索语料，含干扰文档 |
-| NQ | google-research-datasets/natural_questions 的 default train+validation 文档 | 原始 NQ 页面证据池，含全部来源页；不是完整 Wikipedia |
+| NQ（可选 official；默认复用 wiki18_100w） | google-research-datasets/natural_questions 的 default train+validation 文档 | 原始 NQ 页面证据池，含全部来源页；不是完整 Wikipedia |
 | TriviaQA | triviaqa-rc.tar.gz 的 evidence/wikipedia 和 evidence/web | 官方 RC 证据池；不是全网或完整 Wikipedia |
 | 2WikiMultiHopQA | para_with_hyperlink.zip 的段落 JSONL | 官方段落资源，读取全部标题/句子，不按支持标签选文档 |
 | MuSiQue | MuSiQue-Ans train/dev/test 的全部候选段落 | 含干扰项的去重证据池；不是完整 Wikipedia |
@@ -99,8 +99,17 @@ QA 从原始问答收集教师轨迹；OpenSeeker/Research/上游 BrowseComp-Plu
 | 预处理 | prepare | 流式转换、官方文档去重/固定切分，分离 train、protected 和评测题 |
 | 本地索引 | index | 为本版本构建 SQLite FTS5 BM25 |
 | 索引导入 | download-index | 替代本地构建，显式填写 INDEX_REPO/INDEX_REVISION |
+| 已有环境复用 | verify | 离线校验 prepared/语料/索引、标题权重和关联题清单；不下载、不重做 prepare/index，保留 job 记录 |
 
 编辑 SH 后逐次运行，同一资源环境沿用同一 VERSION。00_assets 下载阶段使用网络；已缓存的本地预处理/建索引可离线。官方 URL 归档缓存在 `artifacts/cache/qa-evidence/`；NQ 等 Hub 文件按下载模式使用 Hub 或统一外部缓存，共享 wiki 的外部模式复用专用目录；各 benchmark 独立生成 prepared/索引。清单记录上游地址/commit、本地路径和每个原文件 SHA256；HotpotQA 额外校验官方 MD5。首次记录的文件被修改后会拒绝复用。
+
+### 沿用旧 HotpotQA 的阶段与已有产物
+
+五套 QA 均保留独立 SH 参数入口，核心阶段按旧 HotpotQA 的资源→选题→采集→Judge→SFT 使用：00_assets 对应旧 32，01_questions 对应旧 42 的 prepare，02_collect/03_judge/04_prepare_sft 对应旧 43/44/45。教师 native/official-read、工具执行、续收、判分和 SFT 准备共用实现；题目来源、支持事实覆盖和独立评测范围仍按各数据集定义。
+
+已有 prepared 和兼容 SQLite 索引时，统一 00_assets 可设 PHASE=verify 后从 01 开始；有选题则跳到 02，有采集则跳到 03，有完整 verified 则跳到 04。不重新下载和预处理已经完成的资源。只有 ZIP/语料、尚无项目索引时先补 prepare/index 中缺失的步骤。旧 HotpotQA 继续用原 32/42/43/44/45 和原路径，已 Judge 轨迹直接进入 45；不要求迁移到新 HotpotQA official_v1。两套 HotpotQA 的 03/04 也可显式填旧采集/verified 路径，共用同一来源校验。
+
+NQ 的默认 SH 路径现为 `artifacts/benchmarks/nq/flashrag_v1`；这只是默认已有版本名，实际环境位于其他目录时同步修改 VERSION/BENCHMARK_DIR。缺 MuSiQue 关联题清单时只补 download-associations，不重做语料或索引；关联题仍在选题、采集和 SFT 阶段排除。已有选题/采集续跑沿用原 PROFILE，默认的新 wiki18 PROFILE 仅用于尚未建立的产物。
 
 `CORPUS_CHUNK_WORDS=1024` 对官方长文按空白分词固定切段，0 保留全文。短文保持原文档 ID，长文 ID 追加切段大小/序号；切分不读取问题、答案或支持标签。`get_document` 返回索引中该段完整正文。`CORPUS_LIMIT=0` 处理全部资源，正数限制**输出段数**，仅供 smoke 并在清单标记子集；不减少下载量。MuSiQue 保持原候选段落，没有这两个参数。
 

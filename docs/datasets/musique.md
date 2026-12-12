@@ -33,6 +33,7 @@ bash scripts/data/musique/sh/04_prepare_sft.sh
 |---|---|
 | 资源 | BENCHMARK_DIR 后续填写 artifacts/benchmarks/musique/official_v2；download-data 取 train，download-corpus 取 train/dev/test；没有 CORPUS_LIMIT 参数 |
 | 索引导入 | PHASE=download-index 可替代 index，显式填 INDEX_REPO，来源/语料/哈希/标题权重必须匹配；无默认官方 SQLite 下载地址 |
+| 已有环境 | PHASE=verify、HF_HUB_OFFLINE=1 校验已有 prepared/语料/索引和关联清单，不下载或重建；已有选题/采集/verified 可分别从 02/03/04 继续 |
 | 选题 | PROFILE=musique_train_v2；HOPS 默认[3,4]，SELECTION=shuffle、SEED=42、LIMIT=0 |
 | 覆盖 | COVERAGE_POLICY=complete 逐一核验支持段落 ID、标题和完整正文；all 保留并标记未确认覆盖；coverage.jsonl 保存核查结果 |
 | 额外保护 | PROTECTED_QUESTIONS 提供其他 benchmark 题集，记录 SHA256 |

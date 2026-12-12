@@ -10,9 +10,10 @@ cd -- "$PROJECT_ROOT"
 
 export HF_HUB_OFFLINE=1
 
-export SA_PROFILE=nq_official_train_v1
+export SA_PROFILE=nq_wiki18_train_v1
 
-export SA_BENCHMARK_DIR=artifacts/benchmarks/nq/official_v1
+# 与 00_assets 的已有 VERSION 一致；已有选题可跳过本步，直接填入 02。
+export SA_BENCHMARK_DIR=artifacts/benchmarks/nq/flashrag_v1
 
 export SA_PROTECTED_QUESTIONS='[]'
 

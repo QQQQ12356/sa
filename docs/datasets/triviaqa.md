@@ -26,6 +26,8 @@
 
 编辑 `scripts/data/triviaqa/sh/00_assets.sh`，保持 VERSION=official_v1、CORPUS_SOURCE=official，依次修改 PHASE 为 download-data、download-corpus、prepare、index，每次运行同一个文件。已有兼容索引时用 download-index 替代 index，必须显式配置 INDEX_REPO。
 
+已有本版本 prepared 和兼容 SQLite 索引时，设 PHASE=verify、HF_HUB_OFFLINE=1 校验后继续，无需重新下载/预处理/建索引；已有选题、采集或 verified 可直接从 02、03 或 04 开始。沿用已有 wiki 版本时保持原 VERSION、CORPUS_SOURCE=wiki18_100w 和下游路径。采集/Judge/SFT 与旧 HotpotQA 共用核心实现。
+
 ```bash
 bash scripts/data/triviaqa/sh/00_assets.sh
 # 索引完成后，先编辑各文件中的模型/服务路径，再按顺序执行

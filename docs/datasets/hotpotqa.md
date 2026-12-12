@@ -26,6 +26,8 @@
 
 编辑 `scripts/data/hotpotqa/sh/00_assets.sh`，保持 VERSION=official_v1、CORPUS_SOURCE=official，依次修改 PHASE 为 download-data、download-corpus、prepare、index，每次运行同一个文件。已有兼容索引时用 download-index 替代 index，必须显式配置 INDEX_REPO。
 
+已有本统一入口 prepared 和兼容 SQLite 索引时，可设 PHASE=verify、HF_HUB_OFFLINE=1 校验后继续，无需重新准备。旧编号流程的 v1 环境与已 Judge 轨迹按[已有 abstracts 实验](#legacy)继续，不迁移到本节的新目录。
+
 ```bash
 bash scripts/data/hotpotqa/sh/00_assets.sh
 # 索引完成后，先编辑各文件中的模型/服务路径，再按顺序执行
@@ -73,5 +75,9 @@ Plain/Beacon 的 DATASET_NAME 为 `hotpotqa-deepseek-trajectories`，DATASET_DIR
 | 三方法测试 | `scripts/<method>/sh/47_run_hotpotqa.sh`，共享 benchmark 提示词，官方 HotpotQA 评分 |
 
 42 的 COVERAGE_POLICY=complete 只保留支持句在 abstracts 中全部核验的 train 题，all 保留并标记未确认覆盖；PROTECTED_QUESTIONS 补充其他题集。43 使用 native/official-read，来源仍是 hotpotqa-deepseek-trajectories，选题/采集/SFT 的旧 PROFILE 不带 flashrag。
+
+已有 43 采集且 44 Judge 完成时，直接将完整检验目录的 verified.jsonl 填入 45 的 INPUTS，MODELS 填实际训练 tokenizer，使用未存在的 SFT PROFILE 即可继续。无需重跑 32/42/43/44，也无需迁移到新 official_v1。统一入口 03_judge/04_prepare_sft 与旧 44/45 共用核心实现；若使用它们，显式把 COLLECTION_DIR/INPUTS 改为旧产物路径，不能沿用其默认的新采集路径。
+
+NQ 等数据集沿用同样的采集→Judge→SFT 阶段；NQ 默认复用已处理的 wiki18_100w，资源阶段只做 verify。来源题格式与覆盖规则仍按各数据集保留，见[已有产物复用](../20_data.md#沿用旧-hotpotqa-的阶段与已有产物)。
 
 旧 47 使用答案、支持事实和 joint 指标，可按脚本开启本地语义裁判；不能与新统一入口的 answer-only 分数直接等同。原题、语料、索引必须成套，禁止将新旧 prepared/index 交叉填写。两套语料版本、PROFILE 和指标在报告中明确区分。

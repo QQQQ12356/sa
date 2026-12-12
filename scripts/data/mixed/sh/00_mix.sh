@@ -8,9 +8,9 @@ PROJECT_ROOT=$(cd -- "$SCRIPT_DIR/../../../.." && pwd)
 (( $# == 0 )) || { echo '请编辑 SH 参数，不接受附加参数。' >&2; exit 2; }
 cd -- "$PROJECT_ROOT"
 
-export SA_DATASETS='{"hotpotqa-deepseek-trajectories":"artifacts/datasets/hotpotqa-deepseek-trajectories/prepared/hotpotqa_official_corpus_read_qwen35_L16384_s42","nq-deepseek-trajectories":"artifacts/datasets/nq-deepseek-trajectories/prepared/nq_official_corpus_read_qwen35_L16384_s42"}'
+export SA_DATASETS='{"hotpotqa-deepseek-trajectories":"artifacts/datasets/hotpotqa-deepseek-trajectories/prepared/hotpotqa_official_read_qwen35_L16384_s42","nq-deepseek-trajectories":"artifacts/datasets/nq-deepseek-trajectories/prepared/nq_wiki18_read_qwen35_L16384_s42"}'
 
-export SA_PROFILE=qa_mix_official_v2
+export SA_PROFILE=qa_mix_hotpot_wiki18_v1
 
 export SA_TOKENIZER=/models/Qwen3.5-4B
 

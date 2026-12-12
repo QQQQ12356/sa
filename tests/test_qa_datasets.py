@@ -133,6 +133,43 @@ def test_extensionless_hub_blob_prepares_and_indexes(environment, tmp_path):
     assert qa.verify_environment_index(destination, dataset)['count'] == 1
 
 
+def test_verify_reuses_existing_assets_without_download_or_rebuild(environment, tmp_path, monkeypatch):
+    from search_comp.experiments import runtime
+    dataset, root = environment
+    destination = tmp_path / 'cli/artifacts/benchmarks' / dataset / 'existing'
+    shutil.copytree(root, destination)
+    monkeypatch.setattr(runtime, 'ROOT', tmp_path / 'cli')
+    monkeypatch.setattr(runtime, 'configure', lambda _: None)
+    def forbidden(*args, **kwargs):
+        pytest.fail('verify must not download, prepare or rebuild existing assets')
+    for name in ('download', 'prepare_environment', 'build_index', 'download_index'):
+        monkeypatch.setattr(qa, name, forbidden)
+    tracked = [f for f in destination.rglob('*') if f.is_file()]
+    before = {f: (digest(f), f.stat().st_mtime_ns) for f in tracked}
+    options = dict(dataset=dataset, version='existing', phase='verify', revision=None,
+        title_weight=1., index_repo=None, index_revision=None, environment={}, corpus_source='wiki18_100w')
+    assert qa.prepare_assets(**options) == destination
+    assert {f: (digest(f), f.stat().st_mtime_ns) for f in tracked} == before
+    with pytest.raises(ValueError, match='CORPUS_SOURCE differs'):
+        qa.prepare_assets(**dict(options, corpus_source='official'))
+    with pytest.raises(ValueError, match='index/corpus/settings mismatch'):
+        qa.prepare_assets(**dict(options, title_weight=2.))
+    if dataset == 'nq':
+        # Old wiki manifests omitted corpus_source and still use the same corpus/index.
+        manifest_file = destination / 'prepared/manifest.json'
+        manifest = read_json(manifest_file)
+        manifest.pop('corpus_source')
+        write_json(manifest_file, manifest)
+        assert qa.prepare_assets(**options) == destination
+        (destination / 'raw/musique_associations.manifest.json').unlink()
+        with pytest.raises(ValueError, match='download-associations'):
+            qa.prepare_assets(**options)
+    with (destination / 'prepared/corpus.jsonl').open('a') as target:
+        target.write('\n')
+    with pytest.raises(ValueError, match='corpus checksum changed'):
+        qa.verify_environment_index(destination, dataset)
+
+
 @pytest.mark.parametrize('name,body,message', [
     ('hash-without-suffix', b'PK\x03\x04truncated', 'invalid or incomplete corpus ZIP'),
     ('corpus.zip', b'not a ZIP', 'invalid or incomplete corpus ZIP'),

@@ -65,6 +65,25 @@ def selection(root, **changes):
     return mq.prepare_questions(**dict(options, **changes))
 
 
+def test_verify_existing_pool_does_not_rebuild(environment, tmp_path, monkeypatch):
+    from search_comp.experiments import runtime
+    from search_comp.data import musique_associations as associations
+    root = tmp_path / 'cli/artifacts/benchmarks/musique/existing'
+    shutil.copytree(environment, root)
+    monkeypatch.setattr(runtime, 'ROOT', tmp_path / 'cli')
+    monkeypatch.setattr(runtime, 'configure', lambda _: None)
+    def forbidden(*args, **kwargs):
+        pytest.fail('verify must not download or rebuild')
+    for name in ('download', 'prepare_environment', 'build_index', 'download_index'):
+        monkeypatch.setattr(assets, name, forbidden)
+    monkeypatch.setattr(associations, 'load_exclusions', lambda *args, **kwargs: {})
+    tracked = [f for f in root.rglob('*') if f.is_file()]
+    before = {f: (digest(f), f.stat().st_mtime_ns) for f in tracked}
+    assets.prepare_assets(version='existing', phase='verify', revision=None, title_weight=2.,
+                          index_repo=None, index_revision=None, environment={})
+    assert {f: (digest(f), f.stat().st_mtime_ns) for f in tracked} == before
+
+
 def parameters(name):
     script = ROOT / f'scripts/data/py/{name}.py'
     schema = runpy.run_path(str(script), run_name='inspect')['SCHEMA']

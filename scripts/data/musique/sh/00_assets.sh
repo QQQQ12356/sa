@@ -11,6 +11,7 @@ cd -- "$PROJECT_ROOT"
 # download-data/download-corpus 同时获取官方held-out来源题排除表；旧环境可单独执行download-associations。
 # PHASE：download-data 下载 train；download-corpus 下载 train/dev/test 候选段落源；
 # prepare 汇总去重语料；index 本地构建；download-index 下载兼容索引（必须填写 INDEX_REPO）。
+# verify 离线校验已有 prepared/兼容索引和关联清单；已完成阶段无需重跑。
 export HF_HUB_OFFLINE=0
 export SA_PHASE=download-data
 # VERSION：整个语料环境版本；改变来源/语料/索引配置时换名。

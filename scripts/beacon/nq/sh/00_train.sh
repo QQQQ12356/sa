@@ -33,7 +33,7 @@ export DISTRIBUTED_BACKEND=zero2
 export SA_DATASET_NAME=nq-deepseek-trajectories
 # BrowseComp-Plus SFT 示例：artifacts/datasets/browsecomp-sft/prepared/browsecomp_sft_planner_qwen35_L16384_s42
 # DATASET_DIR：已预处理数据版本，包含 train/validation/test.jsonl 与 manifest.json
-export SA_DATASET_DIR=artifacts/datasets/nq-deepseek-trajectories/prepared/nq_official_corpus_read_qwen35_L16384_s42
+export SA_DATASET_DIR=artifacts/datasets/nq-deepseek-trajectories/prepared/nq_wiki18_read_qwen35_L16384_s42
 
 # MODEL_PATH：必改：Linux 本地模型路径，须与预处理 MODELS 中的 tokenizer 身份完全相同
 export SA_MODEL_PATH=/models/Qwen3.5-4B

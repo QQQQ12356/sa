@@ -296,12 +296,12 @@ Plain 位于 TRAINING.loss_segments，Beacon 位于 BEACON.loss_segments。默�
 
 | 字段 | 类型 / 含义 |
 |---|---|
-| VERSION | str，benchmark 资源目录；四套 QA 默认 official_v1，MuSiQue 嵌套入口默认 official_v2（旧编号保留 v1），改变语料/索引用新版本 |
-| PHASE | str，download-data/download-corpus/download-associations/prepare/index/download-index；旧编号下载流程使用 download 等，见所属数据集 |
+| VERSION | str，benchmark 资源目录；NQ 默认复用 flashrag_v1，其他三套 QA 默认 official_v1，MuSiQue 嵌套入口默认 official_v2（旧编号保留 v1）；已有版本填实际目录名，改变语料/索引用新版本 |
+| PHASE | str，download-data/download-corpus/download-associations/prepare/index/download-index/verify；NQ 默认 verify，仅校验现有 prepared/索引并记录 job，不下载/重建；旧编号下载流程使用 download 等，见所属数据集 |
 | REVISION | optional，源 commit/tag；FlashRAG 空时采用代码固定 commit，MuSiQue 空时首次解析 main，后续复用 pin |
 | TITLE_WEIGHT | finite float>0，BM25 标题相对正文权重，正文固定 1；索引/查询配置一致 |
 | INDEX_REPO / INDEX_REVISION | optional，显式项目 SQLite 索引仓库及 revision；download-index 必须有 repo，无默认官方地址 |
-| CORPUS_SOURCE | str，official（默认）使用所属官方语料/证据；wiki18_100w 使用共享 FlashRAG passages，切换要新 VERSION |
+| CORPUS_SOURCE | str，official 使用所属官方语料/证据；wiki18_100w 使用共享 FlashRAG passages，NQ 默认 wiki18_100w，其他三套默认 official；切换要新 VERSION |
 | CORPUS_REVISION | optional，仅 NQ 官方 Hub 语料的独立 commit/tag，空用代码固定 commit；其他 URL 发布、共享 wiki、本地导入留空 |
 | CORPUS_PATH | optional，official：本地原格式文件/目录，记录全部 SHA256且不声明完整；wiki18_100w：可填独立下载脚本生成的完整 ZIP，按固定 commit 的大小/SHA256 核验；格式见各数据集文件 |
 | CORPUS_CHUNK_WORDS | int≥0，official 默认 1024，长文按空白分词固定切段，0 保留全文；wiki18 忽略并保持原段落/ID；改变须新 VERSION/索引 |
