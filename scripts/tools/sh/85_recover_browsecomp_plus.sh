@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 汇总中断的 BrowseComp-Plus 测试并评分。使用说明见 docs/36_browsecomp_plus_resume.md。
+# 汇总中断的 BrowseComp-Plus 测试并评分。使用说明见 docs/40_evaluation.md#resume。
 set -euo pipefail
 
 # Python 解释器，默认使用当前激活的 Linux 环境。

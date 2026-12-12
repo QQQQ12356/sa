@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 独立评测入口。修改本文件参数后运行。说明见 docs/34_training_data_evaluation.md。
+# 独立评测入口。修改本文件参数后运行。说明见 docs/40_evaluation.md#diagnostics。
 set -euo pipefail
 
 # Linux Python 解释器，默认使用已激活环境。
@@ -49,7 +49,7 @@ export SA_GENERATION__TOOL_COUNT=20
 # 遇到非法调用格式时允许模型修正的次数；0 表示立即停止。
 export SA_GENERATION__TOOL_CALL_RETRIES=1
 # 解码模式可选 greedy 或 sample。
-# Beacon 子模式；Plain 必须为 immediate。说明见 docs/31_beacon.md 的 5.2。
+# Beacon 子模式；Plain 必须为 immediate。说明见 docs/30_training.md#5-beacon 的 5.2。
 export SA_GENERATION__BEACON_MODE=immediate
 export SA_GENERATION__DECODING=greedy
 # 重复惩罚，1.0 不施加额外惩罚。

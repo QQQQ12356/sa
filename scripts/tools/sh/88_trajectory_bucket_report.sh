@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 错误桶统计：只读 JSONL/评分，不加载模型，不调用 API。见 docs/26_trajectory_quality.md。
+# 错误桶统计：只读 JSONL/评分，不加载模型，不调用 API。见 docs/20_data.md#quality。
 set -euo pipefail
 PYTHON_BIN="${PYTHON_BIN:-python}"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)

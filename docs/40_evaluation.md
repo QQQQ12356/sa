@@ -1,0 +1,116 @@
+# 40 测试配置
+
+前置：[环境](10_environment.md)、[训练](30_training.md)和[数据集](datasets/README.md)。本页维护生成、评分、检查点、续测与对照；字段全集见[60 参数](60_parameters.md)。
+
+## 1. 方法与入口
+
+| 方法 | 模型配置 | 推理方式 |
+|---|---|---|
+| Baseline | 原始本地 Qwen3.5-4B MODEL_PATH，不接受 TRAINING_RUN/CHECKPOINT | 本机 vLLM |
+| Plain | 同方法 TRAINING_RUN，可选 CHECKPOINT | 本机 vLLM |
+| Beacon | 同方法 TRAINING_RUN，可选 CHECKPOINT；压缩配置来自权重 | cu126 本地模型，可多 GPU 副本 |
+
+五个 QA 入口：`scripts/<method>/<dataset>/sh/01_evaluate.sh`。混合训练也填写 mixed 实验的 TRAINING_RUN，分别在各数据集测试。BrowseComp-Plus 的 46/48/49/50/51 及旧 HotpotQA 的 47 见数据集文档，不混用提示词或评分方式。
+
+新 QA 固定 official-read、BM25、top-5/512、完整历史；与采集使用相同提示词，PROMPT_DATA 留空。运行前确认 BENCHMARK_DIR、片段 tokenizer、模型与训练来源。
+
+## 2. 生成与评分
+
+先编辑 SH，以 Plain NQ 为例，两个终端执行：
+
+```bash
+# cu126客户端环境，SA_VLLM_BIN指向独立服务环境wrapper
+bash scripts/plain/nq/sh/01_evaluate.sh serve 8020
+# 服务就绪后，在另一终端运行
+bash scripts/plain/nq/sh/01_evaluate.sh
+```
+
+端口必须出现在该 SH 的 GENERATION__VLLM_URLS 中；客户端与服务的模型、名称、上下文配置一致。Baseline 以其脚本端口为准。Beacon 不运行 serve，直接执行 SH。服务环境和 wrapper 见[10](10_environment.md)。
+
+| 模式 | 设置 | 输出 |
+|---|---|---|
+| 仅生成 | EVALUATION_DIR 空、SCORE_AFTER_GENERATION=false | predictions.jsonl |
+| 生成并评分 | EVALUATION_DIR 空、SCORE_AFTER_GENERATION=true | 生成后建立 scores 子目录 |
+| 单独评分 | EVALUATION_DIR 指向成功评测根目录 | 核验原预测/manifest，新建评分记录 |
+
+新 QA 默认 greedy、32,768 上下文、每轮 8,192 新 tokens、200 轮/200 工具调用；旧入口以其 SH 为准。首次 LIMIT=1–5、VLLM_CONCURRENCY=1，确认后扩大。LIMIT=-1 为全量，0 不是全量。
+
+## 3. 预算与公平对照
+
+| GENERATION 字段 | 语义 |
+|---|---|
+| max_context | 每轮输入+输出预算，Beacon 按压缩前输入检查 |
+| max_new_tokens / max_turns | 单轮输出 token / 单题 assistant completion 数 |
+| tool_count | 累计工具调用对象数；同轮多个分别计数，超预算整批拒绝 |
+| max_tool_tokens | 文本协议每条工具响应上限，超限结束；浏览器使用其字符策略 |
+| topk / snippet_tokens / read_tokens | 返回数、片段/通用正文预算；official 固定 5/512，get_document 返回完整正文，不按 read_tokens 截断 |
+| observation_window | 历史观测保留；新 QA/official 固定 0，与压缩时机分开 |
+| decoding / temperature / top_p | greedy/sample 及相应采样设置 |
+| repetition_penalty / presence_penalty | 重复/出现惩罚，后者[-2,2]、0 关闭；默认以 SH 为准 |
+| generation_seed | 随机种子；仍须固定同题和预算 |
+| num_workers | Beacon 本地副本数；vLLM 路径固定 1，由 VLLM_CONCURRENCY 控制并发 |
+
+固定题目 ID/顺序、模型版本、提示词日期/协议、读取能力、语料/索引、预算与解码参数。相同 LIMIT 不保证各自筛选后同题。BrowseComp-Plus 可用`86_question_selection.sh`：ACTION=export，从成功 Plain/Baseline 的 SOURCE_EVALUATION_DIR 导出 OUTPUT_FILE；目标填 GENERATION__QUESTION_SELECTION、LIMIT=-1；完成后 ACTION=compare，指定 SOURCE/TARGET_EVALUATION_DIR 核对同题同序。脚本完整路径为`scripts/tools/sh/86_question_selection.sh`。
+
+<a id="isolation"></a>
+
+## 4. 隔离与指标
+
+新 QA 按原发布的独立 test，或没有公开有答案 test 时的 dev 评测；只从原 train 采集。prepared 内轨迹 validation/test 是原 train 示范的拟合划分，不是独立 benchmark。
+
+新 QA 强制核验训练时保存的 train SHA256，并检查实际训练题与完整目标 held-out 的同题重合。OVERLAP=off 或 LIMIT 较小也不能绕过；文件变化/同题重合直接报错。该保护是文本规范化哈希，不保证语义改写全部去重。
+
+BrowseComp/Plus 历史入口：OVERLAP=filter 排除训练重合，off 保留全部并分组，train 只检查训练原题拟合，后者需 TRAINING_RUN 且不是泛化成绩。OVERLAP_THRESHOLD 控制模糊阈值。新 QA 不支持 train 模式。
+
+| 范围 | 指标 |
+|---|---|
+| 新 HotpotQA/NQ/TriviaQA/2Wiki/MuSiQue | answer-only EM/F1，别名取最佳；缺失、失败、空答案计零，所选题全部保留在分母 |
+| 旧 HotpotQA abstracts | 官方答案/支持事实/joint 指标；不伪造支持事实预测 |
+| BrowseComp-Plus | 检索指标及独立裁判答案正确率；裁判未知不等于错误，也不移除分母 |
+| 在线 BrowseComp | 上游工具与 scorer，单独报告网络和摘要配置 |
+
+新 QA 算 EM/F1 不需额外在线裁判。BrowseComp-Plus 的 local/openai 裁判见其文档；未知判分会令评分不完整，应修复后仅重新评分。SA_DEBUG_JUDGE=1 可保留诊断。
+
+<a id="checkpoints"></a>
+
+## 5. 检查点
+
+CHECKPOINT 空时使用正式训练成功的最终权重；运行中/失败实验可以指定自身`models/model/checkpoint-<正整数>`，不接受其他实验路径或 plan。LoRA 需配置及 adapter 权重；Beacon 另需 beacon_state.pt。全量模型需配置和全部权重分片，Beacon 需相应架构。被引用的模型、prepared 和预测文件应保留。
+
+Plain 周期 LoRA 供 vLLM 使用前需合并：
+
+```bash
+python -m search_comp.trainer.merge_lora \
+  --base_model_path "$MODEL_PATH" \
+  --adapter_path "$TRAINING_RUN/models/model/checkpoint-200"
+```
+
+使用工具输出目录；resolver 核验与原实验的关系。Beacon 由本地加载器处理 adapter/模型，不交给 Plain 服务。
+
+<a id="beacon-inference"></a>
+
+## 6. Beacon 缓存与 delay
+
+同题内默认增量复用压缩记忆，新题清空。复用要求原始 token 前缀与压缩区间一致；历史改写、遮蔽或分词变化时退回匹配的完整压缩边界，否则重算。线性循环状态不能按任意 token 前缀裁短。CPU 完整渲染/分词仍执行，减少的是模型重复前向。
+
+beacon_mode=immediate 在 assistant 生成前压缩；delay 让本批新增正文先供一次 completion 阅读，丢弃临时 KV/循环/卷积状态，从读取正文前做 strict 压缩提交，再在正式状态重放同一输出。重放不采样、不执行工具，最终答案轮也完成提交；旧正文不会重复获得原文阅读机会。
+
+delay 固定延迟一次 completion，非每文档/每工具一次；要求题内缓存和 preserve_native_linear_state=false。原文信息仍可经 Beacon 与 assistant 文本进入正式状态。额外原文 KV、压缩前向和重放不保证更快/省显存。训练设置见[30](30_training.md#delay-training)。
+
+记录 turn_stats 的 input_tokens、cached_input_tokens、latency_s 及整题 seconds、调用次数、输出长度。delay 下二者 token 差不代表全部前向量；不同推理后端的 wall time 不能直接归因于压缩算法。
+
+<a id="resume"></a>
+
+## 7. 续测与恢复
+
+成功评测扩充题数：RESUME_FROM 填同方法/基准的成功评测根目录，LIMIT 改累计目标（如 40→60），EVALUATION_DIR 留空，使用新 RUN_NAME。程序核验并复用稳定前缀，在新目录补题。模型、checkpoint、协议、题集、语料、日期、读取能力、预算、采样及 Beacon 模式保持一致；仅允许实现列明的题数/并发等调整。
+
+中断的 BrowseComp-Plus 部分评分：先停止全部 worker，再编辑`scripts/tools/sh/85_recover_browsecomp_plus.sh`的 EVALUATION_DIR。RETRIEVAL_ONLY=true 只算已恢复预测的检索指标；false 需本地 JUDGE__JUDGE_MODEL。恢复结果写 recovery/，不改原失败 job，不代替正常续测，不当作完整全量成绩。
+
+<a id="diagnostics"></a>
+
+## 8. 训练题拟合诊断
+
+`scripts/tools/sh/84_test_training_data.sh`选择原题、丢弃存档回答，让当前模型重新调用工具。填写 METHOD、TRAINING_RUN、CHECKPOINT、SPLIT、INDEX_DIR。DATASET_DIR 空时定位训练数据并核验指纹；显式覆盖用于注明来源的外部诊断。预算和协议仍需匹配。
+
+这不等于验证 loss，也不是独立 benchmark。结果单独命名；错误桶、HTML 及 Excel 见[70](70_artifacts.md)。

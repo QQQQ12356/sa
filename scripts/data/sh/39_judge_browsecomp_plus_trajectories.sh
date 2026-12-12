@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 参数只在本文件修改；完整说明：docs/22_trajectory_collection.md。
+# 参数只在本文件修改；完整说明：docs/20_data.md#teacher。
 set -euo pipefail
 PYTHON_BIN="${PYTHON_BIN:-python}"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)

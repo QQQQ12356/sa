@@ -1,6 +1,8 @@
-# 10 Linux 环境准备
+# 10 环境设置
 
-使用 Linux x86_64、NVIDIA GPU、Git 和 Java 21。项目沿用 Python 3.11、PyTorch 2.7.0+cu126 的训练与检索环境。Baseline 和 Plain 的模型服务单独使用 Python 3.12 的 uv 环境。两个环境可在同一 Linux 主机上使用各自的 PyTorch 和 CUDA wheel，GPU 驱动需要覆盖两套运行时。
+使用 Linux x86_64、NVIDIA GPU、Git 和 Java 21。项目沿用 Python 3.11、PyTorch 2.7.0+cu126 的训练与检索环境。Baseline 和 Plain 的模型服务使用独立的 Python 3.12 环境；A800/R570 使用下文 Conda 方案，其他主机保留兼容 uv 方案。两个环境可在同一 Linux 主机上使用各自的 PyTorch 和 CUDA wheel，GPU 驱动需要覆盖两套运行时。
+
+核心顺序：[数据处理](20_data.md) → [训练配置](30_training.md) → [测试配置](40_evaluation.md)。本文集中保留安装、CUDA 修复与服务环境，凭据从外部运行环境提供。
 
 ## 1. 使用已安装的 cu126 环境
 
@@ -12,7 +14,7 @@ java -version
 python -c 'import torch, httpx, json5; print(torch.__version__, torch.version.cuda, torch.cuda.is_available())'
 ```
 
-`requirements.browsecomp-plus.txt` 增加了 vLLM 客户端的 HTTP 和工具参数解析依赖，继续约束原 PyTorch 版本。Java 21 用于 Lucene 读索引以及原生浏览器摘要高亮，`JAVA_HOME` 应指向同一 Java 安装。训练和 Beacon 评测继续使用 cu126 环境。在线 BrowseComp 的网页读取和评分环境见 [11 Beacon 在线摘要服务](11_sglang_summary.md)。
+`requirements.browsecomp-plus.txt` 增加了 vLLM 客户端的 HTTP 和工具参数解析依赖，继续约束原 PyTorch 版本。Java 21 用于 Lucene 读索引以及原生浏览器摘要高亮，`JAVA_HOME` 应指向同一 Java 安装。训练和 Beacon 评测继续使用 cu126 环境。在线 BrowseComp 的网页读取和评分环境见 [在线摘要](datasets/browsecomp.md#summary)。
 
 从零安装时可用已有 Conda 描述文件准备 Python 和系统工具，也可直接用 uv 建立 Python 环境：
 
@@ -33,6 +35,63 @@ source .venv-cu126/bin/activate
 ```
 
 还可用 `bash scripts/tools/sh/00_setup_environment.sh` 安装项目原有训练依赖。训练使用 ZeRO 时，按该脚本配置 DeepSpeed，并在当前 cu126 环境编译 CUDA 扩展。单卡或 DDP 可直接使用上述环境。若出现 `causal_conv1d_cuda.so: undefined symbol`，核对当前解释器、PyTorch 和构建扩展时的 CUDA 工具链，再在同环境重建该扩展。
+
+### 修复 cu126 环境中混入的 pip CUDA 13 包
+
+`nvidia-smi` 的 CUDA Version 表示驱动支持的 CUDA 版本，并不代表已安装的 Toolkit；`nvcc --version` 查看编译器，`torch.version.cuda` 查看 PyTorch 的构建版本。驱动支持 CUDA 12.8 时可以继续使用 `torch==2.7.0+cu126`，无需将训练环境整体迁移到 cu128。
+
+如果 `pip list` 同时出现 `cuda-toolkit 13.x`、`cuda-bindings 13.x` 和 `nvidia-cuda-runtime-cu12 12.6.x`，先记录环境及反向依赖，再清理混入的 CUDA 13 包。在服务器项目根目录执行：
+
+```bash
+conda activate search-comp-qwen35-cu126
+python -m pip freeze > cu126-before-repair.txt
+python -m pip show cuda-toolkit cuda-python cuda-bindings nvidia-cuda-runtime nvidia-cuda-nvrtc nvidia-cuda-cupti nvidia-cuda-cccl
+# 检查上方 Required-by；若有必须使用 CUDA 13 的服务依赖，将其移入独立服务环境。
+python -m pip uninstall -y cuda-toolkit cuda-python cuda-bindings \
+  nvidia-cuda-runtime nvidia-cuda-nvrtc nvidia-cuda-cupti nvidia-cuda-cccl
+python -m pip install -c requirements.train-cu126.txt \
+  cuda-toolkit==12.6.3 cuda-python==12.8.0 cuda-bindings==12.8.0
+python -m pip install --index-url https://download.pytorch.org/whl/cu126 'torch==2.7.0+cu126'
+python -m pip check
+```
+
+这里的 `cuda-toolkit` 只是 pip 元包；不要添加 `[all]`，其全部组件约束与 PyTorch 固定的个别运行库补丁版本不同。CUDA Python 的拆分 bindings 从 12.8 开始，`12.8.0` 不表示将 PyTorch 运行库升级为 12.8。`cuda-pathfinder` 有独立版本号，不能按 CUDA Toolkit 的版本号降级。保留 PyTorch 依赖的 `*-cu12` 包，也不要把 cuDNN、cuBLAS 等库的独立版本号统一改成 12.6。
+
+如需在后续 pip 安装中约束这些可选组件，可将下面内容另存为 `constraints.train-cu126.txt`；这是可选配置示例，不依赖安装脚本自动创建该文件：
+
+```text
+cuda-toolkit==12.6.3
+cuda-python==12.8.0
+cuda-bindings==12.8.0
+nvidia-cuda-runtime<13
+nvidia-cuda-nvrtc<13
+nvidia-cuda-cupti<13
+nvidia-cuda-cccl<13
+```
+
+后续安装扩展时显式同时传入 `-c requirements.train-cu126.txt -c constraints.train-cu126.txt`。若已在本地 requirements 中增加了对该文件的引用，也需同步保留两份文件。约束不主动安装 Toolkit，也不会移除已安装的 CUDA 13 包，因此已有环境仍需先按上方步骤清理。
+
+编译 DeepSpeed / causal-conv1d 时，使用环境内的 CUDA 12.6 Toolkit：
+
+```bash
+conda install -c nvidia/label/cuda-12.6.3 -c conda-forge 'cuda-toolkit=12.6'
+export CUDA_HOME="$CONDA_PREFIX"
+export PATH="$CUDA_HOME/bin:$PATH"
+nvcc --version
+python - <<'PY'
+import torch
+print('torch:', torch.__version__, 'CUDA build:', torch.version.cuda)
+assert torch.__version__ == '2.7.0+cu126'
+assert torch.version.cuda == '12.6'
+assert torch.cuda.is_available(), 'GPU 初始化失败，请检查驱动及动态库搜索路径'
+x = torch.ones((128, 128), device='cuda')
+torch.testing.assert_close(x @ x, torch.full_like(x, 128))
+torch.cuda.synchronize()
+print('GPU:', torch.cuda.get_device_name(0), '矩阵运算通过')
+PY
+```
+
+上面的操作针对训练环境；服务环境使用第 2 节的独立配置。官方参考：[PyTorch 历史 wheel](https://pytorch.org/get-started/previous-versions/)、[NVIDIA CUDA 兼容性](https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html)、[CUDA Python bindings 安装说明](https://nvidia.github.io/cuda-python/cuda-bindings/12.9.4/install.html)。
 
 ## 2. 安装 vLLM 服务
 
@@ -96,7 +155,7 @@ uv pip install --python .venv-vllm/bin/python --torch-backend=auto -r requiremen
 .venv-vllm/bin/python -c 'import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available())'
 ```
 
-`--torch-backend=auto` 根据 NVIDIA 驱动选择 PyTorch 源，还需确认所装 vLLM wheel 的 CUDA 版本满足驱动与 GPU 要求。若当前 Linux 主机只能支撑 cu126，先为服务准备兼容的驱动和 wheel。也可用 `SA_VLLM_BIN=/path/to/venv/bin/vllm` 指定已有兼容服务环境。训练和检索仍使用 cu126 环境。 [32 BrowseComp-Plus](32_browsecomp_plus_vllm.md) · [37 HotpotQA](37_hotpotqa_vllm.md)
+`--torch-backend=auto` 根据 NVIDIA 驱动选择 PyTorch 源，还需确认所装 vLLM wheel 的 CUDA 版本满足驱动与 GPU 要求。若当前 Linux 主机只能支撑 cu126，先为服务准备兼容的驱动和 wheel。也可用 `SA_VLLM_BIN=/path/to/venv/bin/vllm` 指定已有兼容服务环境。训练和检索仍使用 cu126 环境。 [BrowseComp-Plus 测试](datasets/browsecomp-plus.md#evaluation) · [HotpotQA 原有测试](datasets/hotpotqa.md#legacy)
 
 ## 3. 运行时环境变量
 

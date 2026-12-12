@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 参数只在本文件修改；完整说明：docs/27_hotpotqa_deepseek.md。
+# 参数只在本文件修改；完整说明：docs/datasets/hotpotqa.md#legacy。
 set -euo pipefail
 PYTHON_BIN="${PYTHON_BIN:-python}"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -10,7 +10,7 @@ cd -- "$PROJECT_ROOT"
 
 # HotpotQA train + 现有 abstracts/BM25 + DeepSeek native + official-read。
 # 固定 search top-5/512 tokens，get_document 返回完整正文；无需 Search-R1。
-# 参数详见 docs/27_hotpotqa_deepseek.md；外部设置 DEEPSEEK_API_KEY。
+# 参数详见 docs/datasets/hotpotqa.md#legacy；外部设置 DEEPSEEK_API_KEY。
 # 本地 tokenizer 与索引均预先准备；API 调用不受此开关影响。
 export HF_HUB_OFFLINE=1
 
@@ -42,7 +42,7 @@ export SA_PROGRESS_INTERVAL='10'
 # RETRY_FAILED：是否重试采集失败及已判错题；正确和完整未校验题始终跳过。false 也禁用本轮整题重试。
 export SA_RETRY_FAILED='true'
 # 候选排序：failure-count 按累计采集失败+判错次数升序；original 沿用入库顺序。
-# 本轮重试使用同一策略；次数相同按入队顺序。续收与迁移见 docs/25_collection_scheduling.md。
+# 本轮重试使用同一策略；次数相同按入队顺序。续收与迁移见 docs/20_data.md#scheduling。
 export SA_CANDIDATE_ORDER='failure-count'
 
 # QUESTION_RETRIES：本次运行每题失败后额外完整 rollout 的次数，非负整数；0 不额外重试，2 表示最多共尝试 3 次。

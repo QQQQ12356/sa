@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# HotpotQA 本地 Beacon 生成与评分。参数见 docs/37_hotpotqa_vllm.md。
+# HotpotQA 本地 Beacon 生成与评分。参数见 docs/datasets/hotpotqa.md#legacy。
 set -euo pipefail
 
 PYTHON_BIN="${PYTHON_BIN:-python}"

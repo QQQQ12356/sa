@@ -261,7 +261,7 @@ class LuceneIndex:
         try:
             from pyserini.search.lucene import LuceneSearcher
         except ImportError as error:
-            raise RuntimeError("official BM25 requires Pyserini and Java 21; see docs/35_browsecomp_plus_dense.md") from error
+            raise RuntimeError("official BM25 requires Pyserini and Java 21; see docs/datasets/browsecomp-plus.md#retrieval") from error
         finally:
             if api_key is None:
                 os.environ.pop("OPENAI_API_KEY", None)

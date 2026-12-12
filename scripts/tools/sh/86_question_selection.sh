@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 固定同题对照：从 Plain 或 baseline 导出题目清单，或检查两次评测的题目身份与顺序。
-# 操作与参数见 docs/32_browsecomp_plus_vllm.md 第 7 节；无需模型、GPU、Java。
+# 操作与参数见 docs/datasets/browsecomp-plus.md#evaluation 第 7 节；无需模型、GPU、Java。
 set -euo pipefail
 PYTHON_BIN="${PYTHON_BIN:-python}"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)

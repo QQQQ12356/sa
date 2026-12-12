@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 参数只在本文件修改；完整说明：docs/27_hotpotqa_deepseek.md。
+# 参数只在本文件修改；完整说明：docs/datasets/hotpotqa.md#legacy。
 set -euo pipefail
 PYTHON_BIN="${PYTHON_BIN:-python}"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -8,7 +8,7 @@ PROJECT_ROOT=$(cd -- "$SCRIPT_DIR/../../.." && pwd)
 (( $# == 0 )) || { echo '请编辑 SH 参数，不接受命令行附加参数。' >&2; exit 2; }
 cd -- "$PROJECT_ROOT"
 
-# HotpotQA train 准备；参数详见 docs/27_hotpotqa_deepseek.md。
+# HotpotQA train 准备；参数详见 docs/datasets/hotpotqa.md#legacy。
 # download 需要联网，prepare 可改为 1。
 export HF_HUB_OFFLINE=0
 # PHASE：download 下载训练题；prepare 绑定现有语料并核查证据覆盖。

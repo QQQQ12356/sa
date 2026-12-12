@@ -1,36 +1,14 @@
-# 60 脚本参数与修改手册
+# 60 参数参考
 
-按数据集新增的 00_assets、01_questions、02_collect、03_judge、04_prepare_sft、混合以及 01_evaluate 参数集中在 [多数据集参数表](datasets/parameters.md)。训练 TRAINING/BEACON/DISTRIBUTED 参数仍沿用本页。
+本页集中维护字段含义，操作步骤分别见[环境](10_environment.md)、[数据](20_data.md)、[训练](30_training.md)、[测试](40_evaluation.md)和[报告](70_artifacts.md)。数据来源与入口见[数据集索引](datasets/README.md)。
 
-MuSiQue 的 data/46–50 参数按资源、训练题选择、教师采集、判分、SFT 五类集中维护在 [28 参数手册](28_musique_deepseek.md#3-46-资源参数)。48 固定 native/official-read、SQLite BM25、top-5/512、完整段落读取；Plain/Beacon 支持 DATASET_NAME=`musique-deepseek-trajectories`。
+## 1. 命名、类型与默认值
 
-HotpotQA DeepSeek 的 42–45 参数按题目准备、教师采集、判分和 SFT 四类集中维护在 [27 参数表](27_hotpotqa_deepseek.md#3-42-题目准备参数)。43 固定 native/official-read、BM25、top-5/512 和全文读取；Plain/Beacon 新增 DATASET_NAME=`hotpotqa-deepseek-trajectories`。
-
-BrowseComp-Plus 同轮多调用的协议、计数、停止条件和兼容策略统一见 [24 工具调用](24_browsecomp_tool_calls.md)。所有方法默认支持，无需单独开关。
-
-六种采集入口的 `SA_MAX_QUESTIONS`（默认 0=全部）支持终端预先 export，SH 未设置环境值时使用默认 0；更新旧脚本并重启后生效。该参数控制本次可参与采集的不同问题范围；正数取按题集顺序去重后的前 N 题。它与当前范围内累计完整目标 `SA_TARGET_COUNT` 分开，TARGET_COUNT 不得超过所选题数。失败重试不扩展范围，同一 PROFILE 可调整范围并复用已有轨迹，范围外历史保留且不计入本次目标；例子与归档说明见 [22 限定问题数](22_trajectory_collection.md#限定参与采集的问题数)。
-
-36/37 默认采用原生教师 → 当前文本协议学生：TEACHER_PROTOCOL=native，将 schema 放入 API tools，保存原始调用与本地执行记录，再统一转换为原有 official 学生文本。使用新 PROFILE=flash_native_tools_v3，MAX_RECOVERABLE_TOOL_ERRORS 必须为 0；旧文本采集需显式设 text 并恢复旧 PROFILE。完整参数、提示词、转换、归档和兼容操作集中见 [23 official 教师](23_official_teacher.md)。
-
-`scripts/data/sh/34`–`38`、`41` 的完整采集参数表统一维护在 [22 轨迹采集与本地校验](22_trajectory_collection.md#3-采集参数)。六种模式均支持顶层 `SA_RETRIEVER=bm25|qwen3-embedding-8b`，以及 `SA_VECTOR_INDEX_DIR`、`SA_EMBEDDING_MODEL_PATH`、`SA_EMBEDDING_DEVICE`、`SA_VERIFY_INDEX`；向量模式两个路径必填。采集与评测参数前缀不同，配置示例和续收边界见 [22 全模式检索配置](22_trajectory_collection.md#33-全部模式选择-bm25-或-qwen3-embedding-8b)，索引准备见 [35 检索手册](35_browsecomp_plus_dense.md)。39 检验、40 训练准备不加载检索器。41 另提供日期参数，使用固定 baseline 浏览器提示词和原生调用，不提供旧工具的 tokenizer/片段裁剪参数。Plain/Beacon 的 `DATASET_NAME` 支持 `browsecomp-plus-deepseek-trajectories`，须配套该来源 prepared 目录。
-
-新 qwen-native prepared 使用 `qwen-native-browser-v1`，训练与 46 共用原生模板；40 的 MAX_LENGTH 与 TRAINING__MAX_LENGTH 均按此模板重新计长。新协议训练后的 46 要求 OBSERVATION_WINDOW=0，PROMPT_DATE 留空继承数据日期；显式日期、题集路径、检索器、TOPK、向量路径、MAX_TURNS、TOOL_COUNT 必须与实际采集 revision 一致。Baseline 对照手工采用相同参数。模板、工具或上下文版本变化须重新准备数据。
-
-教师采集的候选与重试参数：`SA_CANDIDATE_ORDER=failure-count`（默认）按累计采集失败+判错次数升序，`original` 恢复原顺序；`SA_RETRY_FAILED` 控制历史失败题资格，`SA_QUESTION_RETRIES` 控制本次每题额外 rollout，`SA_ATTEMPTS` 控制一次 HTTP 请求传输重试。计数跨启动保存，重复判分不重复计数。87 号入口通过 `SA_COLLECTION_DIR` 指定旧库，`SA_APPLY_MIGRATION=false` 默认仅内存预览，true 落库迁移；其 `SA_TARGET_COUNT=0` 表示读取历史目标，而采集入口仍要求正整数。完整参数按用途归类在 [25 调度与迁移](25_collection_scheduling.md#3-参数职责)，预览工具参数见 [25 第 5 节](25_collection_scheduling.md#5-87-离线预览与迁移工具)。
-
-## 1. 参数来源与优先级
-
-公共入口是独立 SH 文件。方法名和 benchmark 固定；所有可调参数和环境变量在 SH 顶部修改，PY 仅定义类型和执行逻辑。每次实验保存 SH、PY 副本与最终设置。
-
-- `ENVIRONMENT` 先应用到进程环境，再导入 tokenizer/模型/Hub 客户端。
-- `TRAINING`、`BEACON`、`DISTRIBUTED` 为当前文件的完整训练配置，由对应 SA_* 环境变量还原，不继承另一方法配置。
-- Plain 和 Beacon 从 `TRAINING_RUN` 读取模型来源，可用 `CHECKPOINT` 选择训练步数。Baseline 使用本地 `MODEL_PATH`。Baseline/Plain 的 vLLM 参数分别见 [32 BrowseComp-Plus](32_browsecomp_plus_vllm.md) 和 [37 HotpotQA](37_hotpotqa_vllm.md)。
-- 评分的 benchmark 版本和 `limit` 来自 `EVALUATION_DIR`，避免评分与生成范围不一致。
-- 相对路径均以项目根目录解析；模型 tokenizer 身份必须使用预处理时相同的字符串。不要使用 Windows 盘符路径。
-
-本手册保留 TRAINING.max_length 等逻辑字段便于对照算法；实际 SH 名称统一为 SA_TRAINING__MAX_LENGTH。普通顶层字段加 SA_，ENVIRONMENT 下的真实环境变量不加前缀。每份 SH 列出了实际变量与默认值。布尔值在 SH 中写 true/false，None 在 SH 中用空字符串表示。
-
-benchmark 评分后的 Excel 导出使用 `scripts/tools/sh/82_benchmark_excel.sh`。其参数 INPUTS、OUTPUT_DIR、RUN_NAME、INCLUDE_DETAILS、INCLUDE_INCOMPLETE 的完整作用、示例、输出口径和修改提示集中在 [82 Excel 导出](82_benchmark_excel.md)，不复用其他工具的同名参数默认值。
+- 普通逻辑字段加 SA_，如 MODEL_PATH→SA_MODEL_PATH；嵌套字段用双下划线，如 TRAINING.max_length→SA_TRAINING__MAX_LENGTH；HF_ENDPOINT 等真实环境变量不加前缀。
+- 布尔写 true/false，列表/字典使用严格 JSON，空可选字段写空字符串；SH 中的显式 export 会覆盖终端值，只有写了环境 fallback 的字段才继承终端。
+- 参数在匹配的 SH 修改，PY 只定义类型与执行。SA_ENTRY、SA_LAUNCHER、PROJECT_ROOT 是内部身份，不修改；参数、脚本与最终配置会归档。
+- 本表保留原编号入口及 Plain/Beacon 共享训练的参考默认值。新 QA 使用 official-read、greedy、32768 上下文和 200 调用；BCP 各模式及其他入口可不同，运行以当前 SH 为准。
+- 同名字段有阶段作用域：选题 LIMIT=0 全量，生成 LIMIT=-1 全量，HTML 报告 LIMIT=-1/0 全量；MAX_TOKENS 在教师/裁判中是各自单次响应预算。
 
 ## 2. 环境与公共路径
 
@@ -44,26 +22,18 @@ benchmark 评分后的 Excel 导出使用 `scripts/tools/sh/82_benchmark_excel.s
 | HF_HOME / TORCH_HOME / XDG_CACHE_HOME | 共享层默认缓存到 artifacts/cache；服务器已设置时保留。 |
 | RUN_NAME | 一次实验/测试/评分的语义标签；1–96 字符，仅英文字母、数字、下划线、连字符。 |
 | DATASET_DIR | 训练使用的 prepared 数据版本。 |
-| DATASET_NAME | Plain/Beacon 的 Research 训练入口可选 research、browsecomp-sft、browsecomp-plus-deepseek-trajectories 或 mixed，须与 DATASET_DIR 的清单来源一致。 |
+| DATASET_NAME | 注册身份包括 openseeker、research、browsecomp-sft、browsecomp-plus-deepseek-trajectories、各 QA 的 `<dataset>-deepseek-trajectories` 及 mixed；与 DATASET_DIR 清单一致。 |
 | MODEL_PATH | 训练基座或 baseline 本地权重；与 tokenizer 计长身份一致。 |
 | MODEL_FAMILY | 训练适配族 qwen3/qwen35；baseline 固定原始 Qwen3.5。 |
 | PLAN_ONLY | True 只校验/归档，不加载模型；False 正式训练且创建新记录。 |
 | TRAINING_RUN | Plain/Beacon 同方法的训练实验根目录。使用最终模型时该实验须成功完成。Baseline 留空。 |
-| CHECKPOINT | Plain/Beacon 测试专用，实际变量为 `SA_CHECKPOINT`。默认留空使用最终模型，也可填 `checkpoint-200` 或同实验中该目录完整路径。详见 [33 检查点测试](33_checkpoint_evaluation.md)。 |
+| CHECKPOINT | Plain/Beacon 测试专用，实际变量为 `SA_CHECKPOINT`。默认留空使用最终模型，也可填 `checkpoint-200` 或同实验中该目录完整路径。详见 [检查点测试](40_evaluation.md#checkpoints)。 |
 | BENCHMARK_DIR | 准备好的共享 benchmark 版本目录。 |
-| PROMPT_DATA | Beacon 旧 training/legacy 协议下用于指定训练提示词。推荐 46 的 qwen-native 与 47 的 benchmark 均留空。 |
+| PROMPT_DATA | 原始/旧训练提示词入口可指定单一 system/tools；新 QA、BCP official/qwen-native 留空；Baseline original 必须提供，且读取能力匹配。 |
 | EVALUATION_DIR | 成功测试根目录，含 job.json、evaluation.json、results/；填写后只评分，题集与 limit 沿用原记录。 |
 | RESUME_FROM | 已成功完成的同方法评测目录。LIMIT 为累计目标题数；新任务复用原预测并写入新目录。 |
 | SCORE_AFTER_GENERATION | 46/47 默认 false，仅生成；true 在生成完成后评分。EVALUATION_DIR 非空时总是只评分。 |
-| OVERLAP / OVERLAP_THRESHOLD | BrowseComp/BrowseComp-Plus 的 off/filter/train：全部题、排除重合题、训练原题拟合；train 需 TRAINING_RUN。阈值默认 0.30，仅影响模糊匹配。详见 [26](26_trajectory_quality.md#5-评测-overlap-与结果范围)。HotpotQA 47 不使用。 |
-
-混合数据脚本 `24_mix_datasets.sh` 的父目录、比例、seed 和长度参数见 [混合数据](20_data.md#5-可选混合-openseeker-与-research)。训练比例允许 0，但不能全部为 0；零比例来源仍保留验证/测试隔离。
-
-BrowseComp-Plus SFT 的下载、预处理变量及测试前的 `SA_OVERLAP`、`SA_OVERLAP_THRESHOLD` 见 [BrowseComp-Plus SFT 数据接入](21_browsecomp_sft.md)。
-
-BrowseComp-Plus SFT 默认 `SA_SYSTEM_PROMPT_MODE=by-shard`，`SA_MAIN_PROMPT_MODE=official`、`SA_PLANNER_PROMPT_MODE=normalized` 分别处理主/辅助分片。normalized/original 继续保留；主分片还可选 official-read。Plain/Beacon 的 46/48/49 分别固定为浏览器/官方任务/原始协议，不能在入口间切换 profile。48 要求 TOPK=5、SNIPPET_TOKENS=512、OBSERVATION_WINDOW=0，并填写本地 Qwen3-0.6B 的 `SA_GENERATION__SNIPPET_TOKENIZER_PATH`；其 ALLOW_VISIT 控制是否开放 get_document。49 的 PROMPT_DATA 可指定单一原始 system。切换预处理模式须新建数据版本并重新计长，完整说明见 [21](21_browsecomp_sft.md#主分片的官方任务对齐)。
-
-在线页面读取与总结的 ENVIRONMENT 字段：`SUMMARY_ATTEMPTS` 为有限重试次数（1–10，默认 3）；`SUMMARY_MAX_INPUT_CHARS` 为总结输入字符上限（40000）；`SUMMARY_MAX_TOKENS` 为总结输出 token 上限（2048）；`SUMMARY_TIMEOUT` 为总结超时秒数（120）；`JINA_TIMEOUT` 为页面读取超时秒数（50）。`SUMMARY_API_URL` 和 `SCORER_URLS` 填基础地址如 `http://host:8000/v1`，客户端追加 `/chat/completions`。
+| OVERLAP / OVERLAP_THRESHOLD | BrowseComp/BrowseComp-Plus 的 off/filter/train：全部题、排除重合题、训练原题拟合；train 需 TRAINING_RUN。阈值默认 0.30，仅影响模糊匹配。详见 [质量筛选](20_data.md#quality)。HotpotQA 47 不使用。 |
 
 ## 3. 数据准备与筛选
 
@@ -71,8 +41,8 @@ BrowseComp-Plus SFT 默认 `SA_SYSTEM_PROMPT_MODE=by-shard`，`SA_MAIN_PROMPT_MO
 |---|---|
 | REPO_ID / MODEL_NAME | 模型下载仓库与本地归档名；改变仓库同步修改归档名。 |
 | REVISION | Hub tag/branch/commit；下载时解析并记录不可变 commit。 |
-| SOURCE | OpenSeeker: polar/zephyr，联合本地预处理可 combined；Research: research。 |
-| SNAPSHOT_DIR | 原始下载 commit 目录，读取下载清单的完整 jsonl_inputs。 |
+| SOURCE | OpenSeeker: polar/zephyr，联合本地输入可 combined；Research: research；browsecomp-sft 和本地采集来源按其入口固定，不能互换身份。 |
+| SNAPSHOT_DIR | 原始下载 commit 目录，依来源读取完整 jsonl_inputs 或 parquet_inputs。 |
 | INPUTS | 显式本地 JSONL/Parquet 文件列表；与 SNAPSHOT_DIR 互斥。 |
 | PROFILE | prepared 数据版本名；改变来源、模型、筛选或划分时新建版本。 |
 | MODELS | 预处理 tokenizer 身份列表；所有计量都需满足长度筛选。 |
@@ -94,10 +64,6 @@ BrowseComp-Plus SFT 默认 `SA_SYSTEM_PROMPT_MODE=by-shard`，`SA_MAIN_PROMPT_MO
 | DECRYPTED | BrowseComp-Plus 题目是否已解密；HotpotQA 保持 False。 |
 | TITLE_WEIGHT | BM25 标题权重，默认 1.0；建索引与测试必须相同。 |
 
-### 3.1 本地采集轨迹的质量配方（40）
-
-以下为顶层 SA_ 参数，仅用于 40。完整定义、示例、历史快照及监督契约集中维护在 [26](26_trajectory_quality.md#2-prepare-参数与默认行为)。
-
 | 参数 | 类型 / 默认 | 作用 |
 |---|---|---|
 | ERROR_METRIC | str / tool_recovery | 当前轨迹恢复数，或本题此前 incorrect_count / collection_fail_count / failure_count |
@@ -106,15 +72,11 @@ BrowseComp-Plus SFT 默认 `SA_SYSTEM_PROMPT_MODE=by-shard`，`SA_MAIN_PROMPT_MO
 | SAMPLE_SEED | int / 42 | 桶内哈希抽样种子；与 SEED 的题目划分分开 |
 | RECOVERY_POLICY | str / exclude | exclude 排除恢复轨迹；mask 保留真实上下文并屏蔽非法调用正文/结束标记损失 |
 
-桶内保留数为 floor(合格去重题数×比例)，按 split 分别计算；历史证据不足进入 unknown，不默认记 0。长度与正确性校验先于抽样。
-
 ## 4. GENERATION 推理参数
-
-下表以三种方法的推荐 46/47 入口为准。实际变量为 `SA_GENERATION__<大写字段>`。旧 Beacon 40/42/44 的默认值可能不同，以对应 SH 为准。采样 seed 用于可重复设置，不保证 vLLM 与本地 Beacon 产生相同 token 序列。
 
 | 字段 | 类型 / 默认 | 含义与约束 |
 |---|---|---|
-| prompt_profile | str；BCP=qwen-native，HotpotQA=benchmark | BCP 共享 Qwen 模板及 browser.search/open/find；HotpotQA 共享 search/visit。Baseline/Plain 自动设定；Beacon 可选旧协议复现 |
+| prompt_profile | str；BCP=qwen-native，HotpotQA=benchmark | BCP 46 共享 Qwen 浏览器；旧 HotpotQA 47 使用 benchmark，新 QA 固定 official + allow_visit=true。入口固定协议，勿跨模式覆盖 |
 | prompt_date | optional；空 | 仅原生 BCP，YYYY-MM-DD；空值用运行日，续测沿用原日期。跨方法请显式设相同日期 |
 | limit | int；-1 | -1 全量；正数取筛选后题集前 N 题；0 不合法；续测表示累计题数 |
 | max_context | int；BCP=131072，HotpotQA=32768 | 每轮输入加输出 token 上限。Beacon 同样按压缩前输入检查，不因压缩扩大题目预算 |
@@ -122,7 +84,7 @@ BrowseComp-Plus SFT 默认 `SA_SYSTEM_PROMPT_MODE=by-shard`，`SA_MAIN_PROMPT_MO
 | max_turns | int；200 | 每题最多 assistant 生成轮数，包含思考与工具调用轮次；同轮 N 个调用只占 1 轮 |
 | tool_count | int；BCP=4096，HotpotQA=200 | 每题累计工具调用对象预算，不是每轮上限；同轮 N 个对象计 N 次，超预算整批拒绝。浏览器将 query 列表拆成多次 search；旧 search 协议的单个数组参数仍属于一次调用 |
 | decoding | str；sample | greedy 确定性解码或 sample 采样 |
-| beacon_mode | str；immediate | 仅 Beacon：immediate 在生成前压缩；delay 新正文先供一次 assistant completion 使用，再从旧状态提交 Beacon 并重放输出。SH 为 `SA_GENERATION__BEACON_MODE`，CLI 为 `--beacon-mode`。固定延迟一轮，不使用未来 query；需要题内缓存且 `beacon_preserve_native_linear_state=false`。不改变训练配置、ratio 或 observation_window。机制及成本见 [31 §5.2](31_beacon.md#52-beacon-子模式立即压缩与延迟一轮)。 |
+| beacon_mode | str；immediate | 仅 Beacon：immediate 在生成前压缩；delay 新正文先供一次 assistant completion 使用，再从旧状态提交 Beacon 并重放输出。SH 为 `SA_GENERATION__BEACON_MODE`，CLI 为 `--beacon-mode`。固定延迟一轮，不使用未来 query；需要题内缓存且 `beacon_preserve_native_linear_state=false`。不改变训练配置、ratio 或 observation_window。机制及成本见 [Beacon 推理](40_evaluation.md#beacon-inference)。 |
 | repetition_penalty | float；1.0 | 正有限值，1.0 无额外惩罚；Beacon 对当前可见 token 应用惩罚 |
 | temperature | float；1.0 | sample 采样温度，须正且有限；greedy 忽略采样温度 |
 | top_p | float；1.0 | sample 的累积概率阈值，范围 (0,1] |
@@ -136,7 +98,7 @@ BrowseComp-Plus SFT 默认 `SA_SYSTEM_PROMPT_MODE=by-shard`，`SA_MAIN_PROMPT_MO
 | title_weight | float；1.0 | 仅 SQLite BM25 的标题权重，须与建索引一致。官方 Lucene 和 dense 不使用 |
 | verify_index | bool；true | 启动时扫描索引 SHA256；false 省略大文件扫描，仍检查清单与来源 |
 | topk | int；BCP=15，HotpotQA=5 | 每次查询默认返回文档数，须正数；原生 browser 调用可通过工具参数覆盖 |
-| max_tool_tokens | int；32768 | HotpotQA/旧 Beacon 协议的单条工具返回 token 上限，超限终止；原生 BCP 不使用 |
+| max_tool_tokens | int；32768 | 文本工具协议含 official 的单条响应上限，超限终止不截断；原生 BCP 浏览器使用字符策略 |
 | tool_call_retries | int；1 | HotpotQA/旧协议的格式错误修正次数，非负；不重试真实工具错误，原生 BCP 不使用 |
 | snippet_tokens | int；512 | HotpotQA/旧协议的每篇搜索摘录 token 上限；原生 BCP 使用摘要高亮和浏览器参数 |
 | read_tokens | int；4096 | HotpotQA/旧协议的每篇 visit 正文 token 上限；原生 BCP 使用 open 参数 |
@@ -148,13 +110,7 @@ BrowseComp-Plus SFT 默认 `SA_SYSTEM_PROMPT_MODE=by-shard`，`SA_MAIN_PROMPT_MO
 | vllm_concurrency | int；32 | 每副本并发题数，须正数；不同题的浏览器和轨迹隔离，不控制同题工具调用数量 |
 | vllm_timeout | float；300 | 单次请求超时秒数，须正且有限 |
 
-服务端环境变量 `SA_VLLM_BIN`、`VLLM_GPU_MEMORY_UTILIZATION`、`SA_VLLM_TP` 和端口说明见 [32](32_browsecomp_plus_vllm.md) / [37](37_hotpotqa_vllm.md)。Beacon 本地压缩配置由训练权重读取，不通过上述服务变量配置。在线 BrowseComp 使用上游工具，逐题执行，离线检索参数不适用。
-
-测试脚本通过 `VLLM_GPU_MEMORY_UTILIZATION` 设置服务显存使用比例，默认 `0.90`，可直接编辑脚本或在启动服务时传入，例如 `VLLM_GPU_MEMORY_UTILIZATION=0.70 bash scripts/baseline/sh/47_run_hotpotqa.sh serve 8030`。修改后须重启对应服务。兼容旧变量 `SA_VLLM_GPU_MEMORY`；同时设置时以新变量为准。
-
 ## 5. JUDGE 裁判参数
-
-下表涵盖三种方法的 46/47 及 Beacon 旧独立评分入口。完整工作流见 [32 评分](32_browsecomp_plus_vllm.md#4-评分与结果)。
 
 | 字段 | 适用范围 | 作用与修改提示 |
 |---|---|---|
@@ -174,7 +130,7 @@ BrowseComp-Plus SFT 默认 `SA_SYSTEM_PROMPT_MODE=by-shard`，`SA_MAIN_PROMPT_MO
 
 ## 6. TRAINING 完整字段
 
-表中默认值直接对应脚本；兼容字段明确标注，修改后用 PLAN_ONLY 检查归档 train.yaml。
+字段位于 TRAINING，实际 SH 前缀 SA_TRAINING__；空可选值表示 None。
 
 | 字段 | Plain 默认 | Beacon 默认 | 作用与修改提示 |
 |---|---|---|---|
@@ -210,7 +166,7 @@ BrowseComp-Plus SFT 默认 `SA_SYSTEM_PROMPT_MODE=by-shard`，`SA_MAIN_PROMPT_MO
 | logging_steps | `5` | `5` | 日志间隔，优先于 log_freq_steps |
 | loss_segments | 见下表 | `'—'` | 逐 token 监督权重映射，字段说明见损失分段表。 |
 | per_device_eval_batch_size | `1` | `'—'` | 验证 collator 仅支持 1 |
-| save_total_limit | `2` | Research 为 `2` | 周期 checkpoint 最大保留数。Research 入口用 `0` 表示不限制，最终模型单独保存。 |
+| save_total_limit | `2` | Research 为 `2` | 周期 checkpoint 最大保留数，`0` 表示不限制，实际默认以所选 SH 为准；最终模型单独保存。 |
 | beacon_layout_policy | `'—'` | `'configured'` | configured 采用 BEACON 中的布局；whole 强制整段兼容布局并规范化相关字段。 |
 | distill_teacher_model_name_or_path | `'—'` | `空字符串` | 蒸馏 teacher；null 使用 student 基座，启用蒸馏需额外资源 |
 | distill_teacher_device | `'—'` | `'auto'` | teacher 设备；auto/cuda 按 LOCAL_RANK 放到各进程 GPU（单进程使用当前 GPU，无 CUDA 时 auto 回退 CPU）；支持 cpu、cuda:N，多进程显式序号须与 LOCAL_RANK 一致；序号相对于 CUDA_VISIBLE_DEVICES |
@@ -219,10 +175,12 @@ BrowseComp-Plus SFT 默认 `SA_SYSTEM_PROMPT_MODE=by-shard`，`SA_MAIN_PROMPT_MO
 
 ## 7. BEACON 完整字段
 
+字段位于 BEACON，实际 SH 前缀 SA_BEACON__；布局与状态变化须新训练实验。
+
 | 字段 | 默认值 | 作用与修改提示 |
 |---|---|---|
 | enable_beacon | `true` | 启用 Beacon 模型配置；Beacon 路线保持 True。 |
-| beacon_train_mode | `'immediate'` | 带 labels 的训练/验证前向，immediate 或 delay。SH：`SA_BEACON__BEACON_TRAIN_MODE`。delay 原文 CE 一次、strict 压缩提交、真实 assistant token 重放；输出 KL 在压缩重放分支。要求启用 Beacon 且 preserve_native_linear_state=false。保存至检查点；生成模式仍由 GENERATION.beacon_mode 单独选择。详见 [31 §5.3](31_beacon.md#53-delay-训练与验证损失)。 |
+| beacon_train_mode | `'immediate'` | 带 labels 的训练/验证前向，immediate 或 delay。SH：`SA_BEACON__BEACON_TRAIN_MODE`。delay 原文 CE 一次、strict 压缩提交、真实 assistant token 重放；输出 KL 在压缩重放分支。要求启用 Beacon 且 preserve_native_linear_state=false。保存至检查点；生成模式仍由 GENERATION.beacon_mode 单独选择。详见 [delay 训练](30_training.md#delay-training)。 |
 | beacon_window | `1024` | window 布局文档窗口 token 数 |
 | beacon_stride | `1024` | 兼容校验字段，当前推进按 window；不得大于 window |
 | beacon_window_enabled | `false` | configured/window 模式需 true；whole 使用 false |
@@ -244,7 +202,7 @@ BrowseComp-Plus SFT 默认 `SA_SYSTEM_PROMPT_MODE=by-shard`，`SA_MAIN_PROMPT_MO
 | beacon_readout_distill_weight | `0.0` | readout 蒸馏权重，0 表示关闭 |
 | beacon_output_distill_weight | `0.0` | 输出蒸馏权重；>0 加载 teacher |
 | beacon_output_distill_temperature | `1.0` | teacher/student 输出蒸馏温度，必须为正。 |
-| beacon_output_distill_strategy | `'all'` | 输出蒸馏 token 选取策略，默认 all；实验前核对 BeaconConfig 校验。 |
+| beacon_output_distill_strategy | `'all'` | all 覆盖全部有效 keep 预测位置；prefix 取每个压缩后 keep 段前 N 个；stratified 按思考/搜索/回答分层选点，N 由 output_distill_tokens 控制，压缩正文和无效目标不参与。 |
 | beacon_output_distill_tokens | `8` | 蒸馏采样策略的 token 数。 |
 | beacon_output_distill_doc_weighting | `false` | 是否按文档相关性调整输出蒸馏权重。 |
 | beacon_output_distill_doc_epsilon | `0.1` | 文档权重平滑量，防止完全零权重。 |
@@ -265,7 +223,7 @@ BrowseComp-Plus SFT 默认 `SA_SYSTEM_PROMPT_MODE=by-shard`，`SA_MAIN_PROMPT_MO
 
 ## 8. 损失分段权重
 
-Plain 位于 TRAINING.loss_segments；Beacon 位于 BEACON.loss_segments。默认全部 1.0，0 表示该段不计监督 loss；观测体按协议不作 assistant 监督。
+Plain 位于 TRAINING.loss_segments，Beacon 位于 BEACON.loss_segments。默认各权重 1，0 表示该段不计 loss，观测不作 assistant 监督。
 
 | 字段 | 监督区域 |
 |---|---|
@@ -280,8 +238,6 @@ Plain 位于 TRAINING.loss_segments；Beacon 位于 BEACON.loss_segments。默�
 | search_content | 兼容 Search-R1 的 search 内容 |
 
 ## 9. DISTRIBUTED 多卡字段
-
-DISTRIBUTED.zero2 / zero3 分别提供完整 DeepSpeed 字典；脚本不加载外部 ds JSON 文件。单卡保持 TRAINING.deepspeed=''。以下为配置键路径，zero3 仅 Plain。
 
 | 字段 | 作用与修改提示 |
 |---|---|
@@ -310,24 +266,101 @@ DISTRIBUTED.zero2 / zero3 分别提供完整 DeepSpeed 字典；脚本不加载�
 |---|---|---|
 | 00_setup_environment.py | ENVIRONMENT_DIR / TORCH_SPEC / TORCH_INDEX / PIP_INDEX / HF_ENDPOINT | 环境位置、PyTorch wheel、包源与 Hub 源；见 10 环境文档。 |
 | 00_setup_environment.py | INSTALL_DEEPSPEED / DEEPSPEED_SPEC | 是否安装 DeepSpeed，以及待验证的版本约束。 |
-| 87_collection_queue.py | COLLECTION_DIR / CANDIDATE_ORDER / RETRY_FAILED / APPLY_MIGRATION / TARGET_COUNT | 已有采集库的队列预览与迁移；默认只在内存副本处理，不调用 API，完整参数见 [25](25_collection_scheduling.md)。 |
-| 89_assume_legacy_error_zero.py | DATASET_DIR / PROFILE / REASON | 为旧未知历史计数生成按 0 兼容的新副本；保留真实计数、原始消息和划分，更新文件指纹，不改数据库。用法见 [26](26_trajectory_quality.md#221-89将旧-unknown-历史计数显式按-0-兼容)。 |
-| 88_trajectory_bucket_report.py | DATASET_DIR / SPLIT / ERROR_METRIC / BUCKETS / SCORE_DIR | 数据、准备阶段及已有模型评分的错误桶 JSON/CSV；SCORE_DIR 可空，不调用 API。完整默认与参数见 [26](26_trajectory_quality.md#4-88-错误桶统计)。 |
-| 80_dataset_report.py | DATASET_DIR / SPLIT / LIMIT / OFFSET / TITLE | prepared/采集/检验目录或 JSONL 文件；SPLIT=auto 自动选择，LIMIT=-1 或 0 全量；详见 [22 HTML 报告](22_trajectory_collection.md#8-html-轨迹报告)。 |
+| 87_collection_queue.py | COLLECTION_DIR / CANDIDATE_ORDER / RETRY_FAILED / APPLY_MIGRATION / TARGET_COUNT | 已有采集库的队列预览与迁移；默认只在内存副本处理，不调用 API，完整参数见 [采集调度](20_data.md#scheduling)。 |
+| 89_assume_legacy_error_zero.py | DATASET_DIR / PROFILE / REASON | 为旧未知历史计数生成按 0 兼容的新副本；保留真实计数、原始消息和划分，更新文件指纹，不改数据库。用法见 [质量筛选](20_data.md#quality)。 |
+| 88_trajectory_bucket_report.py | DATASET_DIR / SPLIT / ERROR_METRIC / BUCKETS / SCORE_DIR | 数据、准备阶段及已有模型评分的错误桶 JSON/CSV；SCORE_DIR 可空，不调用 API。完整默认与参数见 [质量筛选](20_data.md#quality)。 |
+| 80_dataset_report.py | DATASET_DIR / SPLIT / LIMIT / OFFSET / TITLE | prepared/采集/检验目录或 JSONL 文件；SPLIT=auto 自动选择，LIMIT=-1 或 0 全量；详见 [教师采集](20_data.md#teacher)。 |
 | 81_prediction_report.py | METHOD / BENCHMARK / EVALUATION_DIR / SCORE_DIR / TITLE | 匹配测试记录并生成 HTML；SCORE_DIR 留空自动选择最新完成且预测指纹一致的 Judge 评分，或指定评分根目录。 |
 | 90_validate.py | RUN_UNIT_TESTS / TEST_PATTERNS | 是否运行无模型标准库测试，以及测试文件模式。 |
 | 91_test_algorithms.py | TEST_PATH / VERBOSE / TOKENIZER_PATH | Linux 算法回归范围、输出详细程度和可选本地 tokenizer；未缓存的 tokenizer 兼容测试会明确跳过。 |
 
-## 11. 修改联动检查
+## 11. QA 资源与选题
 
-- 更换模型：下载/准备本地模型 → 重新按相同 tokenizer 身份预处理 → 修改训练 MODEL_PATH/MODEL_FAMILY → 新实验。
-- 更换长度或筛选条件：新 PROFILE → 修改训练 DATASET_DIR/max_length → 新 RUN_NAME。
-- 更换多卡配置：同步 CUDA_VISIBLE_DEVICES、NPROC_PER_NODE、DISTRIBUTED_BACKEND 和对应 DISTRIBUTED。
-- 更换 benchmark 来源或 BM25 权重：新 VERSION → 重新 prepare/index → 修改各测试 BENCHMARK_DIR/标题权重。
-- 更换裁判：只修改 JUDGE/服务器裁判变量，继续指向原 EVALUATION_DIR，生成新的 scores 记录。
+下列为顶层 SA_字段，00_assets/01_questions 按数据集支持的 SCHEMA 读取；MuSiQue 没有 CORPUS_LIMIT，使用自己的候选段落资源。
 
+| 字段 | 类型 / 含义 |
+|---|---|
+| VERSION | str，benchmark 资源目录；FlashRAG 默认 flashrag_v1，MuSiQue 默认 v1，改变语料/索引用新版本 |
+| PHASE | str，download-data/download-corpus/prepare/index/download-index；旧编号下载流程使用 download 等，见所属数据集 |
+| REVISION | optional，源 commit/tag；FlashRAG 空时采用代码固定 commit，MuSiQue 空时首次解析 main，后续复用 pin |
+| TITLE_WEIGHT | finite float>0，BM25 标题相对正文权重，正文固定 1；索引/查询配置一致 |
+| INDEX_REPO / INDEX_REVISION | optional，显式项目 SQLite 索引仓库及 revision；download-index 必须有 repo，无默认官方地址 |
+| CORPUS_LIMIT | int≥0，FlashRAG 语料 0 完整、正数取前 N 段，仅供 smoke 并标子集 |
+| SELECTION / SEED / LIMIT | original 或 shuffle / 打乱种子 / 选题数量 0 全部，先保护与去重再打乱截取 |
+| HOPS | MuSiQue 的[2,3,4]非空无重复子集，默认[3,4]，仅选择 answerable train |
+| COVERAGE_POLICY | MuSiQue/旧 HotpotQA 的 complete 或 all，控制支持文本覆盖要求；FlashRAG 没有伪覆盖开关 |
+| PROTECTED_QUESTIONS | list，额外保护的 JSONL 路径，行含 query/question；自身全部 dev/test 始终保护 |
+| QUESTIONS_DIR | str，01_questions 产物，采集时校验 train 成员、快照和语料身份 |
+| DATASETS | dict，混合的注册来源→prepared 目录，字段顺序决定 RATIO；不能和旧三个显式父路径同时传入 |
+| RATIO | str，冒号分隔非负整数，与配置来源数一致，至少一项>0；允许 0，按轨迹数无放回采样 |
 
-Baseline 独立评测入口：46 浏览器，48 official，49 original，50 official-read，51 original-read；参数和检验脚本集中说明于 [32](32_browsecomp_plus_vllm.md#6-baseline-独立协议测试)。48/49 固定关闭读取，50/51 固定开启；original 必须显式提供单一 system 的 PROMPT_DATA。
+## 12. 教师采集
 
+这些是顶层 SA_参数，不是 GENERATION__评测字段。新 QA/MuSiQue 固定 native/official-read、BM25、top-5/512，不读取全部可变选项；BCP34–38/41 按各自 schema 开放。
 
-固定同题评测参数：`SA_GENERATION__QUESTION_SELECTION` 是从 Plain manifest 导出的有序清单 JSON，空值使用原规则；非空要求 `SA_GENERATION__LIMIT=-1`。通过 `scripts/tools/sh/86_question_selection.sh` 的 `export/compare` 导出与核验，操作和参数集中见 [32 第 7 节](32_browsecomp_plus_vllm.md#7-从-plain-导出固定题目清单对齐-baseline)。
+| 参数 | 意义与约束 |
+|---|---|
+| `PROFILE` | 同一模式下的采集版本名。只允许字母、数字、下划线、连字符；沿用原名称即可续收，代码和生成配置变化自动记录历史 |
+| `BENCHMARK_DIR` | 已准备的 benchmark 根目录，含 prepared/questions.jsonl、清单、语料和索引 |
+| `PROMPT_DATE`（仅 41） | YYYY-MM-DD，与 46 的 GENERATION__PROMPT_DATE 对齐。空值首次取运行机器日期，续收沿用归档日期；显式改日期会改变 system，须新建 PROFILE |
+| `RETRIEVER` | 全部采集模式可选 `bm25`（默认）或 `qwen3-embedding-8b`（本地查询编码 + CPU FAISS 内积排序）。BM25 在完整官方数据上使用 Lucene。切换检索器须新 PROFILE |
+| `VECTOR_INDEX_DIR` | 向量模式必填：33 下载的官方分片快照根目录，或已准备的转换/自编码索引目录；与当前语料版本匹配。BM25 留空 |
+| `EMBEDDING_MODEL_PATH` | 向量模式必填：本地 Qwen3-Embedding-8B 模型 commit 目录，与向量清单匹配；不是教师模型、学生模型或 snippet tokenizer。BM25 留空 |
+| `EMBEDDING_DEVICE` | 查询编码设备，默认 `cuda:0`，也可设 `cpu`；CUDA 编号相对 CUDA_VISIBLE_DEVICES，不控制远端 DeepSeek 或 FAISS CPU 排序。BM25 不使用该值 |
+| `VERIFY_INDEX` | 默认 true，校验所选语料与索引文件哈希；41 还校验高亮资源。false 仍核对必要文件、语料/索引版本和模型来源，不代表跳过来源检查 |
+| `PROMPT_DATA` | 单一训练 system 的 prepared JSONL；original 必填，openseeker 可选；official 不使用此覆盖 |
+| `TOKENIZER_PATH` | 本地工具观测裁剪 tokenizer；不声称与远端 DeepSeek 分词完全一致 |
+| `SNIPPET_TOKENIZER_PATH` | official 必填的本地 Qwen3-0.6B tokenizer，用于官方片段语义及身份校验 |
+| `MAX_QUESTIONS` | 本次可参与采集的不同问题数上限，非负整数，默认 0=全部；正数按题集顺序取规范化去重后的前 N 题。同一 PROFILE 可调整范围并复用已有轨迹；失败和重试不会扩展到范围外 |
+| `TARGET_COUNT` | **当前题目范围内累计可复用完整轨迹目标数**，正整数：包含已正确及完整未校验题，不包含已判错题。不是本次增量或纯正确数量；不超过 MAX_QUESTIONS 选定的实际题数 |
+| `WORKERS` | 同时处理的问题数，正整数。每题独立消息和工具状态，远端生成并发；共享索引搜索通过锁串行，避免共享检索器状态冲突 |
+| `PROGRESS_INTERVAL` | 进度心跳秒数，正有限数，默认 10；即使所有题都在等待 API 也定时输出。完成一题时立即更新，可在同一版本续收时调整 |
+| `RETRY_FAILED` | true 时可重试历史采集失败和本地明确判错的题，并允许 QUESTION_RETRIES 控制本轮重试；false 只处理未开始及中断任务，且禁用本轮整题重试。已正确和完整未校验题始终跳过 |
+| `CANDIDATE_ORDER` | 默认 failure-count：按累计采集失败 + 答案判错次数升序，次数相同按入队顺序；original：启动按原入库顺序，本轮重试排队尾。新题为 0 次优先，次数跨启动累计；完整定义、旧库迁移和预览见 [采集调度](20_data.md#scheduling) |
+| `QUESTION_RETRIES` | 非负整数，默认 0。本次运行每题首次采集失败后额外完整执行的上限；2 表示本次最多 3 次。按 CANDIDATE_ORDER 重新入队，完成即停止；仅 RETRY_FAILED=true 生效 |
+| `MAX_RECOVERABLE_TOOL_ERRORS` | 单次整题尝试内允许追加的工具调用错误反馈总数，非负整数。仅 36/37 的 text 路径可设非零；native 默认且必须 0。0 不追加恢复反馈，第一次违规即失败，但固定边界指引、严格协议和证据检查仍生效。仅 official/official-read 支持非零值；与 RETRY_FAILED 无关 |
+| `MAX_CONSECUTIVE_TOOL_ERRORS` | 正整数，默认 2。连续允许追加的错误反馈数，成功执行工具后清零；累计总数不清零。仅总数非零时生效，关闭恢复时仍须填写正整数 |
+| `TEACHER_PROTOCOL`（仅 36/37） | native（默认）使用原生教师、文本学生；text 使用旧文本采集。切换须新 PROFILE；native 必须 MAX_RECOVERABLE_TOOL_ERRORS=0，详见 [教师协议](20_data.md#teacher) |
+| `TEACHER_URL` / `TEACHER_MODEL` | HTTPS API 基址和模型名，默认 DeepSeek 官方基址及 deepseek-flash |
+| `THINKING` | enabled 或 disabled，显式控制思考模式 |
+| `EFFORT` | low/high/max，思考强度；仅思考开启时有效 |
+| `TEMPERATURE` | 请求温度 0..2；思考开启时服务端忽略，关闭思考后才控制采样 |
+| `TOP_P` | 请求范围 (0,1]。Flash 思考开启时有效范围为 0.95..1，低于 0.95 按 0.95；关闭思考时固定为 1 |
+| `MAX_TOKENS` | 单次请求输出 token 上限，包含 reasoning；输出因 length 结束记失败，不将残缺回答导出为完整轨迹 |
+| `MAX_TOTAL_TOKENS` | 单题所有轮次 completion_tokens 总预算；每轮实际请求不超过剩余预算。不包含输入 token，也不是模型上下文窗口 |
+| `MAX_TURNS` | 单题最大 assistant 生成轮数；到达上限仍未回答记失败 |
+| `MAX_HISTORY_CHARS` | 单题后续请求历史 JSON 字符上限，包含推理、调用参数、ID 和观测，不静默截断。不是精确 token 计数；远端会校验自身上下文限制 |
+| `TIMEOUT` | 单次 HTTP 请求超时秒数，正有限数 |
+| `ATTEMPTS` | 单次 HTTP 请求最多尝试次数。429、指定 5xx 和网络故障指数退避；400/401/403 等立即失败 |
+| `TOPK` | 搜索结果数；official 固定 5，41 默认 15；浏览器显式提供 topn 时使用 topn |
+| `SNIPPET_TOKENS` | 搜索片段 token 上限，official 固定 512 |
+| `READ_TOKENS` | original-read/openseeker 读取观测 token 上限；official-read 按现有工具语义返回全文，仍受请求历史及远端上下文限制 |
+| `TOOL_COUNT` | 每题工具调用总上限；超额整批拒绝，不执行半批 |
+| `PYTHON_BIN` | Linux Python 路径，默认当前 python；先激活项目环境 |
+
+### 本地轨迹裁判
+
+03_judge 及 39 使用以下顶层字段，区别于 benchmark 的 JUDGE__块。
+
+| 39 检验参数 | 意义 |
+|---|---|
+| `COLLECTION_DIR` / `RUN_NAME` | 源采集目录及检验标签；每次检验生成新时间戳目录，不覆盖旧结果 |
+| `URLS` / `MODEL` | 本地模型端点列表及服务名称；所有端点先校准，再按题序轮转分配 |
+| `WORKERS` | 并发校验请求数；可大于端点数，由模型服务批处理 |
+| `ATTEMPTS` | 网络或格式失败的最多尝试次数；有效 B 判定不重试 |
+| `MAX_TOKENS` / `TIMEOUT` | 单次校验生成预算、超时秒数；截断或超时按未知处理 |
+| `ENABLE_THINKING` | 本地模型模板开关，默认 false；模型须支持 OpenAI 兼容 chat completions 和该模板参数 |
+
+## 13. 参数联动
+
+| 变更 | 必须联动 |
+|---|---|
+| 模型/tokenizer | 新计长 prepared→训练 MODEL_PATH/FAMILY→新实验，不能只换权重路径 |
+| 长度/质量/错误桶 | 从原输入或 verified 准备新 PROFILE，改训练目录/max_length |
+| 题库/语料/标题权重 | 新 VERSION 及匹配索引，再改采集/测试 BENCHMARK_DIR |
+| 多卡 | CUDA_VISIBLE_DEVICES、NPROC_PER_NODE、DISTRIBUTED_BACKEND 与对应 DISTRIBUTED 一致 |
+| 裁判 | 保留原 EVALUATION_DIR，修改裁判配置后新建 scores，不重采预测 |
+| Beacon delay | 训练 BEACON_TRAIN_MODE 与生成 BEACON_MODE 独立；strict 状态及缓存约束不能关闭 |
+| 同题对照 | 86 导出 QUESTION_SELECTION，目标 LIMIT=-1，并核验实际 ID/顺序 |
+
+详细报告参数在[70](70_artifacts.md)；在线 SUMMARY/SCORER 字段在[BrowseComp](datasets/browsecomp.md)；向量资源字段在[BrowseComp-Plus](datasets/browsecomp-plus.md)。

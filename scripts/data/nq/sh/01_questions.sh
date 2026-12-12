@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 独立数据集入口；参数说明：docs/datasets/README.md、docs/datasets/parameters.md。
+# 独立数据集入口；参数说明：docs/datasets/README.md、docs/60_parameters.md。
 set -euo pipefail
 PYTHON_BIN="${PYTHON_BIN:-python}"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)

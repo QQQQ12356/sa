@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 一次运行生成和评分。完整说明见 docs/32_browsecomp_plus_vllm.md。
+# 一次运行生成和评分。完整说明见 docs/datasets/browsecomp-plus.md#evaluation。
 set -euo pipefail
 
 PYTHON_BIN="${PYTHON_BIN:-python}"

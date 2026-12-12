@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# BrowseComp-Plus vLLM 生成与评分。参数见 docs/32_browsecomp_plus_vllm.md。
+# BrowseComp-Plus vLLM 生成与评分。参数见 docs/datasets/browsecomp-plus.md#evaluation。
 set -euo pipefail
 
 PYTHON_BIN="${PYTHON_BIN:-python}"

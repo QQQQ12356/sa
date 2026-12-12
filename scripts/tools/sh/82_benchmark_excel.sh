@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Benchmark 评分结果导出 Excel；参数说明：docs/82_benchmark_excel.md。
+# Benchmark 评分结果导出 Excel；参数说明：docs/70_artifacts.md#excel。
 set -euo pipefail
 
 # 使用已激活的 Linux Python，或填写 /path/to/venv/bin/python。

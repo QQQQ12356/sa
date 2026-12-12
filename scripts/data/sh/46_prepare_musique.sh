@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 参数只在本文件修改；完整说明：docs/28_musique_deepseek.md。
+# 参数只在本文件修改；完整说明：docs/datasets/musique.md。
 set -euo pipefail
 PYTHON_BIN="${PYTHON_BIN:-python}"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)

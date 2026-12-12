@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 旧轨迹 unknown 历史计数按 0 兼容；输出新版本，不加载模型、不调用 API。见 docs/26_trajectory_quality.md。
+# 旧轨迹 unknown 历史计数按 0 兼容；输出新版本，不加载模型、不调用 API。见 docs/20_data.md#quality。
 set -euo pipefail
 PYTHON_BIN="${PYTHON_BIN:-python}"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 参数只在本文件修改；完整说明：docs/22_trajectory_collection.md。
+# 参数只在本文件修改；完整说明：docs/20_data.md#teacher。
 set -euo pipefail
 PYTHON_BIN="${PYTHON_BIN:-python}"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -41,7 +41,7 @@ export SA_WORKERS='8'
 # PROGRESS_INTERVAL：进度心跳秒数；API 等待时也显示完成数、在途题目、耗时、ETA 和缓存用量。
 export SA_PROGRESS_INTERVAL='10'
 
-# 教师使用原生 tools；学生保持原有文本协议。详细契约见 docs/23_official_teacher.md。
+# 教师使用原生 tools；学生保持原有文本协议。详细契约见 docs/20_data.md#teacher。
 # native：结构化 tool_calls + role=tool；text：兼容旧采集。切换必须新建 PROFILE。
 export SA_TEACHER_PROTOCOL='native'
 # API 原始历史与执行记录独立保留；共享转换器生成学生 messages，转换结果不回传教师。
@@ -49,7 +49,7 @@ export SA_TEACHER_PROTOCOL='native'
 # RETRY_FAILED：是否重试采集失败及已判错题；正确和完整未校验题始终跳过。false 也禁用本轮整题重试。
 export SA_RETRY_FAILED='true'
 # 候选排序：failure-count 按累计采集失败+判错次数升序；original 沿用入库顺序。
-# 本轮重试使用同一策略；次数相同按入队顺序。续收与迁移见 docs/25_collection_scheduling.md。
+# 本轮重试使用同一策略；次数相同按入队顺序。续收与迁移见 docs/20_data.md#scheduling。
 export SA_CANDIDATE_ORDER='failure-count'
 
 # QUESTION_RETRIES：本次运行每题失败后额外完整 rollout 的次数，非负整数；0 不额外重试，2 表示最多共尝试 3 次。

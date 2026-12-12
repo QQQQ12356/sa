@@ -28,7 +28,7 @@ export DISTRIBUTED_BACKEND=zero2
 
 # DATASET_NAME：research、browsecomp-sft、browsecomp-plus-deepseek-trajectories、hotpotqa-deepseek-trajectories、musique-deepseek-trajectories 或 mixed；同时修改 DATASET_DIR。
 # MuSiQue 教师：DATASET_NAME=musique-deepseek-trajectories；DATASET_DIR 指向 data/50 输出，见 docs/datasets/README.md。
-# HotpotQA 教师：DATASET_NAME=hotpotqa-deepseek-trajectories；DATASET_DIR 指向 45 输出，见 docs/27_hotpotqa_deepseek.md。
+# 数据集身份与prepared清单一致；来源说明见docs/datasets/musique.md。
 # 新教师轨迹示例：artifacts/datasets/browsecomp-plus-deepseek-trajectories/prepared/qwen_native_v1_flash_qwen35_L16384_s42
 export SA_DATASET_NAME=musique-deepseek-trajectories
 # BrowseComp-Plus SFT 示例：artifacts/datasets/browsecomp-sft/prepared/browsecomp_sft_planner_qwen35_L16384_s42

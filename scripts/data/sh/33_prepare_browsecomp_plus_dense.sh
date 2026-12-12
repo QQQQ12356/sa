@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# BrowseComp-Plus 向量索引准备。运行说明见 docs/35_browsecomp_plus_dense.md。
+# BrowseComp-Plus 向量索引准备。运行说明见 docs/datasets/browsecomp-plus.md#retrieval。
 set -euo pipefail
 
 # Linux Python 解释器，默认使用已激活环境。

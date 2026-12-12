@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# DeepSeek search/open/find 教师轨迹；参数与流程见 docs/22_trajectory_collection.md。
+# DeepSeek search/open/find 教师轨迹；参数与流程见 docs/20_data.md#teacher。
 set -euo pipefail
 PYTHON_BIN="${PYTHON_BIN:-python}"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -25,7 +25,7 @@ export SA_WORKERS='8'                  # 同时采集题数；每题独立浏览
 export SA_PROGRESS_INTERVAL='10'       # 进度心跳秒数。
 export SA_RETRY_FAILED='true'          # 允许重试失败/已判错题；跳过已正确/完整未校验题。
 # 候选排序：failure-count 按累计采集失败+判错次数升序；original 沿用入库顺序。
-# 本轮重试使用同一策略；次数相同按入队顺序。续收与迁移见 docs/25_collection_scheduling.md。
+# 本轮重试使用同一策略；次数相同按入队顺序。续收与迁移见 docs/20_data.md#scheduling。
 export SA_CANDIDATE_ORDER='failure-count'
 export SA_QUESTION_RETRIES='0'         # 本次每题失败后的额外完整 rollout 次数。
 

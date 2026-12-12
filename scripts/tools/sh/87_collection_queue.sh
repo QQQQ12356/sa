@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 旧库迁移及候选预览；不加载模型/索引，不调用教师或裁判。详见 docs/25_collection_scheduling.md。
+# 旧库迁移及候选预览；不加载模型/索引，不调用教师或裁判。详见 docs/20_data.md#scheduling。
 set -euo pipefail
 PYTHON_BIN="${PYTHON_BIN:-python}"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 参数只在本文件修改；完整说明：docs/27_hotpotqa_deepseek.md。
+# 参数只在本文件修改；完整说明：docs/datasets/hotpotqa.md#legacy。
 set -euo pipefail
 PYTHON_BIN="${PYTHON_BIN:-python}"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -38,7 +38,7 @@ export SA_VAL_FRACTION='0.02'
 # TEST_FRACTION：轨迹测试集比例；与验证比例之和 < 1；不作为独立 benchmark。
 export SA_TEST_FRACTION='0.02'
 
-# 错误桶筛选：完整说明及示例见 docs/26_trajectory_quality.md。
+# 错误桶筛选：完整说明及示例见 docs/20_data.md#quality。
 # ERROR_METRIC：tool_recovery / incorrect_count / collection_fail_count / failure_count。
 export SA_ERROR_METRIC=tool_recovery
 # ERROR_KEEP_RATIOS：桶内保留比例；{} 关闭抽样。显式配置时未列出的桶保留 0。

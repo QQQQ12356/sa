@@ -1,174 +1,108 @@
-# 20 模型、训练数据与 benchmark 准备
+# 20 数据处理
 
-新增 HotpotQA/NQ/TriviaQA/2Wiki 与 MuSiQue 的同级资源、选题、轨迹和混合流程，统一见 [多数据集核心手册](datasets/README.md)、[参数表](datasets/parameters.md) 和 [混合训练](datasets/mixing.md)。本页的旧编号入口继续保留。
+环境见 [10](10_environment.md)，各数据集的来源和入口见 [datasets](datasets/README.md)，字段见 [60](60_parameters.md)。通用规则只在本页维护。
 
-MuSiQue **train 教师数据**使用 [28 MuSiQue 核心手册](28_musique_deepseek.md) 的 46–50 独立流程。46 按 `download-data → download-corpus → prepare → index` 准备固定候选段落池；已有兼容索引可用 `download-index`。47 默认选 3/4-hop，48 采集，49 判分，50 按完整长度和错误桶筛选。
+## 1. 运行与版本约定
 
-HotpotQA **train 教师数据**使用 [27 HotpotQA DeepSeek](27_hotpotqa_deepseek.md) 的 42–45 独立流程；复用本页 32 已建好的 abstracts/BM25。42 只准备训练题并核查支持句，不改 dev 题和语料。
+- 只编辑 SH，再运行同名 SH；PY 负责类型解析与共享逻辑。一般不接受附加参数，Baseline/Plain 测试另支持 serve PORT。
+- 相对路径以项目根为准，正式输入使用 Linux 路径；JSON 列表/字典外层单引号、元素双引号，布尔值写 true/false。
+- VERSION 标识题库/语料/索引环境；PROFILE 标识选题、采集或 prepared 数据版本；RUN_NAME 标识一次训练/测试/报告。改变输入、tokenizer、筛选或语料时建新版本，不覆盖旧产物。
+- 下载使用 HF_HUB_OFFLINE=0；本地处理使用 1。它不关闭显式教师 API。凭据从外部环境提供，避免写入会被归档的 SH。
 
-本地采集轨迹的 40 质量配方与 88 错误桶统计集中在 [26 轨迹质量](26_trajectory_quality.md)。默认关闭分桶抽样，RECOVERY_POLICY=exclude；按错误次数保留比例和历史 unknown 均有明确配置。
+## 2. 模型与原始数据
 
-BrowseComp-Plus 同轮多调用的协议、计数、停止条件和兼容策略统一见 [24 工具调用](24_browsecomp_tool_calls.md)。所有方法默认支持，无需单独开关。
+编辑并运行 `scripts/data/sh/01_download_model.sh`，填写 REPO_ID、REVISION、MODEL_NAME。程序固定实际 commit，输出 `artifacts/models/<name>/<commit>/` 和文件指纹；已有本地模型可直接使用。后续 MODELS 与 MODEL_PATH 使用完全相同的本地 tokenizer 路径。裁判模型另建快照。
 
-已有采集的失败次数优先级、状态库迁移及 87 离线预览见 [25 调度与迁移](25_collection_scheduling.md)，不影响训练 prepared 的协议和筛选规则。
+QA 从原始问答收集教师轨迹；OpenSeeker/Research/上游 BrowseComp-Plus SFT 已是轨迹。二者不能把原始问答 JSONL 与 verified.jsonl 互换。具体下载源和脚本在各数据集文件中。
 
-教师轨迹来源 `browsecomp-plus-deepseek-trajectories` 的完整流程见 [22 轨迹采集与校验](22_trajectory_collection.md)：41 采集与 46 对齐的 search/open/find 浏览器轨迹；34–38 采集其他协议；六种采集模式均可选择 BM25 或 Qwen3-Embedding-8B；39 本地检验；40 计长和划分。索引和模型准备见 [35 检索手册](35_browsecomp_plus_dense.md)。切换检索器或索引来源须新建采集 PROFILE；原 BM25 数据保持默认设置即可续收。该来源与上游 browsecomp-sft 分开保存，不能互换数据身份。
+## 3. QA 资源与选题
 
-36/37 默认采用原生教师 → 当前文本协议学生：TEACHER_PROTOCOL=native，将 schema 放入 API tools，保存原始调用与本地执行记录，再统一转换为原有 official 学生文本。使用新 PROFILE=flash_native_tools_v3，MAX_RECOVERABLE_TOOL_ERRORS 必须为 0；旧文本采集需显式设 text 并恢复旧 PROFILE。完整参数、提示词、转换、归档和兼容操作集中见 [23 official 教师](23_official_teacher.md)。
+四套 FlashRAG QA 共用 `RUC-NLPIR/FlashRAG_datasets` 的固定 commit `bcafb8dd07d453be3cbeeeb3f78be1841bddf92c`，默认 VERSION=flashrag_v1；语料为 `retrieval-corpus/wiki18_100w.zip`。不执行远程数据集代码。
 
-本文字段名称表示逻辑参数：SH 中普通变量加 `SA_` 前缀，例如 `MODEL_PATH` 对应 `SA_MODEL_PATH`；嵌套键用双下划线，例如 `TRAINING.max_length` 对应 `SA_TRAINING__MAX_LENGTH`。环境变量如 `HF_ENDPOINT` 不加前缀。实际可编辑名称、类型与默认值见 [60 参数](60_parameters.md)。
-
-## 1. 准备模型
-
-编辑 `scripts/data/sh/01_download_model.sh` 的 `REPO_ID`、`REVISION`、`MODEL_NAME` 和 `HF_ENDPOINT` 后运行：
-
-```bash
-bash scripts/data/sh/01_download_model.sh
-```
-
-程序将 revision 解析为实际 commit，保存至 `artifacts/models/<MODEL_NAME>/<commit>/`，保留文件摘要。将终端输出的本地目录填入所有预处理脚本的 `SA_MODELS` 及训练脚本的 `SA_MODEL_PATH`。二者使用完全相同的路径字符串。裁判模型可用同一下载脚本另取一个 `MODEL_NAME` 准备。
-
-如果模型已在 Linux 本地，不必下载；直接填写真实目录。
-
-## 2. 下载训练数据
-
-| 数据身份 | 下载入口 | `SA_SOURCE` | 上游数据 |
-|---|---|---|---|
-| OpenSeeker | `scripts/data/sh/10_download_openseeker.sh` | `polar`，可改 `zephyr` | `PolarSeeker/OpenSeeker-v1-Data` / `Zephyr271828/openseeker_v1_sft` |
-| Research | `scripts/data/sh/11_download_research.sh` | 固定 `research` | `AmanPriyanshu/tool-reasoning-sft-RESEARCH-OpenSeeker-v1-Data` |
-| BrowseComp-Plus SFT | `scripts/data/sh/12_download_browsecomp_sft.sh` | 固定 `browsecomp-sft` | `AmanPriyanshu/tool-reasoning-sft-RESEARCH-grill-lab-browsecomp-plus-runs-data-cleaned-rectified` |
-
-编辑 `REVISION` 和镜像设置，再运行选定文件：
-
-```bash
-bash scripts/data/sh/10_download_openseeker.sh
-bash scripts/data/sh/11_download_research.sh
-```
-
-每个下载清单记录实际 commit、原文件大小与摘要、导出的全部 `jsonl_inputs`。Parquet 保留原件并导出 JSONL；后续通过清单读取所有 shard。已有相同 commit 的原始快照可续用，操作日志仍独立保存。
-
-BrowseComp-Plus SFT 下载入口保留两个 Parquet 原件，清单通过 `parquet_inputs` 指向原件。预处理直接批量读取 Parquet，节省额外的 JSONL 导出空间。接入步骤与字段说明见 [BrowseComp-Plus SFT](21_browsecomp_sft.md)。
-
-## 3. 预处理与划分
-
-| 数据身份 | 入口 | 默认筛选 | 默认数据版本 |
-|---|---|---|---|
-| OpenSeeker | `scripts/data/sh/20_prepare_openseeker.sh` | `Correct`，观测不限 | `qwen35_L16384_s42` |
-| Research | `scripts/data/sh/21_prepare_research.sh` | 正确性不限，有工具观测 | `qwen35_L16384_s42` |
-| BrowseComp-Plus SFT | `scripts/data/sh/25_prepare_browsecomp_sft.sh` | 默认辅助分片，有工具观测，排除保护题 | `browsecomp_sft_planner_qwen35_L16384_s42` |
-
-依次修改：
-
-1. `SA_SNAPSHOT_DIR`：填写下载输出的 commit 目录。也可留空并用 `SA_INPUTS` 列出本地 JSONL/Parquet；二者互斥。
-2. `SA_MODELS`：填写后续训练使用的 Linux 本地 tokenizer 路径；不会加载模型权重。
-3. `SA_PROFILE`：选择新的数据版本名；改变来源、tokenizer、长度、筛选或划分时使用新版本。
-4. `SA_MIN_LENGTH`、`SA_MAX_LENGTH`：限制完整轨迹 token 长度，超长整条过滤，禁止截断。
-5. `SA_CORRECTNESS`、`SA_OBSERVATIONS`：按标签和工具观测筛选。OpenSeeker 与 Research 均支持 `Correct`、`Incorrect`、`any`；Research 默认仍为 `any`。
-6. `SA_VAL_FRACTION`、`SA_TEST_FRACTION`、`SA_SEED`：默认约 96% / 2% / 2%，按问题哈希分组，避免同题跨集合。
-
-```bash
-bash scripts/data/sh/20_prepare_openseeker.sh
-bash scripts/data/sh/21_prepare_research.sh
-```
-
-仅运行所需数据入口。结果位于 `artifacts/datasets/<dataset>/prepared/<PROFILE>/`，包含 `normalized.jsonl`、三个划分、拒绝记录、计长记录和 `manifest.json`。公开的 validation/test 问题优先保留原划分，实际比例为近似值。Research 保留轨迹不是独立 benchmark 标准答案。
-
-Research 优先读取原始字段 `trajectory_correctness`，该字段缺失时兼容旧字段 `trajectory correctness`。OpenSeeker 读取 `trajectory correctness`。规范化统一保存为 `correctness`；筛选不重新判断答案对错。
-
-| `SA_CORRECTNESS` | 保留条件 | 修改提示 |
+| 阶段 | 00_assets.sh 中的 PHASE | 行为 |
 |---|---|---|
-| `Correct` | 标签精确等于 `Correct` | 区分大小写；缺失、空值或未知标签会被过滤 |
-| `Incorrect` | 标签精确等于 `Incorrect` | 仅保留明确标记的错误轨迹；缺失标签不视为错误 |
-| `any` | 不按正确性过滤 | 包含缺失/未知标签；仍应用长度、工具观测和去重规则 |
+| 题目 | download-data | 下载该 QA 的全部公开划分，建立保护范围 |
+| 语料 | download-corpus | 缓存共享 ZIP；各 benchmark 单独生成 prepared/索引 |
+| 预处理 | prepare | 流式转换语料，分离 train、protected 和评测题 |
+| 本地索引 | index | 构建 SQLite FTS5 BM25 |
+| 索引导入 | download-index | 替代本地构建，显式填写 INDEX_REPO/INDEX_REVISION |
 
-例如，仅保留 Research 的正确轨迹时，在 `21_prepare_research.sh` 中设置 `export SA_CORRECTNESS=Correct`，并填写新的 `SA_PROFILE`。若原始数据没有对应标签，筛选结果可能为空；可查看原预处理版本的 manifest.correctness、筛选计数及 rejected.jsonl。不要根据 demonstration_final_response 或 answer_source 推断正确性。
+同一资源环境各阶段沿用相同 VERSION。没有默认官方 SQLite 索引仓库；导入需 index.sqlite 和 index.manifest.json，实际哈希、嵌入来源、语料哈希、文档数和 TITLE_WEIGHT 必须匹配，不能直接使用 FAISS/Lucene 文件。CORPUS_LIMIT=0 为完整语料，正数仅供 smoke 并标注子集。MuSiQue 的候选段落池与 HOPS/COVERAGE_POLICY 是特例，见其文档。
 
-## 4. 可选：重新筛选
+01_questions 在 LIMIT/shuffle 前保护全部 dev/test，去除 train 重复题；额外 PROTECTED_QUESTIONS 可提供其他基准 JSONL。SELECTION=original/shuffle，SEED 固定打乱，选题 LIMIT=0 全部。采集前复核所选记录确为当前快照的原 train 成员。语料只含标题/正文，答案、metadata、支持事实不进入请求。
 
-使用 `scripts/data/sh/22_select_openseeker.sh`、`scripts/data/sh/23_select_research.sh` 或 `scripts/data/sh/26_select_browsecomp_sft.sh`。设置父版本 `SA_PREPARED`、新 `SA_PROFILE`、`SA_TOKENIZER`、长度和筛选条件后直接运行。Research 二次筛选同样支持 `SA_CORRECTNESS=Correct/Incorrect/any`，使用父版本 normalized.jsonl 中已有的 correctness 标签。程序不重新分词，恢复公开划分并记录父版本。父版本只按预处理时的 tokenizer 计过长度；新增 tokenizer 必须重新预处理。
+<a id="teacher"></a>
 
-筛选结果不复制全量 normalized 文件；如要继续扩大/改变范围，应仍从拥有 normalized 文件的原始预处理版本筛选。保留父目录及其原始输入，保证公开划分可恢复。
+## 4. 教师采集与工具协议
 
-如果旧版 Research 预处理未识别 `trajectory_correctness`，请使用相同原始数据和新的 `SA_PROFILE` 重新运行 `21_prepare_research.sh`，以重新读取标签。
+五个 QA 的 02_collect 使用同一 TEACHER_SYSTEM、native API tools 和 official-read 学生协议；教师请求只有系统/任务提示、当前问题及实际工具结果。search 固定 top-5、Qwen3-0.6B tokenizer 的 512-token 片段；get_document 返回完整正文。答案和覆盖诊断只在本地保存，不能作为教师证据。
 
-## 5. 可选：混合 OpenSeeker 与 Research
+BrowseComp-Plus 另有 original、official、openseeker、qwen-native 等入口，见[专属文档](datasets/browsecomp-plus.md)。native teacher→文本学生与 qwen-native 浏览器不是同一协议：前者保留原生调用档案再转换为文本；后者保存结构化浏览器消息，训练/测试共用 Qwen 模板与长观测策略。
 
-先完成所需来源的预处理。任选 OpenSeeker、Research、BrowseComp-Plus SFT 中两个或三个来源。若两边需要不同的正确性或工具观测条件，先各自筛选，再把选好的两个目录填入 [24_mix_datasets.sh](../scripts/data/sh/24_mix_datasets.sh)。可使用原始 prepared 版本或 22/23 二次筛选产物。每个父目录需要 `manifest.json`、`train.jsonl`、`validation.jsonl` 和 `test.jsonl`。
+多调用约定：同一 assistant 轮可发多个独立调用，按顺序执行并等全部真实结果返回；依赖新结果的调用在下一轮发出。工具总预算按对象计数，超预算整批拒绝；一次 completion 仍只计一轮。原生工具 ID 保持配对，不把伪造观测、最终答案或金标准当作执行结果。
 
-| SH 变量 | 作用及修改提示 |
+归档的 api_messages/api_responses/tool_executions 是原始教师历史；学生 messages 经共享转换器生成，转换结果不回写 API 历史，保留可复用请求前缀。official 原生教师要求 MAX_RECOVERABLE_TOOL_ERRORS=0；旧 text official 可显式启用格式错误反馈，但不能冒充 native 续收。
+
+<a id="scheduling"></a>
+
+## 5. 采集范围、预算与续收
+
+| 参数 | 口径 |
 |---|---|
-| `PYTHON_BIN` | Linux Python 解释器，默认使用当前环境中的 `python`。也可在启动前设为环境的 `bin/python` 绝对路径。 |
-| `SA_OPENSEEKER_PREPARED` | OpenSeeker 父版本路径，来源可为 polar、zephyr 或 combined。留空跳过。 |
-| `SA_RESEARCH_PREPARED` | Research 父版本路径，来源为 `research`。留空跳过。 |
-| `SA_BROWSECOMP_SFT_PREPARED` | BrowseComp-Plus SFT 父版本路径，填写 25 或 26 的产物。留空跳过。 |
-| `SA_PROFILE` | 输出版本名。调整父版本、比例、长度或 seed 后使用新名称。 |
-| `SA_TOKENIZER` | 各父版本清单中共同的 tokenizer 键，须与训练的 `SA_MODEL_PATH` 一致。混合时比较计长身份与 tokenizer 指纹。 |
-| `SA_MAX_LENGTH` | 完整轨迹 token 上限，正整数。超长整条排除。调高上限只能使用父划分里已有的轨迹。 |
-| `SA_RATIO` | 按训练**轨迹数**指定各来源的非负整数比例，至少一项大于 0。按 OpenSeeker、Research、BrowseComp-Plus SFT 顺序填写，跳过空目录。例如 `1:1`、`1:0` 或 `2:0:1`。 |
-| `SA_SEED` | 整数随机种子，控制无放回抽样和训练文件顺序。固定父文件、参数和 Python 环境时可复现。 |
+| MAX_QUESTIONS | 0 全部，正数取题集顺序规范化去重后的前 N 题，失败重试不扩范围 |
+| TARGET_COUNT | 当前范围累计可复用完整轨迹目标，包括正确和完整待检验，不包括已判错；不是新增量/最终正确数 |
+| RETRY_FAILED | 是否重试历史失败/判错；false 也禁用本轮整题额外重试，正确及完整待检验题复用 |
+| CANDIDATE_ORDER | failure-count 按累计采集失败+判错数升序，同数按入队顺序；original 按原顺序 |
+| QUESTION_RETRIES / ATTEMPTS | 本次单题失败后额外完整 rollout 次数 / 同一次 HTTP 请求尝试次数 |
+| MAX_TOKENS / MAX_TOTAL_TOKENS | 单轮/单题累计 completion 预算，含 reasoning，不含输入 |
+| MAX_TURNS / MAX_HISTORY_CHARS | assistant 轮数 / 下一请求前的 JSON 历史字符上限，不静默裁历史 |
+| WORKERS / PROGRESS_INTERVAL | 并发题数 / 心跳秒数，二者须为正 |
+
+同 PROFILE 可以调整当前题目范围并复用原轨迹，范围外记录保留但不计目标；模式、system、题库/语料、检索器或索引来源变化要新 PROFILE。代码与生成预算变化按实现允许的范围归档 revision，旧尝试不丢失。不要删除数据库以规避身份校验。
+
+state.sqlite 持久保存尝试与失败计数；同一判分结果不重复记账，裁判未知不计作明确语义答错。旧库迁移先备份，旧计数可能只是可确认历史的下界。`scripts/tools/sh/87_collection_queue.sh` 用 APPLY_MIGRATION=false 在内存副本预览队列，确认后设 true 落库；正常续收也会自动迁移。87 的 TARGET_COUNT=0 读取历史目标，与采集要求正目标不同。
+
+<a id="verification"></a>
+
+## 6. 本地判分与 SFT 准备
+
+02 完成后，启动本地裁判服务，编辑 03_judge 的 COLLECTION_DIR、URLS、MODEL。裁判模型名称必须匹配服务的 served-model-name，可用逗号分隔本机端点。每端点先校准，错误/截断/无法解析记未知。只有完整任务、SHA256 匹配的 verified.jsonl 可进入 04_prepare_sft。
+
+04_prepare_sft 填写 INPUTS、MODELS、新 PROFILE、长度、SEED 及划分比例。完整长度先计量再过滤，不截断；默认 VAL_FRACTION/TEST_FRACTION 各 0.02，按原题哈希分组，和须<1。小样本可能无 validation/test；同题多次尝试不跨 split。这里的 validation/test 仍来自原 train。
+
+预处理保存来源、错误桶、tokenizer 指纹、划分和冻结 isolation；对新 QA 重新核验选题成员与参考答案。OpenSeeker/Research 按原标签 Correct/Incorrect/any 筛选，不在预处理中重新判分。通用 22/23/26 二次筛选复用既有计长，新增 tokenizer 须重新准备；本地采集来源必须从 verified 重新运行专属 SFT 准备，不能绕过监督契约。
+
+<a id="quality"></a>
+
+## 7. 质量筛选与历史假设
+
+ERROR_KEEP_RATIOS={}关闭桶抽样；非空时未列出的桶保留 0。桶支持 0、1 等整数、一个 K+尾桶及 unknown，桶不能重叠。每个 split 内保留 `floor(合格桶数量×比例)`，按 SHA256(SAMPLE_SEED:question_id)排序取样；这是桶内保留率，不是最终组成比例。
+
+| ERROR_METRIC | 计数对象 |
+|---|---|
+| tool_recovery | 当前轨迹内真实工具恢复反馈，逐条重验 |
+| incorrect_count | 当前尝试之前完整生成后被明确判错的次数 |
+| collection_fail_count | 当前尝试前采集失败次数，可含预算/执行/服务失败 |
+| failure_count | 上面两种历史失败之和，不能直接解释为语义难度 |
+
+默认只对 train 抽样，SAMPLE_SEED 独立于划分 SEED。历史计数在采集/判分时冻结为 error_history，缺失保持 unknown，不默认为 0。RECOVERY_POLICY=exclude 排除恢复轨迹；mask 保留上下文，只屏蔽非法 assistant 轮正文与结束标记的监督，后续正确行为仍训练，并记录 mask-invalid-tool-calls-v1 契约。
+
+例如在 SFT 脚本设置：
 
 ```bash
-bash scripts/data/sh/24_mix_datasets.sh
+export SA_ERROR_METRIC=tool_recovery
+export SA_ERROR_KEEP_RATIOS='{"0":1.0,"1":0.5,"2":0.2,"3+":0.0,"unknown":0.0}'
+export SA_ERROR_SAMPLE_SPLITS='["train"]'
+export SA_SAMPLE_SEED=42
+export SA_RECOVERY_POLICY=mask
 ```
 
-程序按问题文本归一化后的哈希处理跨源重合，优先级为 `test > validation > train`。同一问题只保留最高优先级划分内的轨迹。即使高优先级轨迹超长，同题的低优先级轨迹也会被排除。保留下来的验证和测试轨迹全量写出。比例为 0 的来源不贡献训练样本，允许其训练文件为空；仍校验其清单和 tokenizer，并保留其验证/测试题的隔离约束。若要完全移除某来源，清空对应目录并省略比例项。
+旧 unknown 若需按 0 兼容，显式使用 `scripts/tools/sh/89_assume_legacy_error_zero.sh`，填写 DATASET_DIR、PROFILE、REASON，在新副本记录假设和原/新指纹；不更改原数据库，不影响未来采集，也不改变原判分。需要重新抽样时仍从新的 verified 准备 SFT。
 
-训练集仅根据正比例来源计算约分后可组成的最大整数批次，正比例来源不足以形成一批时会报错。例如可用量为 101 / 40，比例为 `2:1` 时输出 80 / 40 条，`1:0` 时输出 101 / 0 条。比例约束样本数，各来源 token 占比会随长度分布变化。
+<a id="isolation"></a>
 
-输出为 `artifacts/datasets/mixed/prepared/<PROFILE>/`，包含三个划分和 `manifest.json`。清单记录父目录及文件摘要、目标比例、实际训练样本数之比、各划分的来源样本数及 token 数，以及跨划分冲突和超长排除数。混合沿用父版本中已保存的轨迹和计长，保留每条轨迹的 system 与工具定义。
+## 8. 混合与隔离检查
 
-训练时编辑对应方法的 `scripts/plain/sh/11_train_research.sh` 或 `scripts/beacon/sh/11_train_research.sh`，设置 `SA_DATASET_NAME=mixed`、`SA_DATASET_DIR` 为输出目录、`SA_MODEL_PATH` 为混合时的 tokenizer 键，并把 `SA_TRAINING__MAX_LENGTH` 设为至少等于混合上限。实验存放在 `artifacts/experiments/<方法>/mixed/`。评测时填写该实验的 `SA_TRAINING_RUN`。Beacon 若使用训练提示词，再通过 `SA_PROMPT_DATA` 选择具有统一 system 和工具定义的规范化 JSONL，例如确认提示词一致的一个父版本训练文件。详见 [checkpoint 评测](33_checkpoint_evaluation.md)。
+[混合训练](datasets/mixed.md)支持命名来源、零权重与无放回抽样。所有父来源的保护题集合都合并，零权重也参与；split 优先级 test→validation→train，保护先于长度/比例筛选。新 QA 训练前复核冻结保护集合，测试前核对训练指纹和完整目标题集。
 
-## 6. 可选：检查数据
-
-使用 `scripts/tools/sh/80_dataset_report.sh` 浏览 prepared、DeepSeek 采集/检验目录或单个 JSONL，默认 `SPLIT=auto`。报告用法和参数集中见 [22 HTML 轨迹报告](22_trajectory_collection.md#8-html-轨迹报告)，输出位于输入目录或文件父目录的 `reports/`。HTML 只展示选取的数据，不重新判分或分词；完整计长分布和筛选计数仍以原 manifest.json 为准。
-
-## 7. 准备 BrowseComp
-
-编辑 `scripts/data/sh/30_prepare_browsecomp.sh` 的 `SA_VERSION`、镜像和可选 `SA_CSV`，保持 `SA_PHASE='download'` 后运行：
-
-```bash
-bash scripts/data/sh/30_prepare_browsecomp.sh
-```
-
-题目从官方加密 CSV 解密，生成 `questions.jsonl` 及来源清单；OpenSeeker 工具固定至代码声明的 commit，保存在该 benchmark 版本的 `vendor/OpenSeeker/`。BrowseComp 使用在线搜索，不建立本地语料索引。
-
-## 8. 准备 BrowseComp-Plus
-
-使用 `scripts/data/sh/31_prepare_browsecomp_plus.sh`。对齐官方检索资产的默认版本是 `v2`，三个阶段使用同一个 `SA_VERSION`。
-
-| 执行顺序 | 修改 `SA_PHASE` | 行为 |
-|---|---|---|
-| 1 | `download` | 下载官方题目、独立语料、预建 Lucene BM25、原生浏览器高亮 JAR 和评测资产。 |
-| 2 | `prepare` | 验证 Parquet 快照，解密题目和答案，解析文档标题与正文，合并官方 qrels。 |
-| 3 | `index` | 建立按原始 docid 读取正文的 SQLite 文档库。正式 BM25 排序使用第 1 步的 Lucene 索引。 |
-
-每次编辑一个阶段后执行同一文件：
-
-```bash
-bash scripts/data/sh/31_prepare_browsecomp_plus.sh
-```
-
-首次下载时，`SA_QUERY_REVISION`、`SA_CORPUS_REVISION` 和 `SA_INDEX_REVISION` 留空会解析各自仓库的 `main`。后续下载复用 `assets.json` 中的 commit；也可在首次下载前填写用于对照的 commit。这三项和分片 SHA256 会随准备产物记录。对齐测试应使用完整的 830 题和 100,195 篇文档。Lucene 文件位于 `raw/indexes/bm25/`。
-
-Baseline/Plain 原生浏览器使用 `raw/lucene/` 中的 Lucene 9.9.1 高亮模块。已有 `v2` 资产时，可重跑同版本的 `download` 补齐这三个文件。31 会复用已有快照 commit。
-
-题目 Parquet 只读取 `query_id`、`query` 和 `answer`，语料 Parquet 只读取 `docid`、`url` 和 `text`。预处理以原始 docid 关联官方 qrels，模型生成时接收题目，通过工具访问文档。已有 `v1` 或自定义数据目录的 SQLite FTS5 BM25 仍可用于原流程。自定义路径用 `SA_DATA` / `SA_CORPUS` 指定；题目已解密时设 `SA_DECRYPTED=true`。切换检索索引后需重新生成预测。
-
-BrowseComp-Plus 的 Qwen3-Embedding-8B 资产和测试配置见 [向量检索准备](35_browsecomp_plus_dense.md)。
-
-## 9. 准备 HotpotQA
-
-使用 `scripts/data/sh/32_prepare_hotpotqa.sh`，同样按 `download → prepare → index` 分三次编辑并运行：
-
-```bash
-bash scripts/data/sh/32_prepare_hotpotqa.sh
-```
-
-使用 fullwiki dev 题目与独立维基摘要语料，校验官方语料 MD5。程序不会将题目提供的候选 context 作为检索语料，也不会将答案或 supporting facts 注入模型提示词。本地小语料结果会标记为非正式全量语料。
-
-`SA_VERSION` 决定写入 `artifacts/benchmarks/hotpotqa/<版本>/` 的目录名。完成索引后，把该目录填入 [三种方法各自的 47 号脚本](37_hotpotqa_vllm.md)。修改 `SA_TITLE_WEIGHT` 建索引时，评测的 `SA_GENERATION__TITLE_WEIGHT` 使用相同值。
-
-## 10. 复用规则
-
-三种方法共享同一 benchmark 版本，保证题目、语料和索引一致。数据目录禁止覆盖；操作失败后保留日志，原始下载可重试，部分 prepared/index 建议保留后改用新版本重建。进入训练与测试前，把生成的准确目录填入方法脚本。
+共享 Wikipedia 正文是检索环境的一部分，不把共享文档等同于题目划分泄漏；文本哈希保护也不保证基础模型预训练未见过公开题。BrowseComp-Plus 教师可能采自评测题本身，必须按所属文档单独排除训练重合。报告与产物检查见[70](70_artifacts.md)。

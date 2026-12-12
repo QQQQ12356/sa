@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# BrowseComp-Plus official 独立入口。说明见 docs/32_browsecomp_plus_vllm.md。
+# BrowseComp-Plus official 独立入口。说明见 docs/datasets/browsecomp-plus.md#evaluation。
 set -euo pipefail
 
 PYTHON_BIN="${PYTHON_BIN:-python}"
