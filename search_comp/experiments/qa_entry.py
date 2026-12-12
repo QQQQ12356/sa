@@ -1,0 +1,43 @@
+"""Thin launch contracts for per-dataset scripts; defaults live in Bash."""
+import os
+
+from .offline_entry import launcher_schema
+from .shell_config import load_settings
+from .trajectory_entry import (HOTPOT_COLLECT_SCHEMA, JUDGE_SCHEMA, MUSIQUE_ASSETS_SCHEMA,
+                               MUSIQUE_QUESTIONS_SCHEMA, PREPARE_SCHEMA)
+
+ASSETS_SCHEMA = dict(MUSIQUE_ASSETS_SCHEMA, CORPUS_LIMIT={'env': 'SA_CORPUS_LIMIT', 'type': 'int'})
+QUESTIONS_SCHEMA = {k: v for k, v in MUSIQUE_QUESTIONS_SCHEMA.items() if k not in {'HOPS', 'COVERAGE_POLICY'}}
+COLLECT_SCHEMA = HOTPOT_COLLECT_SCHEMA
+MIX_SCHEMA = {name: {'env': 'SA_' + name, 'type': kind} for name, kind in {
+    'DATASETS': 'dict', 'PROFILE': 'str', 'TOKENIZER': 'str', 'MAX_LENGTH': 'int',
+    'RATIO': 'str', 'SEED': 'int'}.items()}
+
+
+def evaluation_schema(method):
+    return {k: v for k, v in launcher_schema(method, 'browsecomp-plus').items()
+            if not k.startswith('JUDGE__') and k not in {
+                'GENERATION__QUESTION_SELECTION', 'GENERATION__PROMPT_DATE'}}
+
+
+def evaluate_dataset(*, method, dataset, filename, schema):
+    from .benchmarks import run_offline_benchmark
+    settings = load_settings(filename, schema)
+    generation = settings['GENERATION']
+    if (generation['prompt_profile'] != 'official' or not generation['allow_visit'] or
+            generation['retriever'] != 'bm25' or generation['topk'] != 5 or
+            generation['snippet_tokens'] != 512 or generation['observation_window'] != 0 or
+            settings['PROMPT_DATA']):
+        raise ValueError('QA evaluation requires official-read, BM25, top-5/512, no prompt override/window')
+    if 'SA_SERVE_PORT' in os.environ and method in {'plain', 'baseline'}:
+        from .vllm_serve import serve
+        return serve(method, settings)
+    if dataset != 'musique' and not settings['EVALUATION_DIR']:
+        from search_comp.offline.qa import prepared_environment
+        from .runtime import path
+        prepared_environment(path(settings['BENCHMARK_DIR']), dataset)
+    judge = dict(llm_judge=False, judge_model=None, judge_max_tokens=4096,
+                 judge_attempts=3, judge_max_context=32768, judge_enable_thinking=False,
+                 judge_temperature=0, judge_top_p=0.8, judge_top_k=20, seed=42)
+    return run_offline_benchmark(method=method, benchmark=dataset, judge=judge,
+                                **{key.lower(): value for key, value in settings.items()})

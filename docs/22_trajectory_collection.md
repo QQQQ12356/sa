@@ -1,5 +1,7 @@
 # 22 DeepSeek 轨迹采集与本地校验
 
+按数据集分类的同级 official-read 入口现位于 `scripts/data/<dataset>/`，覆盖 HotpotQA、NQ、TriviaQA、2Wiki 和 MuSiQue。完整准备、train-only 选题和 held-out 保护见 [多数据集核心手册](datasets/README.md)。本页继续解释共享采集机制。
+
 MuSiQue train 的同级独立流程为 **46 资源 → 47 选题 → 48 official-read 原生采集 → 49 判分 → 50 SFT**，详见 [28 MuSiQue](28_musique_deepseek.md)。本文的六种模式及 34–41 编号专指 BCP；MuSiQue 使用独立语料池和来源身份，不混入 BCP 状态库。
 
 本页维护 BrowseComp-Plus 来源的六种采集模式。HotpotQA train 的独立 **42 准备题 → 43 official-read 采集 → 44 判分 → 45 SFT** 见 [27 HotpotQA DeepSeek](27_hotpotqa_deepseek.md)，复用本地 abstracts/BM25 及共享教师，不使用 Search-R1。

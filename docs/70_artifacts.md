@@ -1,5 +1,7 @@
 # 70 产物目录、命名与归档规范
 
+多数据集产物按 `benchmarks/<dataset>/<VERSION>`、`datasets/<source>/{questions,collections,prepared}` 和方法训练实验分类；prepared manifest 的 isolation 冻结完整 held-out 题哈希，mixed manifest 合并保护集合与父版本指纹。完整目录树见 [多数据集产物审计](datasets/README.md#5-隔离和产物审计)。
+
 MuSiQue 的固定语料与索引位于 `artifacts/benchmarks/musique/<version>/`；训练题、采集状态、判分和 SFT 独立位于 `artifacts/datasets/musique-deepseek-trajectories/`。benchmark prepared/questions 为 dev/test 排除列表，dataset questions 为 train 教师题。完整目录与恢复规则见 [28 产物](28_musique_deepseek.md#7-产物恢复与验证)。
 
 HotpotQA 教师数据独立存于 `artifacts/datasets/hotpotqa-deepseek-trajectories/`，分为 raw、questions、collections/official-read、prepared 和 jobs；语料仍由 BENCHMARK_DIR 引用。完整目录、身份与恢复说明见 [27 产物](27_hotpotqa_deepseek.md#6-产物与恢复)。

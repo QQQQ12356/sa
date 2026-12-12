@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from search_comp.data.browsecomp_sft import REPO, SHARDS, SOURCE, SYSTEM_PROMPT_MODES
-from search_comp.data.collected import SOURCE as COLLECTED, HOTPOT_SOURCE, MUSIQUE_SOURCE, SOURCES as COLLECTED_SOURCES
+from search_comp.data.collected import SOURCES as COLLECTED_SOURCES
 from .runtime import ROOT, configure, digest, job, path, read_json, slug, stamp, write_json
 
 
@@ -11,9 +11,7 @@ DATASET_SOURCES = {
     "openseeker": {"polar", "zephyr", "combined"},
     "research": {"research"},
     SOURCE: {SOURCE},
-    COLLECTED: {COLLECTED},
-    HOTPOT_SOURCE: {HOTPOT_SOURCE},
-    MUSIQUE_SOURCE: {MUSIQUE_SOURCE},
+    **{name: {name} for name in COLLECTED_SOURCES},
 }
 
 
@@ -55,7 +53,10 @@ def prepare_dataset(*, dataset_name, source, snapshot_dir, inputs, profile, mode
     inputs = [path(p) for p in inputs]
     if not inputs or any(not p.is_file() for p in inputs):
         raise ValueError("请填写下载目录 SNAPSHOT_DIR 或完整的 INPUTS 列表")
+    isolation = None
     if source in COLLECTED_SOURCES:
+        from .qa_trajectories import collection_isolation
+        isolation = collection_isolation(inputs, source)
         from search_comp.data.trajectory_quality import ErrorSampling
         ErrorSampling(error_metric, error_keep_ratios, sample_seed, error_sample_splits, recovery_policy)
         modes = set()
@@ -89,6 +90,10 @@ def prepare_dataset(*, dataset_name, source, snapshot_dir, inputs, profile, mode
     from search_comp.workflows.prepare_openseeker import run
     with job(directory.parent.parent / "jobs" / stamp("prepare"), "prepare_dataset", options):
         run(SimpleNamespace(**options))
+        if isolation:
+            prepared_manifest = read_json(directory / 'manifest.json')
+            prepared_manifest['isolation'] = isolation
+            write_json(directory / 'manifest.json', prepared_manifest)
 
 
 def select_dataset(*, dataset_name, prepared, profile, tokenizer, min_length, max_length,

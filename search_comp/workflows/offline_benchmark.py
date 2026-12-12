@@ -37,9 +37,16 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def prepared_questions(root, benchmark, limit=-1):
+    from search_comp.data.qa_registry import FORMAT
+    identity = Path(root) / 'prepared/manifest.json'
+    if identity.is_file() and json.loads(identity.read_text(encoding='utf-8')).get('format') == FORMAT:
+        from search_comp.offline.qa import prepared_environment
+        rows, manifest = prepared_environment(root, benchmark)
+        return rows[:limit] if limit > 0 else rows, manifest
     if benchmark == 'musique':
         from search_comp.offline.musique import prepared_environment
         rows, manifest = prepared_environment(root)
+        rows = [r for r in rows if r.get('split') == 'dev' and r.get('answerable') and r.get('answer')]
         return rows[:limit] if limit > 0 else rows, manifest
     verify_official(root, benchmark)
     folder = root / "prepared"
@@ -225,8 +232,8 @@ def _run_single_phase(args, output, rows, manifest, index_metadata, prompt, prog
     generation_options = decoding_options(args)
     system, prompt_source = prompt if prompt is not None else agent_prompt(args)
     native = getattr(args, "prompt_profile", "legacy") == "qwen-native"
-    structured_answer = (args.benchmark == "browsecomp-plus"
-                         and getattr(args, "prompt_profile", "legacy") != "legacy")
+    structured_answer = (getattr(args, "prompt_profile", "legacy") == "official" or
+                         args.benchmark == "browsecomp-plus" and getattr(args, "prompt_profile", "legacy") != "legacy")
     if index_metadata is None:
         progress.set_activity("stage=checking_index")
         index_metadata = verify_index(args, manifest)
@@ -631,7 +638,11 @@ def score_phase(args, output, rows, manifest, prediction_path, *, recovery=None)
                                          args.judge_temperature, args.judge_top_p, args.judge_top_k, args.seed,
                                          args.judge_enable_thinking))
             return loaded[0](prompt)
-    if args.benchmark == 'hotpotqa':
+    from search_comp.data.qa_registry import FORMAT, QA_BENCHMARKS
+    if manifest.get('format') == FORMAT or args.benchmark in QA_BENCHMARKS - {'hotpotqa'}:
+        from search_comp.experiments.qa_trajectories import score_answers
+        summary = score_answers(rows, predictions, output)
+    elif args.benchmark == 'hotpotqa':
         summary = score_hotpot(args.root, rows, predictions, output, judge,
                                args.judge_attempts, not args.skip_judge_preflight)
     else:
@@ -658,7 +669,7 @@ def score_phase(args, output, rows, manifest, prediction_path, *, recovery=None)
 def make_parser():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["download", "prepare", "index", "run", "score", "all"])
-    parser.add_argument("--benchmark", choices=["browsecomp-plus", "hotpotqa"], required=True)
+    parser.add_argument("--benchmark", choices=["browsecomp-plus", "hotpotqa", "musique", "nq", "triviaqa", "2wikimultihopqa"], required=True)
     parser.add_argument("--root", type=Path, help="benchmark assets, prepared corpus and persistent index")
     parser.add_argument("--data", type=Path, help="local official question JSON/JSONL/Parquet or directory")
     parser.add_argument("--corpus", type=Path, help="local independent corpus; never dev candidate paragraphs")
@@ -792,14 +803,16 @@ def run(args):
             endpoint_urls(vllm_urls)
         except ValueError as error:
             parser.error(str(error))
-        vllm_profiles = {"browsecomp-plus": {'qwen-native', 'original', 'official'}, "hotpotqa": {'benchmark'}}
+        from search_comp.data.qa_registry import QA_BENCHMARKS
+        vllm_profiles = {**{name: {"official"} for name in QA_BENCHMARKS}, "browsecomp-plus": {'qwen-native', 'original', 'official'}, "hotpotqa": {'benchmark', 'official'}}
         if (args.action != "run" or profile not in vllm_profiles.get(args.benchmark, set()) or args.kind != "plain"
                 or args.num_workers != 1 or args.shard_count != 1):
             parser.error("vLLM requires a baseline/plain run with the corresponding benchmark prompt and num-workers=1")
         if (args.vllm_concurrency < 1 or not math.isfinite(args.vllm_timeout) or args.vllm_timeout <= 0):
             parser.error("vLLM concurrency and timeout must be positive")
-    profiles = {"browsecomp-plus": {"legacy", "benchmark", "training", "qwen-native", "original", "official"},
-                "hotpotqa": {"legacy", "benchmark"}}
+    from search_comp.data.qa_registry import QA_BENCHMARKS
+    profiles = {**{name: {"official"} for name in QA_BENCHMARKS}, "browsecomp-plus": {"legacy", "benchmark", "training", "qwen-native", "original", "official"},
+                "hotpotqa": {"legacy", "benchmark", "official"}}
     if profile not in profiles.get(args.benchmark, {"legacy"}):
         parser.error("prompt profile is unsupported for this benchmark")
     if args.run_dir and args.benchmark == 'browsecomp-plus' and args.action != 'score':

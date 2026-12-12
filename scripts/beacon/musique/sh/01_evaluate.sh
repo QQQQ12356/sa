@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# 数据集独立评测；参数及隔离：docs/datasets/README.md、parameters.md。
+set -euo pipefail
+
+PYTHON_BIN="${PYTHON_BIN:-python}"
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+PROJECT_ROOT=$(cd -- "$SCRIPT_DIR/../../../.." && pwd)
+[[ $(uname -s) == Linux ]] || { echo '此入口仅支持 Linux。' >&2; exit 2; }
+(( $# == 0 )) || { echo '请在脚本顶部设置参数。' >&2; exit 2; }
+cd -- "$PROJECT_ROOT"
+
+export HF_ENDPOINT=https://huggingface.co
+export HF_HUB_OFFLINE=1
+export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}"
+export SA_BENCHMARK_DIR=artifacts/benchmarks/musique/v1
+
+export SA_TRAINING_RUN=artifacts/experiments/beacon/musique-deepseek-trajectories/REPLACE_WITH_RUN
+export SA_CHECKPOINT=''  # 空值使用最终模型；也可填 checkpoint-200。
+export SA_PROMPT_DATA=''  # 固定官方任务模板，不接受训练 system 覆盖。
+export SA_RUN_NAME=beacon-musique-official-read
+export SA_OVERLAP=off  # QA 始终拒绝训练/评测原题重合。
+export SA_OVERLAP_THRESHOLD=0.30
+export SA_RESUME_FROM=''  # 从已完成评测扩展题数时填写旧评测根目录。
+export SA_EVALUATION_DIR=''  # 填已有评测根目录时，仅重新评分。
+export SA_SCORE_AFTER_GENERATION=false  # EVALUATION_DIR 为空时生效。false 仅生成。
+
+export SA_GENERATION__PROMPT_PROFILE=official
+export SA_GENERATION__SNIPPET_TOKENIZER_PATH=/models/Qwen3-0.6B  # 本地官方片段 tokenizer，必填。
+
+export SA_GENERATION__LIMIT=-1
+export SA_GENERATION__NUM_WORKERS=1
+export SA_GENERATION__OBSERVATION_WINDOW=0
+export SA_GENERATION__MAX_TURNS=200
+export SA_GENERATION__MAX_CONTEXT=32768
+export SA_GENERATION__MAX_NEW_TOKENS=8192
+export SA_GENERATION__MAX_TOOL_TOKENS=32768
+export SA_GENERATION__TOOL_COUNT=200
+export SA_GENERATION__TOOL_CALL_RETRIES=1  # 本入口的工具观测预算。
+export SA_GENERATION__BEACON_MODE=immediate
+export SA_GENERATION__DECODING=greedy
+export SA_GENERATION__REPETITION_PENALTY=1.0
+
+export SA_GENERATION__PRESENCE_PENALTY=0.0
+export SA_GENERATION__TEMPERATURE=1.0
+export SA_GENERATION__TOP_P=1.0
+export SA_GENERATION__GENERATION_SEED=42
+
+export SA_GENERATION__RETRIEVER=bm25
+export SA_GENERATION__VECTOR_INDEX_DIR=''
+export SA_GENERATION__EMBEDDING_MODEL_PATH=''
+export SA_GENERATION__EMBEDDING_DEVICE=cuda:0
+export SA_GENERATION__VERIFY_INDEX=true
+export SA_GENERATION__TITLE_WEIGHT=1.0  # 必须与 00_assets 的 TITLE_WEIGHT 一致。
+export SA_GENERATION__TOPK=5
+export SA_GENERATION__SNIPPET_TOKENS=512  # 本入口工具返回设置。
+export SA_GENERATION__READ_TOKENS=4096
+export SA_GENERATION__ALLOW_VISIT=true
+
+
+export SA_ENTRY=beacon/musique/01_evaluate
+export SA_LAUNCHER="$SCRIPT_DIR/01_evaluate.sh"
+exec "$PYTHON_BIN" "$PROJECT_ROOT/scripts/beacon/musique/py/01_evaluate.py"

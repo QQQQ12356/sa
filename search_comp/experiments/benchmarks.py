@@ -1,4 +1,4 @@
-"""Three benchmarks with explicit method ownership and separate scoring jobs."""
+"""Benchmarks with explicit method ownership and separate scoring jobs."""
 from __future__ import annotations
 
 import json
@@ -9,11 +9,12 @@ from types import SimpleNamespace
 
 from search_comp.data.browsecomp_sft import SOURCE as BROWSECOMP_SFT
 from search_comp.data.collected import SOURCES as COLLECTED_SOURCES
+from search_comp.data.qa_registry import QA_BENCHMARKS
 from search_comp.evaluation.checkpoints import resolve_checkpoint
 from .runtime import ROOT, configure, digest, job, path, read_json, slug, stamp, write_json
 from .training import TRAINING_SOURCES
 
-BENCHMARKS = {"browsecomp", "browsecomp-plus", "hotpotqa"}
+BENCHMARKS = {"browsecomp", "browsecomp-plus"} | QA_BENCHMARKS
 CHECKPOINT_NAME = re.compile(r"checkpoint-[1-9][0-9]*")
 
 
@@ -58,7 +59,7 @@ def prepare_benchmark(*, benchmark, version, phase, environment, data=None, corp
                       decrypted=False, query_revision=None, corpus_revision=None,
                       index_revision=None, title_weight=1.0, csv=None):
     configure(environment)
-    if benchmark not in BENCHMARKS or phase not in {"download", "prepare", "index"}:
+    if benchmark not in {"browsecomp", "browsecomp-plus", "hotpotqa"} or phase not in {"download", "prepare", "index"}:
         raise ValueError("无效 benchmark 或 PHASE")
     directory = ROOT / "artifacts/benchmarks" / benchmark / slug(version)
     settings = dict(benchmark=benchmark, version=version, phase=phase, data=data, corpus=corpus,
@@ -125,9 +126,23 @@ def evaluate(*, method, benchmark, benchmark_dir, training_run, model_path, prom
     dataset_name, training_run, model, kind, origin = resolve_target(method, training_run, model_path, checkpoint)
     spec = read_json(training_run / "experiment.json") if training_run else {}
     generation = native_evaluation_options(spec.get('dataset_manifest', {}), generation, benchmark, benchmark_dir)
+    if (benchmark in QA_BENCHMARKS and training_run and
+            (generation.get('prompt_profile') == 'official' or spec.get('dataset_manifest', {}).get('isolation'))):
+        from search_comp.offline.data import records
+        from search_comp.data.openseeker import question_key
+        from search_comp.workflows.offline_benchmark import prepared_questions
+        heldout, _ = prepared_questions(path(benchmark_dir), benchmark)
+        blocked = {question_key(r['query']) for r in heldout}
+        train_file = path(spec['training_config']['train_data_path'])
+        expected = spec.get('data_fingerprints', {}).get('train_data_path')
+        if not expected or digest(train_file) != expected:
+            raise ValueError('QA evaluation requires the unchanged training data fingerprint')
+        if any(question_key(r['question']) in blocked for r in
+               records(train_file)):
+            raise ValueError('QA evaluation overlaps training questions; rebuild disjoint training data')
     profile = generation.get("prompt_profile")
-    if profile == 'official' and (method not in {'baseline', 'plain', 'beacon'} or benchmark != 'browsecomp-plus'):
-        raise ValueError('official task profile requires BrowseComp-Plus')
+    if profile == 'official' and (method not in {'baseline', 'plain', 'beacon'} or benchmark not in ({'browsecomp-plus'} | QA_BENCHMARKS)):
+        raise ValueError('official task profile requires BrowseComp-Plus or a registered QA benchmark')
     if profile == 'official':
         modes = {mode for mode in spec.get('dataset_manifest', {}).get('prompt_modes', {})
                  if mode.startswith('official')}
@@ -144,7 +159,8 @@ def evaluate(*, method, benchmark, benchmark_dir, training_run, model_path, prom
         if modes != {expected}:
             raise ValueError('baseline original PROMPT_DATA mode must match ALLOW_VISIT')
     shared_prompt = (benchmark == "browsecomp-plus" and profile in {"benchmark", "qwen-native", "official"}
-                     or benchmark == "hotpotqa" and profile == "benchmark")
+                     or benchmark == "hotpotqa" and profile == "benchmark"
+                     or benchmark in QA_BENCHMARKS and profile == "official")
     if shared_prompt and prompt_data:
         raise ValueError("SA_PROMPT_DATA requires the training prompt profile")
     if dataset_name == "mixed" and not shared_prompt and not prompt_data:
@@ -352,6 +368,9 @@ def score(*, method, benchmark, evaluation_dir, run_name, judge, environment):
             options = {key: value for key, value in judge.items() if key != "judge_workers"}
             if options.get("judge_backend") != "openai":
                 options["judge_model"] = path(options["judge_model"]) if options.get("judge_model") else None
+            if benchmark in QA_BENCHMARKS and source['generation'].get('prompt_profile') == 'official':
+                options.update(prompt_profile='official', allow_visit=True,
+                    snippet_tokenizer_path=path(source['generation']['snippet_tokenizer_path']))
             run(offline_options(benchmark, source["benchmark_dir"], action="score", **common, **options))
     return output
 
@@ -387,7 +406,7 @@ def run_offline_benchmark(*, method, benchmark, benchmark_dir, training_run=None
                           checkpoint=None, prompt_data, run_name, overlap="off", overlap_threshold=0.30,
                           resume_from, evaluation_dir, score_after_generation, generation, judge, environment):
     """Generate and score one run, or run either stage on its own."""
-    if benchmark not in {"browsecomp-plus", "hotpotqa"}:
+    if benchmark not in ({"browsecomp-plus"} | QA_BENCHMARKS):
         raise ValueError("unsupported offline benchmark")
     if method not in {"baseline", "plain", "beacon"}:
         raise ValueError("method must be baseline, plain or beacon")

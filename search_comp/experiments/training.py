@@ -34,6 +34,8 @@ def resolve_training(method, dataset_name, dataset_dir, model_path, model_family
         tokenizer = AutoTokenizer.from_pretrained(model_path, local_files_only=True)
         if manifest.get('native_encoding', {}).get(model_path) != encoding_contract(tokenizer):
             raise ValueError('native tokenizer/template/context changed; prepare a new dataset version')
+    from .qa_trajectories import validate_isolation
+    validate_isolation(dataset, manifest)
     cfg = deepcopy(training)
     save_total_limit = cfg.get("save_total_limit")
     if save_total_limit is not None and (type(save_total_limit) is not int or save_total_limit < 0):

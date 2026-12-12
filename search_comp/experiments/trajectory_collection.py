@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
-from search_comp.data.collected import SOURCE, HOTPOT_SOURCE, MUSIQUE_SOURCE, SOURCES, validate_browser_evidence, validate_training_evidence
+from search_comp.data.collected import SOURCE, SOURCES, validate_browser_evidence, validate_training_evidence
 from search_comp.data.openseeker import VERSION, parse_calls, question_key, validate
 from search_comp.evaluation.em_f1 import compute_em, compute_f1
 from .collection_progress import CollectionProgress, UsageCounter
@@ -282,10 +282,11 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         raise ValueError('native official teachers require MAX_RECOVERABLE_TOOL_ERRORS=0')
     if mode not in MODES:
         raise ValueError('unknown collection mode')
-    if question_dataset not in {'hotpotqa', 'musique'}:
+    from search_comp.data.qa_registry import QA_SOURCES, FORMAT
+    if question_dataset not in QA_SOURCES:
         raise ValueError('unknown training question dataset')
     benchmark = question_dataset if questions_dir else 'browsecomp-plus'
-    source = ({'hotpotqa': HOTPOT_SOURCE, 'musique': MUSIQUE_SOURCE}[benchmark] if questions_dir else SOURCE)
+    source = QA_SOURCES[benchmark] if questions_dir else SOURCE
     if questions_dir and (mode != 'official-read' or not official_native or retriever != 'bm25'):
         raise ValueError('training questions require official-read, native teacher and local BM25')
     if type(max_recoverable_tool_errors) is not int or max_recoverable_tool_errors < 0:
@@ -337,7 +338,9 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         raise ValueError('official modes use the fixed official task; leave PROMPT_DATA empty')
     rows, manifest = prepared_questions(args.root, benchmark)
     if questions_dir:
-        if benchmark == 'musique':
+        if manifest.get('format') == FORMAT:
+            from .qa_trajectories import load_questions
+        elif benchmark == 'musique':
             from .musique_deepseek import load_questions
         else:
             from .hotpotqa_deepseek import load_questions
@@ -600,9 +603,11 @@ def judge_collection(*, collection_dir, run_name, urls, model, workers, attempts
     def score(pair):
         index, row = pair
         candidate = row['prediction']
-        label, history = check(row['question'], candidate, row['answer'], index) if candidate.strip() else (0, [])
-        return dict(row, em=compute_em(candidate, row['answer']) if candidate else 0.0,
-                    f1=compute_f1(candidate, row['answer']) if candidate else 0.0,
+        answers = [row['answer'], *row.get('answer_aliases', [])]
+        reference = answers if len(answers) > 1 else row['answer']
+        label, history = check(row['question'], candidate, reference, index) if candidate.strip() else (0, [])
+        return dict(row, em=max(compute_em(candidate, a) for a in answers) if candidate else 0.0,
+                    f1=max(compute_f1(candidate, a) for a in answers) if candidate else 0.0,
                     correctness='Correct' if label == 1 else 'Incorrect' if label == 0 else None,
                     judge_score=label, judge_attempts=history, judge_model=model,
                     judge_source_sha256=source_digest, judge_endpoint=index % len(client.urls))

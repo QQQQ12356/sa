@@ -1,5 +1,7 @@
 # 27 HotpotQA DeepSeek：本地语料采集完整 official-read 训练轨迹
 
+本页保留原 abstracts 语料及 42–45 流程。新增 `scripts/data/hotpotqa/` 使用固定 FlashRAG QA + Wikipedia passages，与 NQ、TriviaQA、2Wiki 同级；其独立 dev 评测使用 answer-only EM/F1，详见 [多数据集核心手册](datasets/README.md)。两种环境的 prepared/index 不可混用。
+
 需要更深的训练问题时，使用同级的 [28 MuSiQue 流程](28_musique_deepseek.md)。MuSiQue 有独立 46–50 入口和候选段落语料，不复用本页 HotpotQA abstracts 或状态库；公共教师、判分及 SFT 实现共享。
 
 本流程使用 **HotpotQA train + 现有 HotpotQA Wikipedia abstracts/SQLite BM25 + DeepSeek 原生工具调用 + BrowseComp-Plus official-read 任务协议**。训练后在独立的 BrowseComp-Plus 题目和官方语料上测试。无需 Search-R1，不下载其语料或索引，不使用其模型或 RL 流程。

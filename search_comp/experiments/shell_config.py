@@ -53,7 +53,7 @@ def assemble(schema, values):
 
 def load_settings(filename, schema):
     filename = Path(filename).resolve()
-    identity = f"{filename.parent.parent.name}/{filename.stem}"
+    identity = filename.relative_to(ROOT / 'scripts').with_suffix('').as_posix().replace('/py/', '/')
     if os.environ.get("SA_ENTRY") != identity:
         raise RuntimeError(f"Run scripts/{filename.parent.parent.name}/sh/{filename.stem}.sh; edit parameters there")
     return assemble(schema, os.environ)

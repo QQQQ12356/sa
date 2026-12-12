@@ -1,5 +1,7 @@
 # 60 脚本参数与修改手册
 
+按数据集新增的 00_assets、01_questions、02_collect、03_judge、04_prepare_sft、混合以及 01_evaluate 参数集中在 [多数据集参数表](datasets/parameters.md)。训练 TRAINING/BEACON/DISTRIBUTED 参数仍沿用本页。
+
 MuSiQue 的 data/46–50 参数按资源、训练题选择、教师采集、判分、SFT 五类集中维护在 [28 参数手册](28_musique_deepseek.md#3-46-资源参数)。48 固定 native/official-read、SQLite BM25、top-5/512、完整段落读取；Plain/Beacon 支持 DATASET_NAME=`musique-deepseek-trajectories`。
 
 HotpotQA DeepSeek 的 42–45 参数按题目准备、教师采集、判分和 SFT 四类集中维护在 [27 参数表](27_hotpotqa_deepseek.md#3-42-题目准备参数)。43 固定 native/official-read、BM25、top-5/512 和全文读取；Plain/Beacon 新增 DATASET_NAME=`hotpotqa-deepseek-trajectories`。

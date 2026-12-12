@@ -31,12 +31,15 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
                   api_history_version=API_HISTORY_VERSION, conversion_version=CONVERSION_VERSION,
                   teacher_prompt_version=TEACHER_PROMPT_VERSION,
                   tool_executions=[])
-    if getattr(args, 'benchmark', None) in {'hotpotqa', 'musique'}:
+    from search_comp.data.qa_registry import QA_BENCHMARKS
+    if getattr(args, 'benchmark', None) in QA_BENCHMARKS:
         result.update(upstream_dataset=args.benchmark, upstream_split='train',
                       supporting_facts=row.get('supporting_facts', []),
                       gold_docids=row.get('gold_docids', []), coverage_complete=row.get('coverage_complete', False))
         if args.benchmark == 'musique':
             result.update(hops=row['hops'], answer_aliases=row.get('answer_aliases', []))
+    if row.get('answer_aliases'):
+        result['answer_aliases'] = row['answer_aliases']
     usage, seen = UsageCounter(), set()
 
     def report(event, **fields):

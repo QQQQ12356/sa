@@ -1,5 +1,7 @@
 # 28 MuSiQue DeepSeek：数据、语料、索引与训练轨迹
 
+原 46–50 入口继续可用；新增同级目录 `scripts/data/musique/` 提供 00_assets–04_prepare_sft，逻辑及 HOPS/COVERAGE_POLICY 不变。Plain/Beacon 训练和三方法 dev 评测见 `scripts/<method>/musique/`；[多数据集手册](datasets/README.md) 说明与四套新 QA、零权重混合及独立 held-out 的关系。
+
 MuSiQue 是与 [27 HotpotQA](27_hotpotqa_deepseek.md) 同级的独立训练来源。流程为 **46 资源准备 → 47 训练题选择与覆盖核查 → 48 DeepSeek 采集 → 49 本地判分 → 50 SFT 预处理/筛选**。收集器、原生教师转换、续收、质量筛选和训练器复用已有实现；题目、语料、状态库和训练来源独立保存。
 
 本页是 MuSiQue 的核心操作手册与参数入口。公共协议见 [23 原生教师](23_official_teacher.md)，续收见 [25 调度](25_collection_scheduling.md)，错误桶及评测去重见 [26 质量筛选](26_trajectory_quality.md)。所有数字入口均指 `scripts/data/`，不要与 plain/beacon 下同号评测脚本混淆。

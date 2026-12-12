@@ -22,10 +22,16 @@ def read_rows(stream):
         offset = stream.tell()
 
 
-def mix_datasets(*, openseeker_prepared, research_prepared, profile, tokenizer,
-                 max_length, ratio, seed, browsecomp_sft_prepared=None):
+def mix_datasets(*, openseeker_prepared=None, research_prepared=None, profile, tokenizer,
+                 max_length, ratio, seed, browsecomp_sft_prepared=None, datasets=None):
     directories = {"openseeker": openseeker_prepared, "research": research_prepared,
                    SOURCE: browsecomp_sft_prepared}
+    if datasets is not None:
+        if not isinstance(datasets, dict) or any((openseeker_prepared, research_prepared, browsecomp_sft_prepared)):
+            raise ValueError('DATASETS must be a source-to-directory mapping; do not combine with legacy inputs')
+        if any(name not in DATASET_SOURCES or not directory for name, directory in datasets.items()):
+            raise ValueError('DATASETS contains an unknown source or empty path')
+        directories = datasets
     parents = {name: path(directory) for name, directory in directories.items() if directory}
     if len(parents) < 2:
         raise ValueError("混合至少需要两个不同来源")
@@ -41,6 +47,7 @@ def mix_datasets(*, openseeker_prepared, research_prepared, profile, tokenizer,
         raise ValueError("MAX_LENGTH 必须为正数")
     divisor = gcd(*weights)
     weights = tuple(weight // divisor for weight in weights)
+    source_weights = dict(zip(parents, weights))
     output = ROOT / "artifacts/datasets/mixed/prepared" / slug(profile)
     settings = dict(source="mixed", tokenizer=tokenizer, max_length=max_length, ratio=ratio, seed=seed,
                     ratio_order=list(parents))
@@ -48,7 +55,7 @@ def mix_datasets(*, openseeker_prepared, research_prepared, profile, tokenizer,
              dict(settings, parents=parents, output=output)):
         if output.exists():
             raise FileExistsError(f"数据版本已存在；修改 PROFILE: {output}")
-        provenance, tokenizers = {}, {}
+        provenance, tokenizers, protected, snapshots, prompt_modes = {}, {}, set(), [], Counter()
         for name, directory in parents.items():
             manifest_path = directory / "manifest.json"
             manifest = read_json(manifest_path)
@@ -60,18 +67,27 @@ def mix_datasets(*, openseeker_prepared, research_prepared, profile, tokenizer,
             tokenizers[name] = metadata
             provenance[name] = dict(path=str(directory), manifest_sha256=digest(manifest_path),
                                     splits={split: digest(directory / f"{split}.jsonl") for split in SPLITS})
+            isolation = manifest.get('isolation', {})
+            protected.update(isolation.get('protected_question_keys', []))
+            snapshots.extend(isolation.get('snapshots', []))
+            prompt_modes.update(manifest.get('prompt_modes', {}))
         shared_tokenizer = next(iter(tokenizers.values()))
         if any(metadata != shared_tokenizer for metadata in tokenizers.values()):
             raise ValueError("父版本的 tokenizer 计长身份不一致")
 
         rows = {split: {name: [] for name in parents} for split in SPLITS}
-        assignments, excluded = {}, Counter()
+        assignments, excluded, seen = {}, Counter(), set()
         # Highest priority holds across sources, even if the held-out row is over length.
         for split in SPLITS:
             for name, directory in parents.items():
+                if split == 'train' and source_weights[name] == 0:
+                    continue
                 with (directory / f"{split}.jsonl").open("rb") as stream:
                     for offset, row in read_rows(stream):
                         key = question_key(row["question"])
+                        if split == 'train' and key in protected:
+                            excluded['protected_benchmark'] += 1
+                            continue
                         if assignments.setdefault(key, split) != split:
                             excluded["cross_split"] += 1
                             continue
@@ -81,6 +97,10 @@ def mix_datasets(*, openseeker_prepared, research_prepared, profile, tokenizer,
                         if length > max_length:
                             excluded["over_length"] += 1
                             continue
+                        if (split, key) in seen:
+                            excluded['duplicate_question'] += 1
+                            continue
+                        seen.add((split, key))
                         rows[split][name].append((offset, length))
 
         train = rows["train"]
@@ -113,5 +133,7 @@ def mix_datasets(*, openseeker_prepared, research_prepared, profile, tokenizer,
         write_json(output / "manifest.json", dict(
             protocol=VERSION, arguments=settings, tokenizers={tokenizer: shared_tokenizer},
             parents=provenance, counts=counts, available_train=available, excluded=dict(excluded),
-            actual_train_ratio=actual_ratio))
+            actual_train_ratio=actual_ratio, prompt_modes=dict(prompt_modes),
+            isolation=dict(version='qa-isolation-v1', protected_question_keys=sorted(protected),
+                           snapshots=snapshots)))
         print(f"DATASET_DIR = {str(output)!r}; train {':'.join(parents)} = {actual_ratio}")

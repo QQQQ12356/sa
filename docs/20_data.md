@@ -1,5 +1,7 @@
 # 20 模型、训练数据与 benchmark 准备
 
+新增 HotpotQA/NQ/TriviaQA/2Wiki 与 MuSiQue 的同级资源、选题、轨迹和混合流程，统一见 [多数据集核心手册](datasets/README.md)、[参数表](datasets/parameters.md) 和 [混合训练](datasets/mixing.md)。本页的旧编号入口继续保留。
+
 MuSiQue **train 教师数据**使用 [28 MuSiQue 核心手册](28_musique_deepseek.md) 的 46–50 独立流程。46 按 `download-data → download-corpus → prepare → index` 准备固定候选段落池；已有兼容索引可用 `download-index`。47 默认选 3/4-hop，48 采集，49 判分，50 按完整长度和错误桶筛选。
 
 HotpotQA **train 教师数据**使用 [27 HotpotQA DeepSeek](27_hotpotqa_deepseek.md) 的 42–45 独立流程；复用本页 32 已建好的 abstracts/BM25。42 只准备训练题并核查支持句，不改 dev 题和语料。

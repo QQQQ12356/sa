@@ -1,5 +1,7 @@
 # 30 Plain 完整实验指南
 
+多数据集 Plain 训练入口是 `scripts/plain/<dataset>/sh/00_train.sh`，混合入口为 `scripts/plain/mixed/sh/00_train.sh`；按数据集的 `01_evaluate.sh` 可评测单来源或 mixed 实验。参数复用本页，数据与隔离要求见 [统一手册](datasets/README.md) 和 [混合训练](datasets/mixing.md)。
+
 MuSiQue DeepSeek 训练也使用本页 `11_train_research.sh`：设 DATASET_NAME=`musique-deepseek-trajectories`，DATASET_DIR 指向 data/50 的 prepared 版本。选题、采集、质量筛选和全部参数见 [28 MuSiQue](28_musique_deepseek.md)，训练后的独立 BCP 测试沿用现有 official-read 配置。
 
 HotpotQA DeepSeek 训练使用本页现有 `11_train_research.sh`，设 DATASET_NAME=`hotpotqa-deepseek-trajectories`，DATASET_DIR 指向 45 的 prepared。采集与参数统一见 [27](27_hotpotqa_deepseek.md)；训练后 BCP 使用 48 official 并设 GENERATION__ALLOW_VISIT=true。

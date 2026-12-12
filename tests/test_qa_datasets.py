@@ -1,0 +1,290 @@
+"""QA source snapshots, split isolation, native collection and mixed training."""
+import copy
+import json
+from pathlib import Path
+import runpy
+import shutil
+import sys
+from types import SimpleNamespace
+import zipfile
+
+import pytest
+
+from search_comp.data.openseeker import VERSION, question_key
+from search_comp.data.qa_registry import DATASETS, QA_SOURCES, REPO, REVISION, CORPUS_FILE
+from search_comp.experiments import qa_trajectories as pipeline, trajectory_collection as tc
+from search_comp.experiments.runtime import ROOT, read_json, write_json, digest
+from search_comp.experiments.shell_config import launcher_defaults, load_settings
+from search_comp.offline import qa
+from search_comp.offline.data import records
+from search_comp.offline.index import build_index
+from test_hotpotqa_deepseek import Tokenizer
+
+
+def jsonl(filename, rows):
+    filename.parent.mkdir(parents=True, exist_ok=True)
+    filename.write_text(''.join(json.dumps(r) + '\n' for r in rows), encoding='utf-8')
+
+
+@pytest.fixture(params=list(DATASETS))
+def environment(request, tmp_path, monkeypatch):
+    dataset = request.param
+    upstream, root = tmp_path / 'upstream', tmp_path / 'benchmark'
+    def raw(qid, query):
+        return dict(id=qid, question=query, golden_answers=['Paris', 'City of Paris'],
+                    metadata=dict(answer_leak='Never send metadata to the teacher.'))
+    for split in DATASETS[dataset]:
+        values = [raw('0', 'Where is the capital?' if split == 'train' else f'{split} heldout?')]
+        if split == 'train':
+            values.extend([raw('duplicate', 'Where is the capital?'), raw('overlap', 'dev heldout?')])
+        jsonl(upstream / dataset / f'{split}.jsonl', values)
+    archive = upstream / CORPUS_FILE
+    archive.parent.mkdir(parents=True)
+    with zipfile.ZipFile(archive, 'w') as target:
+        target.writestr('wiki18_100w.jsonl', json.dumps(dict(id='1', contents='France\nParis is the capital of France.')) + '\n')
+    calls = []
+    class API:
+        def dataset_info(self, repo, revision):
+            calls.append((repo, revision))
+            return SimpleNamespace(sha=REVISION)
+    def fetch(repo, filename, **options):
+        assert options['revision'] == REVISION
+        return str(upstream / filename)
+    monkeypatch.setitem(sys.modules, 'huggingface_hub', SimpleNamespace(HfApi=API, hf_hub_download=fetch))
+    qa.download(root, dataset, 'data')
+    qa.download(root, dataset, 'corpus')
+    assert all(repo == REPO and revision == REVISION for repo, revision in calls)
+    qa.prepare_environment(root, dataset)
+    build_index(root)
+    for module in (pipeline, tc):
+        monkeypatch.setattr(module, 'ROOT', tmp_path)
+        monkeypatch.setattr(module, 'configure', lambda _: None)
+    return dataset, root
+
+
+def selected(dataset, root, **changes):
+    settings = dict(dataset=dataset, profile='train', benchmark_dir=root,
+                    protected_questions=[], selection='shuffle', seed=42, limit=0, environment={})
+    settings.update(changes)
+    return pipeline.prepare_questions(**settings)
+
+
+def settings(group, dataset, stem):
+    filename = ROOT / 'scripts' / group / dataset / 'py' / f'{stem}.py'
+    schema = runpy.run_path(str(filename), run_name='inspect')['SCHEMA']
+    return {k.lower(): v for k, v in launcher_defaults(filename.parent.parent / 'sh' / f'{stem}.sh', schema).items()}
+
+
+def test_pinned_assets_selection_and_tamper_checks(environment, tmp_path):
+    dataset, root = environment
+    rows, manifest = qa.prepared_environment(root, dataset)
+    assert manifest['split'] == ('test' if 'test' in DATASETS[dataset] else 'dev')
+    assert manifest['train_questions'] == 1 and manifest['excluded_train'] == 2
+    assert all(r['split'] != 'train' for r in rows)
+    assert qa.verify_environment_index(root, dataset)['count'] == 1
+    directory = selected(dataset, root)
+    selected_rows, _ = pipeline.load_questions(directory, manifest)
+    assert len(selected_rows) == 1 and selected_rows[0]['split'] == 'train'
+    blocked = tmp_path / 'other-test.jsonl'
+    jsonl(blocked, [dict(question=selected_rows[0]['query'])])
+    with pytest.raises(ValueError, match='no eligible'):
+        selected(dataset, root, profile='blocked', protected_questions=[blocked])
+    with (root / 'prepared/protected.jsonl').open('a') as target:
+        target.write('\n')
+    with pytest.raises(ValueError, match='checksum'):
+        pipeline.load_questions(directory, manifest)
+
+
+def test_compatible_index_transfer_requires_matching_settings(environment, tmp_path, monkeypatch):
+    dataset, root = environment
+    destination = tmp_path / 'transfer'
+    shutil.copytree(root / 'prepared', destination / 'prepared')
+    def fetch(repo, filename, **options):
+        return str(root / filename)
+    monkeypatch.setattr(sys.modules['huggingface_hub'], 'hf_hub_download', fetch)
+    with pytest.raises(ValueError, match='does not match'):
+        qa.download_index(destination, dataset, 'fixture/index', title_weight=99.)
+    assert not (destination / 'index.sqlite').exists()
+    qa.download_index(destination, dataset, 'fixture/index', title_weight=1.)
+    assert qa.verify_environment_index(destination, dataset)['count'] == 1
+    with pytest.raises(FileExistsError):
+        qa.download_index(destination, dataset, 'fixture/index')
+
+
+def test_actual_offline_scoring_routes_to_answer_metrics(environment, tmp_path):
+    dataset, root = environment
+    from search_comp.experiments.benchmarks import offline_options
+    from search_comp.workflows.offline_benchmark import run
+    questions, _ = qa.prepared_environment(root, dataset)
+    predictions = tmp_path / 'predictions.jsonl'
+    jsonl(predictions, [dict(id=r['id'], query=r['query'], status='completed',
+        final_response='Explanation: Paris [1].\nExact Answer: City of Paris\nConfidence: 99%') for r in questions])
+    output = tmp_path / 'scored'
+    run(offline_options(dataset, root, action='score', predictions=predictions, output_dir=output,
+                        prompt_profile='official', snippet_tokenizer_path=tmp_path))
+    summary = read_json(output / 'summary.metrics.json')
+    assert summary['em'] == summary['f1'] == 1. and summary['complete']
+    assert 'answer-only' in summary['metric']
+
+
+def test_public_generation_archive_and_separate_score(environment, tmp_path, monkeypatch):
+    dataset, root = environment
+    from search_comp.experiments import benchmarks
+    from search_comp.workflows import offline_benchmark as backend
+    monkeypatch.setattr(benchmarks, 'ROOT', tmp_path)
+    monkeypatch.setattr(benchmarks, 'configure', lambda _: None)
+    model = tmp_path / 'model'
+    model.mkdir()
+    write_json(model / 'config.json', dict(model_type='qwen3_5'))
+    def generate(args, output, rows, manifest, metadata, *unused):
+        predictions = output / 'predictions.jsonl'
+        jsonl(predictions, [dict(id=r['id'], query=r['query'], status='completed',
+            final_response='Exact Answer: Paris\nConfidence: 99%') for r in rows])
+        return predictions
+    monkeypatch.setattr(backend, 'run_phase', generate)
+    generation = settings('baseline', dataset, '01_evaluate')['generation']
+    generation.update(vllm_urls=None, snippet_tokenizer_path=tmp_path)
+    evaluation = benchmarks.evaluate(method='baseline', benchmark=dataset, benchmark_dir=root,
+        training_run=None, model_path=model, prompt_data=None, run_name='public',
+        generation=generation, environment={})
+    scored = benchmarks.score(method='baseline', benchmark=dataset, evaluation_dir=evaluation,
+        run_name='score', judge=dict(llm_judge=False, judge_model=None), environment={})
+    summary = read_json(scored / 'results/summary.metrics.json')
+    assert summary['em'] == 1. and summary['benchmark'] == dataset
+
+
+def test_official_qa_evaluation_rejects_training_overlap(environment, tmp_path, monkeypatch):
+    dataset, root = environment
+    from search_comp.experiments import benchmarks
+    source = QA_SOURCES[dataset]
+    training_run = tmp_path / 'trained'
+    training_run.mkdir()
+    jsonl(training_run / 'train.jsonl', [dict(question=f'{qa.evaluation_split(dataset)} heldout?')])
+    write_json(training_run / 'job.json', dict(operation='train', status='complete'))
+    write_json(training_run / 'experiment.json', dict(method='plain', dataset_name=source,
+        training_config=dict(train_data_path=str(training_run / 'train.jsonl')),
+        data_fingerprints=dict(train_data_path=digest(training_run / 'train.jsonl'))))
+    monkeypatch.setattr(benchmarks, 'configure', lambda _: None)
+    with pytest.raises(ValueError, match='overlaps training'):
+        benchmarks.evaluate(method='plain', benchmark=dataset, benchmark_dir=root,
+            training_run=training_run, model_path=None, prompt_data=None, run_name='blocked',
+            generation=dict(prompt_profile='official', allow_visit=True), environment={})
+    jsonl(training_run / 'train.jsonl', [dict(question='A changed training file')])
+    with pytest.raises(ValueError, match='unchanged training data fingerprint'):
+        benchmarks.evaluate(method='plain', benchmark=dataset, benchmark_dir=root,
+            training_run=training_run, model_path=None, prompt_data=None, run_name='tampered',
+            generation=dict(prompt_profile='official', allow_visit=True), environment={})
+
+
+def test_native_collection_judge_prepare_and_train(environment, tmp_path, monkeypatch):
+    dataset, root = environment
+    directory = selected(dataset, root)
+    from search_comp.workflows import offline_benchmark as backend
+    monkeypatch.setattr(backend, 'load_snippet_tokenizer', lambda _: Tokenizer())
+    histories = []
+    def response(name=None, arguments=None, content=None):
+        message = dict(content=content, reasoning_content='Verify evidence.')
+        if name:
+            message['tool_calls'] = [dict(id=name, type='function', function=dict(name=name, arguments=json.dumps(arguments)))]
+        return dict(choices=[dict(message=message, finish_reason='tool_calls' if name else 'stop')],
+                    usage=dict(completion_tokens=10))
+    replies = iter([response('search', dict(query='France capital')),
+                    response('get_document', dict(docid='1')),
+                    response(content='Explanation: The capital is Paris [1].\nExact Answer: Paris\nConfidence: 99%')])
+    def teacher(messages, budget):
+        histories.append(copy.deepcopy(messages))
+        return next(replies)
+    teacher.options = dict(model='fixture')
+    monkeypatch.setattr(tc, 'TeacherClient', lambda *a, **kw: teacher)
+    options = settings('data', dataset, '02_collect')
+    options.update(benchmark_dir=root, questions_dir=directory, profile='fixture',
+                   snippet_tokenizer_path=tmp_path, target_count=1, workers=1)
+    collected = pipeline.collect(dataset=dataset, **options)
+    row = next(records(collected / 'trajectories.jsonl'))
+    assert row['source'] == QA_SOURCES[dataset] and row['upstream_split'] == 'train'
+    assert row['status'] == 'completed' and row['answer_aliases'] == ['City of Paris']
+    assert 'Paris' not in json.dumps(histories[0]) and 'answer_leak' not in json.dumps(histories)
+    from search_comp.data.official_native import TEACHER_SYSTEM
+    assert histories[0][0]['content'] == TEACHER_SYSTEM
+    assert pipeline.collect(dataset=dataset, **options) == collected and len(histories) == 3
+    from search_comp.evaluation import judging
+    def judge(messages, endpoint=0): return 'A'
+    judge.urls = ['http://127.0.0.1:8010/v1']
+    monkeypatch.setattr(judging, 'ChatJudge', lambda *a: judge)
+    monkeypatch.setattr(judging, 'calibration', lambda *a: None)
+    judged = tc.judge_collection(collection_dir=collected, run_name='fixture', urls=judge.urls[0],
+        model='fixture', workers=1, attempts=1, max_tokens=128, timeout=1,
+        enable_thinking=False, environment={}, expected_source=QA_SOURCES[dataset])
+    from search_comp.experiments import data as jobs
+    from search_comp.workflows import prepare_openseeker as prep
+    def initialize(models, offline, mode='normalized', recovery_policy='exclude'):
+        monkeypatch.setattr(prep, 'TOKENIZERS', {'student': Tokenizer()}, raising=False)
+        monkeypatch.setattr(prep, 'SYSTEM_PROMPT_MODE', mode, raising=False)
+        monkeypatch.setattr(prep, 'RECOVERY_POLICY', recovery_policy, raising=False)
+    class Pool:
+        def __init__(self, workers, *, initializer, initargs): initializer(*initargs)
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def map(self, function, items, **kwargs): return map(function, items)
+    monkeypatch.setattr(prep, 'initialize', initialize)
+    monkeypatch.setattr(prep, 'ProcessPoolExecutor', Pool)
+    monkeypatch.setattr(jobs, 'ROOT', tmp_path)
+    monkeypatch.setattr(jobs, 'configure', lambda _: None)
+    source = QA_SOURCES[dataset]
+    jobs.prepare_dataset(dataset_name=source, source=source, snapshot_dir=None,
+        inputs=[str(judged / 'verified.jsonl')], profile='fixture', models=['student'], min_length=1,
+        max_length=16384, correctness='Correct', observations='any', workers=1, seed=42,
+        val_fraction=0., test_fraction=0., offline=True, environment={})
+    prepared = tmp_path / f'artifacts/datasets/{source}/prepared/fixture'
+    from search_comp.experiments.training import resolve_training
+    _, manifest, _ = resolve_training('plain', source, prepared, 'student', 'qwen35', dict(max_length=16384), {})
+    assert len(manifest['isolation']['protected_question_keys']) == len(DATASETS[dataset]) - 1
+    # A modified train export cannot bypass protection just by retaining its manifest.
+    jsonl(prepared / 'train.jsonl', [dict(question='dev heldout?')])
+    with pytest.raises(ValueError, match='overlaps protected'):
+        resolve_training('plain', source, prepared, 'student', 'qwen35', dict(max_length=16384), {})
+
+
+def test_zero_weight_dataset_still_reserves_external_benchmark(tmp_path, monkeypatch):
+    from search_comp.experiments import mixed_data
+    from test_mixed_data import parent, sample, read_rows
+    first = parent(tmp_path, QA_SOURCES['nq'], train=[sample('keep'), sample('reserved')])
+    second = parent(tmp_path, QA_SOURCES['triviaqa'], train=[sample('unused')])
+    manifest = read_json(second / 'manifest.json')
+    manifest['isolation'] = dict(protected_question_keys=[question_key('reserved')], snapshots=[])
+    write_json(second / 'manifest.json', manifest)
+    monkeypatch.setattr(mixed_data, 'ROOT', tmp_path)
+    mixed_data.mix_datasets(datasets={QA_SOURCES['nq']: first, QA_SOURCES['triviaqa']: second},
+        profile='mix', tokenizer='mock', max_length=100, ratio='1:0', seed=42)
+    output = tmp_path / 'artifacts/datasets/mixed/prepared/mix'
+    assert [r['question'] for r in read_rows(output, 'train')] == ['keep']
+    assert read_json(output / 'manifest.json')['excluded']['protected_benchmark'] == 1
+
+
+def test_zero_weight_train_duplicates_do_not_consume_active_source(tmp_path, monkeypatch):
+    from search_comp.experiments import mixed_data
+    from test_mixed_data import parent, sample, read_rows
+    first = parent(tmp_path, QA_SOURCES['nq'], train=[sample('same')])
+    second = parent(tmp_path, QA_SOURCES['triviaqa'], train=[sample('same')])
+    monkeypatch.setattr(mixed_data, 'ROOT', tmp_path)
+    mixed_data.mix_datasets(datasets={QA_SOURCES['nq']: first, QA_SOURCES['triviaqa']: second},
+        profile='zero-first', tokenizer='mock', max_length=100, ratio='0:1', seed=42)
+    output = tmp_path / 'artifacts/datasets/mixed/prepared/zero-first'
+    assert [r['question'] for r in read_rows(output, 'train')] == ['same']
+
+
+def test_answer_aliases_and_missing_predictions_stay_in_denominator(tmp_path):
+    questions = [dict(id='a', answer='Paris', answer_aliases=['City of Paris']), dict(id='b', answer='yes')]
+    summary = pipeline.score_answers(questions,
+        {'a': dict(status='completed', final_response='Exact Answer: City of Paris\nConfidence: 99%')}, tmp_path)
+    assert summary['em'] == summary['f1'] == .5 and summary['count'] == 2
+
+
+def test_all_dataset_launchers_parse_and_have_nested_identity(monkeypatch):
+    for group in ('data', 'baseline', 'plain', 'beacon'):
+        for filename in (ROOT / 'scripts' / group).glob('*/py/*.py'):
+            schema = runpy.run_path(str(filename), run_name='inspect')['SCHEMA']
+            values = launcher_defaults(filename.parent.parent / 'sh' / f'{filename.stem}.sh', schema)
+            identity = filename.relative_to(ROOT / 'scripts').with_suffix('').as_posix().replace('/py/', '/')
+            monkeypatch.setenv('SA_ENTRY', identity)
+            assert load_settings(filename, {}) == {} and values

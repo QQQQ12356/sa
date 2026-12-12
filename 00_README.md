@@ -1,5 +1,9 @@
 # SearchAgent 实验手册
 
+多数据集核心入口现统一为 `scripts/data/<dataset>/sh/00_assets.sh → 01_questions.sh → 02_collect.sh → 03_judge.sh → 04_prepare_sft.sh`，支持 **HotpotQA、NQ、TriviaQA、2WikiMultiHopQA 和原 MuSiQue**；各方法使用 `scripts/{plain,beacon,baseline}/<dataset>/`。新流程固定与 MuSiQue 相同的 official-read 提示词，保护原始 dev/test，支持比例为 0 的跨数据集混合训练和独立评测。优先阅读 [多数据集核心手册](docs/datasets/README.md) · [详细参数](docs/datasets/parameters.md) · [混合训练](docs/datasets/mixing.md)。NQ/TriviaQA 评测独立 test，HotpotQA/2Wiki 使用公开 dev；新检索环境统一报告 answer-only EM/F1。
+
+以下编号入口继续保留用于已有实验复现。新实验推荐使用按数据集分类的目录，旧 HotpotQA abstracts 与新 Wikipedia passages 的语料和评分口径见核心手册。
+
 MuSiQue 教师轨迹使用与 HotpotQA 同级的 **46 资源下载/预处理/索引 → 47 训练题选择 → 48 DeepSeek 采集 → 49 本地判分 → 50 SFT 筛选**，默认 3/4-hop；来源为 `musique-deepseek-trajectories`。完整操作和全部参数集中在 [28 MuSiQue 核心手册](docs/28_musique_deepseek.md)。首次本地构建 SQLite 索引；已有兼容快照可显式下载，不能当作官方预建索引。
 
 HotpotQA 训练轨迹使用独立的 **42 → 43 → 44 → 45** 入口：复用现有 abstracts/SQLite BM25，DeepSeek 原生教师执行 search/get_document，输出 official-read SFT 数据。完整操作、参数和证据覆盖说明集中在 [27 HotpotQA DeepSeek](docs/27_hotpotqa_deepseek.md)。数据身份为 `hotpotqa-deepseek-trajectories`；不依赖 Search-R1，原 HotpotQA 47 测试继续保留。
@@ -47,6 +51,7 @@ Beacon 训练也支持 delay：在 `scripts/beacon/sh/10_train_openseeker.sh` �
 | 分类 | 核心文档 | 阅读目的 |
 |---|---|---|
 | 安装 | [10 环境](docs/10_environment.md) | cu126、Java、独立 vLLM 环境及依赖 |
+| 多数据集 | [统一流程](docs/datasets/README.md) · [数据集参数](docs/datasets/parameters.md) · [混合训练](docs/datasets/mixing.md) | 四套新 QA 与 MuSiQue、训练/评测隔离、零权重配方 |
 | 数据 | [20 数据准备](docs/20_data.md) · [21 BrowseComp-Plus SFT](docs/21_browsecomp_sft.md) · [35 检索索引](docs/35_browsecomp_plus_dense.md) | 模型、训练集、题集、BM25 和向量索引 |
 | HotpotQA 教师 | [27 HotpotQA DeepSeek](docs/27_hotpotqa_deepseek.md) | 42–45 独立全流程、参数、覆盖核查与 official-read 训练 |
 | 教师轨迹 | [22 DeepSeek 采集与本地校验](docs/22_trajectory_collection.md) · [23 official 教师](docs/23_official_teacher.md) · [24 工具调用](docs/24_browsecomp_tool_calls.md) · [25 调度与迁移](docs/25_collection_scheduling.md) · [26 质量筛选与拟合](docs/26_trajectory_quality.md) | 六种模式；41 采集 search/open/find 浏览器轨迹，39 检验，40 准备训练数据；含参数、续收、报告及评测隔离 |
@@ -58,7 +63,7 @@ Beacon 训练也支持 delay：在 `scripts/beacon/sh/10_train_openseeker.sh` �
 
 ## 代码与验证
 
-- `scripts/<方法>/{sh,py}`：方法入口。编辑 SH，PY 负责类型解析与调用。
+- `scripts/<方法>/<dataset>/{sh,py}`：按数据集分类的新入口；原 `scripts/<方法>/{sh,py}` 保留用于已有实验。编辑 SH，PY 负责类型解析与调用。
 - `search_comp/experiments/`：共享配置、模型来源、评测调度与归档。
 - `search_comp/evaluation/`：模型生成、工具协议、答案解析与续测。
 - `search_comp/offline/`：语料、检索器、浏览器和评分。

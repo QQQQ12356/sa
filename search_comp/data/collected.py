@@ -3,16 +3,17 @@
 SOURCE = 'browsecomp-plus-deepseek-trajectories'
 HOTPOT_SOURCE = 'hotpotqa-deepseek-trajectories'
 MUSIQUE_SOURCE = 'musique-deepseek-trajectories'
-SOURCES = {SOURCE, HOTPOT_SOURCE, MUSIQUE_SOURCE}
+from .qa_registry import QA_SOURCES
+SOURCES = {SOURCE, *QA_SOURCES.values()}
 
 
 def validate_training_evidence(row):
     """Check visible evidence and citations; this is not an entailment judge."""
-    datasets = {HOTPOT_SOURCE: 'hotpotqa', MUSIQUE_SOURCE: 'musique'}
+    datasets = {source: dataset for dataset, source in QA_SOURCES.items()}
     dataset = datasets.get(row.get('source'))
     if dataset is None:
         return
-    label = 'hotpot' if dataset == 'hotpotqa' else 'musique'
+    label = 'hotpot' if dataset == 'hotpotqa' else dataset
     import json
     import re
 
