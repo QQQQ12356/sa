@@ -174,3 +174,6 @@ uv pip install --python .venv-vllm/bin/python --torch-backend=auto -r requiremen
 四套 QA 的下载和本地预处理使用训练环境中的 huggingface-hub；NQ 官方 Parquet 读取还需要 pyarrow，均已在训练 requirements 中声明。可先执行 `python -c 'import huggingface_hub, pyarrow, sqlite3; print(pyarrow.__version__); print(sqlite3.sqlite_version)'` 检查当前解释器。SQLite 需要 FTS5，项目建索引时会实际验证。官方 tar/zip 解析使用标准库，不执行远程数据集脚本。
 
 HF_ENDPOINT 只影响 Hub 请求，不会改写 Stanford/UW/Dropbox 的官方 URL；URL 不可达时可在联网机器取得同格式资源，再用 CORPUS_PATH 导入。默认下载完整资源，CORPUS_LIMIT 仅限制本地预处理输出，使用小样本测试请显式提供本地小文件。下载源、固定版本、格式和空间说明见各[数据集文件](datasets/README.md)。
+
+
+共享 wiki 的独立续传入口可选使用 `aria2c`（多连接）或 `curl`（单连接），无需变更 PyTorch/Hugging Face 依赖；若缺 aria2，可在当前 Conda 环境执行 `conda install -c conda-forge aria2`。配置与锁/续传文件说明见[共享 wiki 下载](20_data.md#download-resume)。

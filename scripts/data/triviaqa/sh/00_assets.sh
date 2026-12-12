@@ -29,7 +29,7 @@ export SA_CORPUS_LIMIT=0
 export SA_CORPUS_SOURCE=official
 # 仅NQ官方HF语料支持revision；空使用代码固定commit，与题目REVISION独立。
 export SA_CORPUS_REVISION=''
-# 可选本地官方格式资源，完整归档SHA256；本地导入不标为官方完整语料。
+# 可选本地资源；official 按原格式导入，wiki18 可填 02_download_wiki18 输出的 ZIP。
 export SA_CORPUS_PATH=''
 # 官方长文按固定词数切分；0保留全文。共享wiki保持原100词段落和ID。
 export SA_CORPUS_CHUNK_WORDS=1024

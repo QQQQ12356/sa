@@ -22,7 +22,7 @@
 
 这是官方来源页的检索池，包含 train+validation 的文档；训练问题仍只来自开放域 NQ train，dev/test 问题受保护。它不等同于完整维基或标准 DPR wiki18_100w 设置，也不保证覆盖 FlashRAG 开放域版本所有题目。官方 Parquet 体积较大，准备下载缓存、输出 JSONL、索引及预处理暂存空间；CORPUS_LIMIT 不缩小下载。
 
-CORPUS_REVISION 仅控制官方语料的 Hub commit/tag，与问答 REVISION 独立；换 commit 用新 VERSION。已有官方格式文件可设 CORPUS_PATH 为 Parquet 或原始 NQ JSONL/JSONL.GZ 文件/目录，保留 document/question/id 或 document_text/question_text/example_id 字段；本地路径优先，CORPUS_REVISION 留空。读取 Parquet 需要训练依赖中的 pyarrow。可选共享 wiki18_100w 见 [公共配置](../20_data.md#共享-wiki-与本地资源)。
+CORPUS_REVISION 仅控制官方语料的 Hub commit/tag，与问答 REVISION 独立；换 commit 用新 VERSION。已有官方格式文件可设 CORPUS_PATH 为 Parquet 或原始 NQ JSONL/JSONL.GZ 文件/目录，保留 document/question/id 或 document_text/question_text/example_id 字段；本地路径优先，CORPUS_REVISION 留空。读取 Parquet 需要训练依赖中的 pyarrow。可选共享 wiki18_100w 见 [公共配置](../20_data.md#共享-wiki-与本地资源)，其 aria2/curl 加速续传和本地 ZIP 导入见[下载入口](../20_data.md#download-resume)。
 
 <a id="association"></a>
 

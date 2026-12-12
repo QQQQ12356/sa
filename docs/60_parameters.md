@@ -264,6 +264,7 @@ Plain 位于 TRAINING.loss_segments，Beacon 位于 BEACON.loss_segments。默�
 
 | 脚本 | 变量 | 作用 |
 |---|---|---|
+| 02_download_wiki18.py | OUTPUT_DIR / ENGINE / CONNECTIONS / ATTEMPTS / ENDPOINT | 固定共享 wiki ZIP 的持久缓存、aria2/curl 选择、连接数、失败尝试和 HTTPS 来源；续传与导入见 [下载说明](20_data.md#download-resume)。 |
 | 00_setup_environment.py | ENVIRONMENT_DIR / TORCH_SPEC / TORCH_INDEX / PIP_INDEX / HF_ENDPOINT | 环境位置、PyTorch wheel、包源与 Hub 源；见 10 环境文档。 |
 | 00_setup_environment.py | INSTALL_DEEPSPEED / DEEPSPEED_SPEC | 是否安装 DeepSpeed，以及待验证的版本约束。 |
 | 87_collection_queue.py | COLLECTION_DIR / CANDIDATE_ORDER / RETRY_FAILED / APPLY_MIGRATION / TARGET_COUNT | 已有采集库的队列预览与迁移；默认只在内存副本处理，不调用 API，完整参数见 [采集调度](20_data.md#scheduling)。 |
@@ -287,7 +288,7 @@ Plain 位于 TRAINING.loss_segments，Beacon 位于 BEACON.loss_segments。默�
 | INDEX_REPO / INDEX_REVISION | optional，显式项目 SQLite 索引仓库及 revision；download-index 必须有 repo，无默认官方地址 |
 | CORPUS_SOURCE | str，official（默认）使用所属官方语料/证据；wiki18_100w 使用共享 FlashRAG passages，切换要新 VERSION |
 | CORPUS_REVISION | optional，仅 NQ 官方 Hub 语料的独立 commit/tag，空用代码固定 commit；其他 URL 发布、共享 wiki、本地导入留空 |
-| CORPUS_PATH | optional，官方格式本地文件/目录，优先于自动下载；记录所有输入 SHA256，本地导入不声明完整；格式见各数据集文件 |
+| CORPUS_PATH | optional，official：本地原格式文件/目录，记录全部 SHA256且不声明完整；wiki18_100w：可填独立下载脚本生成的完整 ZIP，按固定 commit 的大小/SHA256 核验；格式见各数据集文件 |
 | CORPUS_CHUNK_WORDS | int≥0，official 默认 1024，长文按空白分词固定切段，0 保留全文；wiki18 忽略并保持原段落/ID；改变须新 VERSION/索引 |
 | CORPUS_LIMIT | int≥0，0 处理全部语料、正数限制预处理输出前 N 段；仅供 smoke 并标子集，不减少下载量 |
 | SELECTION / SEED / LIMIT | original 或 shuffle / 打乱种子 / 选题数量 0 全部，先保护与去重再打乱截取 |

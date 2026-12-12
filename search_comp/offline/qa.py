@@ -61,8 +61,11 @@ def download(root, dataset, role, revision=None, *, corpus_source='official',
         previous_corpus = json.loads(manifest.read_text(encoding='utf-8'))
         if previous_corpus.get('corpus_source', 'wiki18_100w') != corpus_source:
             raise ValueError('QA corpus source changed; choose a new VERSION')
-        if corpus_path and previous_corpus.get('resource', {}).get('local_path') != str(Path(corpus_path).resolve()):
-            raise ValueError('QA local corpus path changed; choose a new VERSION')
+        if corpus_path:
+            previous_path = (previous_corpus.get('resource', {}).get('local_path') if corpus_source == 'official'
+                             else previous_corpus.get('files', {}).get(CORPUS_FILE, {}).get('path'))
+            if previous_path != str(Path(corpus_path).resolve()):
+                raise ValueError('QA local corpus path changed; choose a new VERSION')
         if corpus_revision:
             resource = previous_corpus.get('resource', {})
             if resource.get('kind') != 'hf-official':
@@ -78,8 +81,17 @@ def download(root, dataset, role, revision=None, *, corpus_source='official',
                       resource=resource, files=resource['files'])
         dump(manifest, result)
         return result
-    if role == 'corpus' and (corpus_path or corpus_revision):
-        raise ValueError('wiki18_100w uses the pinned question snapshot; leave CORPUS_PATH/CORPUS_REVISION empty')
+    if role == 'corpus' and corpus_revision:
+        raise ValueError('wiki18_100w uses the pinned question snapshot; leave CORPUS_REVISION empty')
+    if role == 'corpus' and corpus_path:
+        if commit != REVISION:
+            raise ValueError('local wiki18 import requires the pinned FlashRAG REVISION')
+        from .wiki18 import verify
+        filename = verify(Path(corpus_path).resolve())
+        result = dict(source, role=role, corpus_source=corpus_source,
+                      files={CORPUS_FILE: dict(path=str(filename), sha256=digest(filename))})
+        dump(manifest, result)
+        return result
     names = ([f'{dataset}/{split}.jsonl' for split in DATASETS[dataset]]
              if role == 'data' else [CORPUS_FILE])
     files = {}

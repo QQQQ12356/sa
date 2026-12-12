@@ -46,9 +46,47 @@ QA 从原始问答收集教师轨迹；OpenSeeker/Research/上游 BrowseComp-Plu
 
 ### 共享 wiki 与本地资源
 
-前四套 QA 保留 `CORPUS_SOURCE=wiki18_100w`：下载固定 FlashRAG 快照中的 `retrieval-corpus/wiki18_100w.zip`。这是所有数据集可共用的上游文件；保持原 100 词 passage 和 ID，忽略官方切分参数，CORPUS_REVISION/CORPUS_PATH 留空。各数据集的 prepared 和索引仍单独校验。新实验可用 `VERSION=wiki18_v1`，并同步修改 01–04、训练/评测的目录和 PROFILE。已有 `flashrag_v1` 继续配原索引使用，不在原目录切换语料。
+前四套 QA 保留 `CORPUS_SOURCE=wiki18_100w`：下载固定 FlashRAG 快照中的 `retrieval-corpus/wiki18_100w.zip`。这是所有数据集可共用的上游文件；保持原 100 词 passage 和 ID，忽略官方切分参数，CORPUS_REVISION 留空；CORPUS_PATH 可留空用 Hub 下载，也可填下述独立下载脚本生成的完整 ZIP。各数据集的 prepared 和索引仍单独校验。新实验可用 `VERSION=wiki18_v1`，并同步修改 01–04、训练/评测的目录和 PROFILE。已有 `flashrag_v1` 继续配原索引使用，不在原目录切换语料。
 
 `CORPUS_SOURCE=official` 时可设 `CORPUS_PATH=/绝对路径/资源` 导入官方格式文件，适合已有下载或网络受限环境。各文件按 SHA256 固定，本地导入始终标记为显式本地资源，不自动声明完整。NQ 支持官方格式 JSONL/JSONL.GZ/Parquet 目录，其他格式见各数据集说明。`CORPUS_REVISION` 仅用于 NQ 官方 Hub 快照，与问答 REVISION 独立；本地导入和其他官方 URL 资源留空。已有目录切换来源、revision 或本地路径须新 VERSION。
+
+<a id="download-resume"></a>
+
+### 共享 wiki 的加速与断点续传
+
+入口：`scripts/data/sh/02_download_wiki18.sh`，在 Linux 项目根目录执行。它针对上述固定 FlashRAG commit 的 `wiki18_100w.zip`，固定字节数 `5130719280`、SHA256 `e5b987a0ce4f6c5fff788162f50c70d41f10fb7762daba507a96a3ad7bb956db`。已完成的 Hub 缓存会先校验并复用；未完成的 Xet 临时文件不导入。
+
+```bash
+# 可选：在当前 Conda 环境安装 aria2；已有 aria2c 则无需安装。
+conda install -c conda-forge aria2
+bash scripts/data/sh/02_download_wiki18.sh
+# 连接中断、作业退出后，沿用相同 OUTPUT_DIR 重跑同一脚本。
+```
+
+| SH 字段 | 默认 / 含义 |
+|---|---|
+| OUTPUT_DIR | artifacts/cache/qa-evidence/wiki18_100w_bcafb8dd；使用持久目录，跨作业保持相同路径 |
+| ENGINE | auto 优先 aria2c，多连接分段；无 aria2c 时用 curl 单连接。aria2/curl 可显式指定 |
+| CONNECTIONS | 8，aria2 的单文件连接数和分段数，范围 1..16；curl 忽略。受限或不稳定网络可降至 2–4 |
+| ATTEMPTS | 5，网络失败尝试上限；重跑仍可使用保存的续传状态 |
+| ENDPOINT | https://huggingface.co；可改为可访问的 HTTPS 镜像 origin，固定 commit/大小/SHA256 不变 |
+
+aria2 并行下载保存 `.part` 与 `.part.aria2` 位图；curl 使用连续 `.part` 文件并通过 Range 接续。两者还保存 `.download.json` 身份与引擎记录，完成后检查大小和 SHA256，再发布最终 ZIP。中断后保留全部续传文件，auto 自动沿用原引擎；不能对未完成文件切换引擎，不能把 Xet 的稀疏/重建文件改名作为 curl 前缀。更换镜像可沿用同一版本文件的续传状态，最终哈希仍必须一致。服务端不支持 Range 时会失败，不会把整个响应错误拼接。
+
+脚本使用原子目录锁防止多个作业同时写同一目标。正常失败/退出自动释放锁；kill -9 或节点掉线可能残留 `<ZIP>.download-lock/`，需检查其中 owner.json 的主机/PID并确认所有写入作业已停止，再移走该锁目录重试。不要自动删除未知锁或整个缓存。校验失败的文件保留供检查，先移到其他位置再重新下载。
+
+成功后脚本打印 CORPUS_PATH。在各 QA 的 00_assets 中填写：
+
+```bash
+export SA_CORPUS_SOURCE=wiki18_100w
+export SA_CORPUS_PATH=/绝对路径/wiki18_100w.zip
+export SA_CORPUS_REVISION=''
+export SA_VERSION=wiki18_v1
+```
+
+随后按 download-data→download-corpus→prepare→index 运行，download-corpus 只校验并登记该本地 ZIP，不再传输语料。全部 QA 可引用同一个 ZIP；各 benchmark 索引仍按各自身份构建。此本地导入只接受代码固定 commit 对应的完整文件，不接受重打包 ZIP。已存在的资源 manifest 指向其他路径时，使用新 VERSION 并同步后续选题/采集/训练/测试目录。
+
+加速取决于服务端限流、集群出口与网络条件，不承诺固定倍率。aria2/curl 不需要 GPU，也不经过 hf-xet；原有 00_assets 的默认 Hub 下载方式仍保留。原始 NQ 的 294 个分片不使用此专用入口。
 
 ### 选题与关联保护
 
