@@ -13,6 +13,24 @@ def verify(filename):
     return verify_file(filename, SHA256, SIZE)
 
 
+def fetch(*, endpoint, engine='auto', connections=8, attempts=5, output_dir=None):
+    """Main QA and standalone entry share the exact same persistent partial/cache."""
+    from search_comp.experiments.runtime import ROOT
+    from huggingface_hub import try_to_load_from_cache
+    cached = try_to_load_from_cache(REPO, CORPUS_FILE, repo_type='dataset', revision=REVISION)
+    if isinstance(cached, str):
+        result = verify(Path(cached))
+        print(f'[download] reused verified Hub cache: {result}', flush=True)
+        return result
+    if engine in {'hub', 'xet', 'hf-transfer'}:
+        from .downloads import hub_file
+        return verify(Path(hub_file(REPO, CORPUS_FILE, repo_type='dataset', revision=REVISION, endpoint=endpoint)))
+    output = Path(output_dir) if output_dir else ROOT / 'artifacts/cache/qa-evidence/wiki18_100w_bcafb8dd'
+    url = f'{endpoint.rstrip("/")}/datasets/{REPO}/resolve/{REVISION}/{CORPUS_FILE}'
+    return download(url, output / 'wiki18_100w.zip', sha256=SHA256, size=SIZE,
+                    engine=engine, connections=connections, attempts=attempts)
+
+
 def download_wiki18(*, output_dir, engine, connections, attempts, endpoint, environment):
     from search_comp.experiments.runtime import configure, job, path, stamp
     configure(environment)
@@ -20,18 +38,10 @@ def download_wiki18(*, output_dir, engine, connections, attempts, endpoint, envi
     if parts.scheme != 'https' or not parts.netloc or parts.username or parts.query or parts.fragment or parts.path not in {'', '/'}:
         raise ValueError('ENDPOINT must be an HTTPS origin, e.g. https://huggingface.co')
     output = path(output_dir)
-    url = f'{endpoint.rstrip("/")}/datasets/{REPO}/resolve/{REVISION}/{CORPUS_FILE}'
     with job(output / 'jobs' / stamp('download'), 'download_wiki18',
              dict(output_dir=str(output), engine=engine, connections=connections, attempts=attempts,
                   endpoint=endpoint, repo=REPO, revision=REVISION, sha256=SHA256, size=SIZE)):
-        # A finished Hub cache is useful; an unfinished Xet file must not be reused as a prefix.
-        from huggingface_hub import try_to_load_from_cache
-        cached = try_to_load_from_cache(REPO, CORPUS_FILE, repo_type='dataset', revision=REVISION)
-        if isinstance(cached, str):
-            result = verify(Path(cached))
-            print(f'[download] reused verified Hub cache: {result}', flush=True)
-        else:
-            result = download(url, output / 'wiki18_100w.zip', sha256=SHA256, size=SIZE,
-                              engine=engine, connections=connections, attempts=attempts)
+        result = fetch(endpoint=endpoint, engine=engine, connections=connections,
+                       attempts=attempts, output_dir=output)
     print(f'CORPUS_SOURCE=wiki18_100w\nCORPUS_PATH={result}', flush=True)
     return result

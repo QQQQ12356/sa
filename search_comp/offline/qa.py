@@ -38,7 +38,8 @@ def question(raw, dataset, split):
 
 def download(root, dataset, role, revision=None, *, corpus_source='official',
              corpus_revision=None, corpus_path=None, with_associations=False):
-    from huggingface_hub import HfApi, hf_hub_download
+    from huggingface_hub import HfApi
+    from search_comp.offline.downloads import hub_file as hf_hub_download
     if dataset not in DATASETS or role not in {'data', 'corpus'}:
         raise ValueError('unknown QA dataset/download role')
     if corpus_source not in {'official', 'wiki18_100w'}:
@@ -95,9 +96,16 @@ def download(root, dataset, role, revision=None, *, corpus_source='official',
     names = ([f'{dataset}/{split}.jsonl' for split in DATASETS[dataset]]
              if role == 'data' else [CORPUS_FILE])
     files = {}
+    from .downloads import settings
+    transport = settings()
     for name in names:
         # Reuse the same immutable cached corpus for all datasets.
-        filename = Path(hf_hub_download(REPO, name, repo_type='dataset', revision=commit))
+        if role == 'corpus' and commit == REVISION and transport['engine'] in {'auto', 'aria2', 'curl'}:
+            from .wiki18 import fetch
+            filename = fetch(endpoint=transport['endpoint'], engine=transport['engine'],
+                             connections=transport['connections'], attempts=transport['attempts'])
+        else:
+            filename = Path(hf_hub_download(REPO, name, repo_type='dataset', revision=commit))
         if role == 'data':
             target = raw / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -324,7 +332,8 @@ def verify_environment_index(root, dataset, title_weight=None):
 
 
 def download_index(root, dataset, repo, revision=None, title_weight=None):
-    from huggingface_hub import HfApi, hf_hub_download
+    from huggingface_hub import HfApi
+    from search_comp.offline.downloads import hub_file as hf_hub_download
     if not repo:
         raise ValueError('INDEX_REPO required; no default compatible SQLite index. Use PHASE=index.')
     root = Path(root)

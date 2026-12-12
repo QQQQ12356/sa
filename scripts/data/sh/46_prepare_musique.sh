@@ -27,4 +27,6 @@ export SA_INDEX_REVISION=''
 # 内部入口身份，无需修改。
 export SA_ENTRY=data/46_prepare_musique
 export SA_LAUNCHER="$SCRIPT_DIR/46_prepare_musique.sh"
+# 统一加速/续传参数：scripts/lib/download.sh；可在运行前 export 覆盖。
+source "$PROJECT_ROOT/scripts/lib/download.sh"
 exec "$PYTHON_BIN" "$PROJECT_ROOT/scripts/data/py/46_prepare_musique.py"

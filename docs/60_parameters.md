@@ -264,7 +264,7 @@ Plain 位于 TRAINING.loss_segments，Beacon 位于 BEACON.loss_segments。默�
 
 | 脚本 | 变量 | 作用 |
 |---|---|---|
-| 02_download_wiki18.py | OUTPUT_DIR / ENGINE / CONNECTIONS / ATTEMPTS / ENDPOINT | 固定共享 wiki ZIP 的持久缓存、aria2/curl 选择、连接数、失败尝试和 HTTPS 来源；续传与导入见 [下载说明](20_data.md#download-resume)。 |
+| 02_download_wiki18.py | OUTPUT_DIR / DOWNLOAD_ENGINE / DOWNLOAD_CONNECTIONS / DOWNLOAD_ATTEMPTS / DOWNLOAD_ENDPOINT | 固定共享 wiki ZIP 的持久缓存、aria2/curl 选择、连接数、失败尝试和 HTTPS 来源；续传与导入见 [下载说明](20_data.md#download-resume)。 |
 | 00_setup_environment.py | ENVIRONMENT_DIR / TORCH_SPEC / TORCH_INDEX / PIP_INDEX / HF_ENDPOINT | 环境位置、PyTorch wheel、包源与 Hub 源；见 10 环境文档。 |
 | 00_setup_environment.py | INSTALL_DEEPSPEED / DEEPSPEED_SPEC | 是否安装 DeepSpeed，以及待验证的版本约束。 |
 | 87_collection_queue.py | COLLECTION_DIR / CANDIDATE_ORDER / RETRY_FAILED / APPLY_MIGRATION / TARGET_COUNT | 已有采集库的队列预览与迁移；默认只在内存副本处理，不调用 API，完整参数见 [采集调度](20_data.md#scheduling)。 |
@@ -274,6 +274,21 @@ Plain 位于 TRAINING.loss_segments，Beacon 位于 BEACON.loss_segments。默�
 | 81_prediction_report.py | METHOD / BENCHMARK / EVALUATION_DIR / SCORE_DIR / TITLE | 匹配测试记录并生成 HTML；SCORE_DIR 留空自动选择最新完成且预测指纹一致的 Judge 评分，或指定评分根目录。 |
 | 90_validate.py | RUN_UNIT_TESTS / TEST_PATTERNS | 是否运行无模型标准库测试，以及测试文件模式。 |
 | 91_test_algorithms.py | TEST_PATH / VERBOSE / TOKENIZER_PATH | Linux 算法回归范围、输出详细程度和可选本地 tokenizer；未缓存的 tokenizer 兼容测试会明确跳过。 |
+
+### 所有下载入口的公共参数
+
+下载模式与限制统一见 [20 下载配置](20_data.md#download-transport)。参数在 `scripts/lib/download.sh` 维护，也可在运行 SH 前 export；不改变各数据集 VERSION/PHASE 的类型定义。
+
+| 参数 | 含义 |
+|---|---|
+| SA_DOWNLOAD_ENGINE | auto（SH默认）/aria2/curl/hub/xet/hf-transfer，选择 Hub 文件下载路径；旧 hf_transfer 需独立 Hub 0.x 环境 |
+| SA_DOWNLOAD_HTTP_ENGINE | auto/aria2/curl，官方非 Hub URL 的下载路径 |
+| SA_DOWNLOAD_ENDPOINT | HTTPS Hub/Mirror origin，非空时覆盖 HF_ENDPOINT |
+| SA_DOWNLOAD_CONNECTIONS | 1..16，aria2 单文件连接数，默认 8 |
+| SA_DOWNLOAD_WORKERS | 1..32，外部模式的文件并发，默认 2；NQ 分片与模型/索引快照使用 |
+| SA_DOWNLOAD_ATTEMPTS | 1..100，外部 HTTP 失败尝试次数，默认 5 |
+| SA_DOWNLOAD_CACHE | 外部 Hub 文件持久缓存根目录，默认 artifacts/cache/downloads；共享 wiki 仍复用原 02 的专用缓存目录 |
+| HF_XET_HIGH_PERFORMANCE | 0/1，默认 0，只对原生 Xet 下载相关；不是续传或镜像开关 |
 
 ## 11. QA 资源与选题
 

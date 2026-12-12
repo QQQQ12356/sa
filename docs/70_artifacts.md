@@ -32,13 +32,15 @@ QA prepared 包含 train.jsonl、protected.jsonl、questions.jsonl（独立评�
 | 文件 | 检查内容 |
 |---|---|
 | job.json | operation、status、配置、代码摘要；失败状态不改成 complete |
-| source_launcher.sh / source_script.py | 当次真实参数和执行器快照，不以当前编辑文件代替历史配置 |
+| source_launcher.sh / source_script.py / source_download.sh | 当次真实参数和执行器快照，不以当前编辑文件代替历史配置 |
 | train.yaml / experiment.json | 训练最终设置、数据来源/指纹及方法；plan 不能当 train |
 | manifest.json | 文件哈希、协议、tokenizer、计数；QA 含 isolation，mixed 含父版本指纹 |
 | console.log | 标准输出/错误及心跳；有心跳不保证底层计算未阻塞 |
 | evaluation.json / results/manifest.json | 实际模型、所选题 ID/顺序、语料与生成设置、预测 SHA256 |
 | predictions.jsonl | 逐题 status、实际工具轨迹、final_response、耗时和预算统计 |
 | scores/<RUN>/results/summary.metrics.json | 完成状态、指标与分母；逐题在 per_question.json/judge.jsonl |
+
+下载入口的 job.json 另有 download 配置，保存实际模式、endpoint、文件/连接并发和持久缓存位置。外部 Hub 的部分文件与 receipt 位于 artifacts/cache/downloads，不混入 raw/model 输入；共享 wiki 复用原专用目录。源 .part/.aria2/.download.json 需一同保留。
 
 教师目录中的 collection.json/identity_history.json 保存当前身份及 revision；state.sqlite 保存题目、尝试、失败计数和判分去重。api_messages/api_responses/tool_executions 保存原始教师历史，messages 是学生轨迹。judgments/<RUN>的 scored/verified 和 manifest 共同构成 SFT 输入证据。
 

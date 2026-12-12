@@ -52,7 +52,7 @@ def parse_exclusions(filename, source):
 
 def download_exclusions(root):
     """Use a byte-pinned mirror of the official release file, not a live list."""
-    from huggingface_hub import hf_hub_download
+    from search_comp.offline.downloads import hub_file as hf_hub_download
     from search_comp.offline.assets import digest, dump
     raw = Path(root) / 'raw'
     raw.mkdir(parents=True, exist_ok=True)

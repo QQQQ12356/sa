@@ -38,7 +38,7 @@ scripts/{plain,beacon}/<dataset>/sh/00_train.sh
 scripts/{plain,beacon,baseline}/<dataset>/sh/01_evaluate.sh
 ```
 
-编辑 SH 后执行同名脚本；00_assets 按数据集文档逐次修改 PHASE。四套 QA 默认 official_v1，各自官方语料/证据优先；共享 wiki18_100w 可选。MuSiQue 默认 official_v2，NQ+MuSiQue 的单跳关联保护随 SFT 冻结；新 PROFILE 与旧产物分开。旧编号脚本保留，对照关系写在所属数据集文件。
+下载入口统一支持[镜像、加速与断点续传](docs/20_data.md#download-transport)。编辑 SH 后执行同名脚本；00_assets 按数据集文档逐次修改 PHASE。四套 QA 默认 official_v1，各自官方语料/证据优先；共享 wiki18_100w 可选。MuSiQue 默认 official_v2，NQ+MuSiQue 的单跳关联保护随 SFT 冻结；新 PROFILE 与旧产物分开。旧编号脚本保留，对照关系写在所属数据集文件。
 
 预处理 tokenizer 与训练模型身份必须一致；独立 dev/test 不进入教师训练；三方法对照固定题集、提示词、检索与预算。新 QA 报告 answer-only EM/F1，旧 HotpotQA 官方支持事实分数和 BrowseComp-Plus 裁判分数分别报告。
 

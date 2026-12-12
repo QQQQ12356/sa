@@ -177,3 +177,6 @@ HF_ENDPOINT 只影响 Hub 请求，不会改写 Stanford/UW/Dropbox 的官方 UR
 
 
 共享 wiki 的独立续传入口可选使用 `aria2c`（多连接）或 `curl`（单连接），无需变更 PyTorch/Hugging Face 依赖；若缺 aria2，可在当前 Conda 环境执行 `conda install -c conda-forge aria2`。配置与锁/续传文件说明见[共享 wiki 下载](20_data.md#download-resume)。
+
+
+所有项目资源下载入口可统一选择镜像、aria2/curl、原生 Hub/Xet 或旧 hf_transfer 下载环境，配置见[20 统一下载](20_data.md#download-transport)。默认外部 auto 不要求变更训练依赖；原生 xet 要求当前解释器已安装 hf-xet。下载器模式/环境只控制文件传输，训练与模型服务继续使用各自原有环境。

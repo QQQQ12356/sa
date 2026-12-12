@@ -36,4 +36,6 @@ export SA_CORPUS_CHUNK_WORDS=1024
 
 export SA_ENTRY=data/nq/00_assets
 export SA_LAUNCHER="$SCRIPT_DIR/00_assets.sh"
+# 统一加速/续传参数：scripts/lib/download.sh；可在运行前 export 覆盖。
+source "$PROJECT_ROOT/scripts/lib/download.sh"
 exec "$PYTHON_BIN" "$PROJECT_ROOT/scripts/data/nq/py/00_assets.py"

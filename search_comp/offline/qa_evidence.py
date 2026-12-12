@@ -51,7 +51,8 @@ def download(root, dataset, revision=None, local_path=None):
         return dict(kind='local-official-format', dataset=dataset, local_path=str(filename),
                     canonical=False, scope=SCOPES[dataset] + ' (explicit local import)', files=files)
     if dataset == 'nq':
-        from huggingface_hub import HfApi, hf_hub_download
+        from huggingface_hub import HfApi
+        from search_comp.offline.downloads import hub_files
         api = HfApi()
         commit = api.dataset_info(NQ_REPO, revision=revision or NQ_REVISION).sha
         names = sorted(n for n in api.list_repo_files(NQ_REPO, repo_type='dataset', revision=commit)
@@ -59,8 +60,8 @@ def download(root, dataset, revision=None, local_path=None):
         if not any(n.startswith('default/train-') for n in names) or not any(n.startswith('default/validation-') for n in names):
             raise ValueError('official NQ snapshot requires train and validation document shards')
         files = {}
-        for name in names:
-            filename = Path(hf_hub_download(NQ_REPO, name, repo_type='dataset', revision=commit))
+        for name, downloaded in hub_files(NQ_REPO, names, repo_type='dataset', revision=commit):
+            filename = Path(downloaded)
             files[name] = dict(path=str(filename.resolve()), sha256=digest(filename))
         return dict(kind='hf-official', repo=NQ_REPO, revision=commit, dataset=dataset,
                     canonical=False, scope=SCOPES[dataset], files=files)

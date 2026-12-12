@@ -38,6 +38,9 @@ def dump(path, data):
 
 def download_file(url, path, md5=None):
     path = Path(path)
+    if 'SA_DOWNLOAD_ENGINE' in os.environ and not path.exists():
+        from .downloads import url_file
+        return url_file(url, path, md5)
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_name(path.name + ".part")
@@ -93,7 +96,8 @@ def install_official(root, benchmark):
 
 
 def download_browsecomp_plus(root, records, query_revision, corpus_revision, index_revision):
-    from huggingface_hub import HfApi, snapshot_download
+    from huggingface_hub import HfApi
+    from search_comp.offline.downloads import snapshot as snapshot_download
 
     api = HfApi()
     snapshots = (
@@ -159,7 +163,8 @@ def download_assets(benchmark, root, corpus_revision=None, official_only=False, 
             # The historical CMU host can be unavailable. Use the same publisher's
             # fullwiki validation split, never an unofficial corpus or the test split.
             print(f"[download] dev host unavailable ({type(error).__name__}); trying hotpotqa/hotpot_qa fullwiki validation", flush=True)
-            from huggingface_hub import HfApi, snapshot_download
+            from huggingface_hub import HfApi
+            from search_comp.offline.downloads import snapshot as snapshot_download
             from .data import records as local_records
             revision = records.get("dev_hf_revision") or HfApi().dataset_info("hotpotqa/hotpot_qa").sha
             raw = root / "raw/dev-hf"

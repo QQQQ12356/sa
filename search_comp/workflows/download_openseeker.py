@@ -28,7 +28,8 @@ def run(args):
     from search_comp.experiments.validation import ConfigError
     p = ConfigError()
     os.environ['HF_ENDPOINT'] = args.endpoint
-    from huggingface_hub import HfApi, snapshot_download
+    from huggingface_hub import HfApi
+    from search_comp.offline.downloads import snapshot as snapshot_download
     repos = dict(polar='PolarSeeker/OpenSeeker-v1-Data', zephyr='Zephyr271828/openseeker_v1_sft',
                  research='AmanPriyanshu/tool-reasoning-sft-RESEARCH-OpenSeeker-v1-Data')
     repos[SOURCE] = REPO

@@ -49,7 +49,8 @@ def prepare_questions(*, phase, profile, benchmark_dir, data, revision, coverage
     if phase == 'download':
         if data:
             raise ValueError('DATA is only used in prepare; download uses the pinned HF train split')
-        from huggingface_hub import HfApi, snapshot_download
+        from huggingface_hub import HfApi
+        from search_comp.offline.downloads import snapshot as snapshot_download
         raw_dir.mkdir(parents=True, exist_ok=True)
         identity_file = raw_dir / 'download_manifest.json'
         previous = read_json(identity_file) if identity_file.exists() else None

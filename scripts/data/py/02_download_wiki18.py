@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-SCHEMA = {name: {'env': 'SA_' + name, 'type': kind} for name, kind in {
+SCHEMA = {name: {'env': 'SA_' + (name if name == 'OUTPUT_DIR' else 'DOWNLOAD_' + name), 'type': kind} for name, kind in {
     'OUTPUT_DIR': 'str', 'ENGINE': 'str', 'CONNECTIONS': 'int',
     'ATTEMPTS': 'int', 'ENDPOINT': 'str'}.items()}
 SCHEMA['ENVIRONMENT__HF_HUB_OFFLINE'] = {'env': 'HF_HUB_OFFLINE', 'type': 'str'}

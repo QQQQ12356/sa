@@ -6,6 +6,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import urllib.request
 
@@ -56,8 +57,12 @@ def prepare_browsecomp(output, source=None):
     if source:
         payload = Path(source).read_bytes()
     else:
-        with urllib.request.urlopen(BROWSECOMP_URL, timeout=120) as response:
-            payload = response.read()
+        if 'SA_DOWNLOAD_ENGINE' in os.environ:
+            from search_comp.offline.assets import download_file
+            payload = download_file(BROWSECOMP_URL, output.parent / 'raw/browsecomp.csv').read_bytes()
+        else:
+            with urllib.request.urlopen(BROWSECOMP_URL, timeout=120) as response:
+                payload = response.read()
     reader = csv.DictReader(io.StringIO(payload.decode("utf-8-sig")))
     if not {"problem", "answer", "canary"}.issubset(reader.fieldnames or []):
         raise ValueError("expected encrypted BrowseComp CSV columns: problem, answer, canary")

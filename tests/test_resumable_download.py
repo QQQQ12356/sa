@@ -24,6 +24,11 @@ def server(body):
     state = dict(interrupt=True, ranges=[], ignore_range=False)
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args): pass
+        def do_HEAD(self):
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('ETag', state.get('etag', '"fixed-resource"'))
+            self.end_headers()
         def do_GET(self):
             value = self.headers.get('Range')
             state['ranges'].append(value)
@@ -176,3 +181,22 @@ def test_launcher_defaults_and_completed_hub_cache_reuse(tmp_path, monkeypatch):
     assert wiki18.download_wiki18(**settings) == cache
     with pytest.raises(ValueError, match='HTTPS origin'):
         wiki18.download_wiki18(**dict(settings, endpoint='https://user:secret@host'))
+
+
+def test_main_qa_reuses_standalone_wiki_cache(environment, tmp_path, monkeypatch):
+    from search_comp.experiments import runtime
+    dataset, root = environment
+    old = qa.verify_download(root, dataset, 'corpus')
+    original = Path(old['files'][CORPUS_FILE]['path'])
+    monkeypatch.setattr(wiki18, 'SIZE', original.stat().st_size)
+    monkeypatch.setattr(wiki18, 'SHA256', old['files'][CORPUS_FILE]['sha256'])
+    monkeypatch.setattr(runtime, 'ROOT', tmp_path)
+    cached = tmp_path / 'artifacts/cache/qa-evidence/wiki18_100w_bcafb8dd/wiki18_100w.zip'
+    cached.parent.mkdir(parents=True)
+    shutil.copyfile(original, cached)
+    monkeypatch.setattr(sys.modules['huggingface_hub'], 'try_to_load_from_cache', lambda *a, **kw: None, raising=False)
+    monkeypatch.setenv('SA_DOWNLOAD_ENGINE', 'auto')
+    (root / 'raw/corpus.manifest.json').unlink()
+    result = qa.download(root, dataset, 'corpus', corpus_source='wiki18_100w')
+    assert result['files'][CORPUS_FILE]['path'] == str(cached.resolve())
+    assert result['files'][CORPUS_FILE]['sha256'] == old['files'][CORPUS_FILE]['sha256']

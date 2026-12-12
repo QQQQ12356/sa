@@ -11,7 +11,7 @@ PROJECT_ROOT=$(cd -- "$SCRIPT_DIR/../../.." && pwd)
 cd -- "$PROJECT_ROOT"
 
 # Hub 地址，可改用可访问的镜像。
-export HF_ENDPOINT=https://huggingface.co
+export HF_ENDPOINT="${HF_ENDPOINT:-https://huggingface.co}"
 # download 使用 0。prepare 使用本地文件，可设为 1。
 export HF_HUB_OFFLINE=0
 # 仅自行编码需要 GPU。选择物理 GPU 编号。
@@ -44,4 +44,6 @@ export SA_DOC_MAX_LENGTH=4096
 
 export SA_ENTRY=data/33_prepare_browsecomp_plus_dense
 export SA_LAUNCHER="$SCRIPT_DIR/33_prepare_browsecomp_plus_dense.sh"
+# 统一加速/续传参数：scripts/lib/download.sh；可在运行前 export 覆盖。
+source "$PROJECT_ROOT/scripts/lib/download.sh"
 exec "$PYTHON_BIN" "$PROJECT_ROOT/scripts/data/py/33_prepare_browsecomp_plus_dense.py"

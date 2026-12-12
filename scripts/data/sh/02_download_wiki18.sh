@@ -11,15 +11,16 @@ cd -- "$PROJECT_ROOT"
 export HF_HUB_OFFLINE=0
 # 持久缓存目录；断点续传必须沿用同一路径，不放临时作业目录。
 export SA_OUTPUT_DIR=artifacts/cache/qa-evidence/wiki18_100w_bcafb8dd
-# auto 优先 aria2c（并发），否则 curl（单连接）；未完成时沿用原引擎。
-export SA_ENGINE=auto
+# 公共下载模式：auto 优先 aria2c，否则 curl；也可选择 hub/xet/hf-transfer。
+export SA_DOWNLOAD_ENGINE="${SA_DOWNLOAD_ENGINE:-auto}"
 # aria2 单文件连接/分段数，1..16；curl 忽略。先用 8，限流时降低。
-export SA_CONNECTIONS=8
+export SA_DOWNLOAD_CONNECTIONS="${SA_DOWNLOAD_CONNECTIONS:-8}"
 # 网络失败尝试次数；退出后重跑同一脚本可继续，保留全部续传文件。
-export SA_ATTEMPTS=5
+export SA_DOWNLOAD_ATTEMPTS="${SA_DOWNLOAD_ATTEMPTS:-5}"
 # 官方站；可改为可访问的 HTTPS 镜像源，内容必须匹配固定 SHA256。
-export SA_ENDPOINT=https://huggingface.co
+export SA_DOWNLOAD_ENDPOINT="${SA_DOWNLOAD_ENDPOINT:-https://huggingface.co}"
 
 export SA_ENTRY=data/02_download_wiki18
 export SA_LAUNCHER="$SCRIPT_DIR/02_download_wiki18.sh"
+source "$PROJECT_ROOT/scripts/lib/download.sh"
 exec "$PYTHON_BIN" "$PROJECT_ROOT/scripts/data/py/02_download_wiki18.py"

@@ -9,6 +9,68 @@
 - VERSION 标识题库/语料/索引环境；PROFILE 标识选题、采集或 prepared 数据版本；RUN_NAME 标识一次训练/测试/报告。改变输入、tokenizer、筛选或语料时建新版本，不覆盖旧产物。
 - 下载使用 HF_HUB_OFFLINE=0；本地处理使用 1。它不关闭显式教师 API。凭据从外部环境提供，避免写入会被归档的 SH。
 
+<a id="download-transport"></a>
+
+### 统一下载加速与续传
+
+现有下载入口已接入 `scripts/lib/download.sh`：五套 QA 的 00_assets、模型 01、轨迹 10/11/12、基准 30/31/32、向量索引 33，以及旧 HotpotQA 42、MuSiQue 46。无需另起下载任务或手工搬移到 Hub 内部缓存。独立 02_download_wiki18 也使用公共下载参数，与主 QA 的共享 wiki 下载复用同一默认目录和 HTTP 续传状态。
+
+```bash
+# Linux 项目根目录；已有 aria2c 可跳过安装，缺少时 auto 会使用 curl。
+conda install -c conda-forge aria2
+export SA_DOWNLOAD_ENGINE=auto
+export SA_DOWNLOAD_ENDPOINT=https://hf-mirror.com
+export SA_DOWNLOAD_CONNECTIONS=8
+export SA_DOWNLOAD_WORKERS=2
+export SA_DOWNLOAD_ATTEMPTS=5
+# 先在 SH 中设置 PHASE=download-data、download-corpus 或 download-index。
+bash scripts/data/nq/sh/00_assets.sh
+```
+
+这些变量可以在调用前 export，也可统一编辑 scripts/lib/download.sh 的默认值；仍在 SH 内编辑 VERSION、PHASE、CORPUS_SOURCE、模型/索引来源等业务参数。DOWNLOAD_ENDPOINT 非空时覆盖各脚本的 HF_ENDPOINT，留空沿用后者。镜像仅改变 Hub 入口，不改 Stanford/UW/Dropbox 等官方 URL，也不保证 Xet 的 CAS/CDN 链路都走镜像。
+
+| 变量 | 默认 / 作用 |
+|---|---|
+| SA_DOWNLOAD_ENGINE | SH 默认 auto：公共 Hub 文件使用 aria2c，缺少时用 curl；还支持 aria2、curl、hub、xet、hf-transfer |
+| SA_DOWNLOAD_HTTP_ENGINE | auto：官方非 Hub URL 使用 aria2/curl；其值独立于 Hub/xet/hf-transfer 模式 |
+| SA_DOWNLOAD_ENDPOINT | 空：继承 HF_ENDPOINT；可显式设 https://huggingface.co 或 https://hf-mirror.com |
+| SA_DOWNLOAD_CONNECTIONS | 8，1..16，aria2 的单文件连接/分段数；curl 忽略 |
+| SA_DOWNLOAD_WORKERS | 2，1..32，外部模式中快照与 NQ 分片的文件并发；总连接量约为 workers×connections |
+| SA_DOWNLOAD_ATTEMPTS | 5，1..100，aria2/curl 失败尝试数；原生 Hub/Xet 使用 SDK 自身的重试机制 |
+| SA_DOWNLOAD_CACHE | 未设时为 artifacts/cache/downloads，外部 Hub 文件按仓库类型/仓库/commit/文件路径缓存；相对路径以项目根为准 |
+| HF_XET_HIGH_PERFORMANCE | 0，只有原生 Hub 选择 Xet 或 engine=xet 时相关；1 显式开启高性能模式，不影响 aria2/curl |
+
+**auto/aria2/curl 模式**：先解析固定 commit 和文件元数据，LFS 文件按上游 SHA256 验证，小型 Git 文件按 Git blob SHA1（包含 blob header）验证；已完成 Hub 缓存可校验复用。未完成 Hub/Xet 文件不当作 HTTP 前缀。外部缓存保存 .part/.aria2/.download.json，模型/语料目标目录仅复制校验完成的文件，避免续传文件被预处理或 fingerprint 当作输入。文件失败后重跑原入口可继续，完成的其他 NQ 分片无需重下。快照 allow/ignore patterns 仍生效，不会扩大下载范围。
+
+外部引擎当前用于公共仓库；需要 gated/private token、额外请求头或特殊 Hub 参数时使用 engine=hub/xet。哈希或 commit 缺失时直接报错，不降级为无验证下载。切换 auto 的具体引擎时，未完成文件仍沿用原 aria2/curl 引擎；显式切换会拒绝，防止混用分段位图和连续前缀。锁与续传状态的保留规则见[共享 wiki 下载](#download-resume)。
+
+**原生 Hub/Xet 模式**：engine=hub 保留 SDK 默认选择和标准 Hub 缓存；engine=xet 显式启用 Xet并检查已安装 hf-xet。支持模型、问题/语料分片及索引下载，但不承诺中断后跨进程从原进度恢复。高性能模式需在启动 Python 前设置：
+
+```bash
+export SA_DOWNLOAD_ENGINE=xet
+export HF_XET_HIGH_PERFORMANCE=1
+bash scripts/data/nq/sh/00_assets.sh
+```
+
+高性能模式不是 CAS 错误修复开关。hf_xet 1.7.0 以前，官方建议至少 64 GB RAM；更新版本按可用内存/容器额度调整缓冲。项目不自动升级训练依赖，先用 `python -m pip show huggingface-hub hf-xet` 核对版本。旧的 HF_XET_NUM_CONCURRENT_RANGE_GETS、HF_XET_CHUNK_CACHE_SIZE_BYTES 等变量不作为统一调参入口，避免不同 hf_xet 版本的无效配置。参考 [Xet 官方设置](https://huggingface.co/docs/hub/xet/using-xet-storage#environment-variables)。
+
+**hf_transfer 旧版模式**：Hub 1.x 已移除集成，当前项目直接选择 hf-transfer 会清楚报错。可用独立轻量环境执行下载阶段，不降低训练环境的 Hub 版本：
+
+```bash
+python -m venv .venv-download-legacy
+.venv-download-legacy/bin/python -m pip install 'huggingface_hub[hf_transfer]==0.34.4'
+SA_DOWNLOAD_ENGINE=hf-transfer \
+SA_DOWNLOAD_ENDPOINT=https://hf-mirror.com \
+PYTHON_BIN="$PWD/.venv-download-legacy/bin/python" \
+bash scripts/data/nq/sh/00_assets.sh
+```
+
+共享下载器不会自动安装或降级环境。公共层会在 Python 导入前设置 HF_HUB_ENABLE_HF_TRANSFER=1 和 HF_HUB_DISABLE_XET=1；该模式不提供可靠的中断续传，不支持代理。此环境只用于 download 阶段，prepare/index/训练回到项目环境。使用模型入口 01 时设置相同三个变量即可。参考 [Hub 迁移说明](https://huggingface.co/docs/huggingface_hub/v1.0.0.rc7/concepts/migration#hftransfer)。
+
+官方 URL 的 aria2/curl 下载：HotpotQA 额外核验官方 MD5；其他没有发布方哈希的资源按 HEAD/Range 获取 size、ETag/Last-Modified，续传时检查身份并发送 If-Range，完成后记录本地 SHA256。这里的本地 SHA256是首次下载指纹，不冒称发布方校验值。发布方没有校验值也没有稳定 HTTP validator 时，不安全地续传会被拒绝。改变远端验证信息会报错并保留部分文件，先核对来源后选择新目录。已有旧 URL 完整缓存仍按原资源 manifest 复用。
+
+job.json 记录解析后的下载模式、镜像、并发、缓存和高性能开关，source_download.sh 归档公共配置；原资源来源、commit、语料和索引哈希保持各自的校验契约。该设置不会扩大题目划分或关闭关联题排除，也不适用于在线教师 API、评测网页访问或系统软件包安装。
+
 ## 2. 模型与原始数据
 
 编辑并运行 `scripts/data/sh/01_download_model.sh`，填写 REPO_ID、REVISION、MODEL_NAME。程序固定实际 commit，输出 `artifacts/models/<name>/<commit>/` 和文件指纹；已有本地模型可直接使用。后续 MODELS 与 MODEL_PATH 使用完全相同的本地 tokenizer 路径。裁判模型另建快照。
@@ -38,7 +100,7 @@ QA 从原始问答收集教师轨迹；OpenSeeker/Research/上游 BrowseComp-Plu
 | 本地索引 | index | 为本版本构建 SQLite FTS5 BM25 |
 | 索引导入 | download-index | 替代本地构建，显式填写 INDEX_REPO/INDEX_REVISION |
 
-编辑 SH 后逐次运行，同一资源环境沿用同一 VERSION。00_assets 下载阶段使用网络；已缓存的本地预处理/建索引可离线。官方 URL 归档缓存在 `artifacts/cache/qa-evidence/`，NQ 与共享 wiki 使用 Hub 缓存；各 benchmark 独立生成 prepared/索引。清单记录上游地址/commit、本地路径和每个原文件 SHA256；HotpotQA 额外校验官方 MD5。首次记录的文件被修改后会拒绝复用。
+编辑 SH 后逐次运行，同一资源环境沿用同一 VERSION。00_assets 下载阶段使用网络；已缓存的本地预处理/建索引可离线。官方 URL 归档缓存在 `artifacts/cache/qa-evidence/`；NQ 等 Hub 文件按下载模式使用 Hub 或统一外部缓存，共享 wiki 的外部模式复用专用目录；各 benchmark 独立生成 prepared/索引。清单记录上游地址/commit、本地路径和每个原文件 SHA256；HotpotQA 额外校验官方 MD5。首次记录的文件被修改后会拒绝复用。
 
 `CORPUS_CHUNK_WORDS=1024` 对官方长文按空白分词固定切段，0 保留全文。短文保持原文档 ID，长文 ID 追加切段大小/序号；切分不读取问题、答案或支持标签。`get_document` 返回索引中该段完整正文。`CORPUS_LIMIT=0` 处理全部资源，正数限制**输出段数**，仅供 smoke 并在清单标记子集；不减少下载量。MuSiQue 保持原候选段落，没有这两个参数。
 
@@ -46,7 +108,7 @@ QA 从原始问答收集教师轨迹；OpenSeeker/Research/上游 BrowseComp-Plu
 
 ### 共享 wiki 与本地资源
 
-前四套 QA 保留 `CORPUS_SOURCE=wiki18_100w`：下载固定 FlashRAG 快照中的 `retrieval-corpus/wiki18_100w.zip`。这是所有数据集可共用的上游文件；保持原 100 词 passage 和 ID，忽略官方切分参数，CORPUS_REVISION 留空；CORPUS_PATH 可留空用 Hub 下载，也可填下述独立下载脚本生成的完整 ZIP。各数据集的 prepared 和索引仍单独校验。新实验可用 `VERSION=wiki18_v1`，并同步修改 01–04、训练/评测的目录和 PROFILE。已有 `flashrag_v1` 继续配原索引使用，不在原目录切换语料。
+前四套 QA 保留 `CORPUS_SOURCE=wiki18_100w`：下载固定 FlashRAG 快照中的 `retrieval-corpus/wiki18_100w.zip`。这是所有数据集可共用的上游文件；保持原 100 词 passage 和 ID，忽略官方切分参数，CORPUS_REVISION 留空；CORPUS_PATH 可留空按统一下载模式处理，也可填下述独立下载脚本生成的完整 ZIP。各数据集的 prepared 和索引仍单独校验。新实验可用 `VERSION=wiki18_v1`，并同步修改 01–04、训练/评测的目录和 PROFILE。已有 `flashrag_v1` 继续配原索引使用，不在原目录切换语料。
 
 `CORPUS_SOURCE=official` 时可设 `CORPUS_PATH=/绝对路径/资源` 导入官方格式文件，适合已有下载或网络受限环境。各文件按 SHA256 固定，本地导入始终标记为显式本地资源，不自动声明完整。NQ 支持官方格式 JSONL/JSONL.GZ/Parquet 目录，其他格式见各数据集说明。`CORPUS_REVISION` 仅用于 NQ 官方 Hub 快照，与问答 REVISION 独立；本地导入和其他官方 URL 资源留空。已有目录切换来源、revision 或本地路径须新 VERSION。
 
@@ -66,10 +128,10 @@ bash scripts/data/sh/02_download_wiki18.sh
 | SH 字段 | 默认 / 含义 |
 |---|---|
 | OUTPUT_DIR | artifacts/cache/qa-evidence/wiki18_100w_bcafb8dd；使用持久目录，跨作业保持相同路径 |
-| ENGINE | auto 优先 aria2c，多连接分段；无 aria2c 时用 curl 单连接。aria2/curl 可显式指定 |
-| CONNECTIONS | 8，aria2 的单文件连接数和分段数，范围 1..16；curl 忽略。受限或不稳定网络可降至 2–4 |
-| ATTEMPTS | 5，网络失败尝试上限；重跑仍可使用保存的续传状态 |
-| ENDPOINT | https://huggingface.co；可改为可访问的 HTTPS 镜像 origin，固定 commit/大小/SHA256 不变 |
+| SA_DOWNLOAD_ENGINE | auto 优先 aria2c，多连接分段；无 aria2c 时用 curl 单连接；hub/xet/hf-transfer 走对应原生路径与 SDK 缓存 |
+| SA_DOWNLOAD_CONNECTIONS | 8，aria2 的单文件连接数和分段数，范围 1..16；curl 忽略。受限或不稳定网络可降至 2–4 |
+| SA_DOWNLOAD_ATTEMPTS | 5，外部 HTTP 网络失败尝试上限；重跑仍可使用保存的续传状态 |
+| SA_DOWNLOAD_ENDPOINT | https://huggingface.co；可改为可访问的 HTTPS 镜像 origin，固定 commit/大小/SHA256 不变 |
 
 aria2 并行下载保存 `.part` 与 `.part.aria2` 位图；curl 使用连续 `.part` 文件并通过 Range 接续。两者还保存 `.download.json` 身份与引擎记录，完成后检查大小和 SHA256，再发布最终 ZIP。中断后保留全部续传文件，auto 自动沿用原引擎；不能对未完成文件切换引擎，不能把 Xet 的稀疏/重建文件改名作为 curl 前缀。更换镜像可沿用同一版本文件的续传状态，最终哈希仍必须一致。服务端不支持 Range 时会失败，不会把整个响应错误拼接。
 
@@ -86,7 +148,7 @@ export SA_VERSION=wiki18_v1
 
 随后按 download-data→download-corpus→prepare→index 运行，download-corpus 只校验并登记该本地 ZIP，不再传输语料。全部 QA 可引用同一个 ZIP；各 benchmark 索引仍按各自身份构建。此本地导入只接受代码固定 commit 对应的完整文件，不接受重打包 ZIP。已存在的资源 manifest 指向其他路径时，使用新 VERSION 并同步后续选题/采集/训练/测试目录。
 
-加速取决于服务端限流、集群出口与网络条件，不承诺固定倍率。aria2/curl 不需要 GPU，也不经过 hf-xet；原有 00_assets 的默认 Hub 下载方式仍保留。原始 NQ 的 294 个分片不使用此专用入口。
+加速取决于服务端限流、集群出口与网络条件，不承诺固定倍率。aria2/curl 不需要 GPU，也不经过 hf-xet；00_assets 已通过统一下载配置默认使用 auto；需要 SDK 原生下载时显式设 SA_DOWNLOAD_ENGINE=hub 或 xet。原始 NQ 的 294 个分片不使用此专用入口。
 
 ### 选题与关联保护
 

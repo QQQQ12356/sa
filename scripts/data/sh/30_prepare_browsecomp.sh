@@ -12,7 +12,7 @@ cd -- "$PROJECT_ROOT"
 
 # ===== 可编辑参数：该字段控制 ===== 可编辑参数；约束及推荐值见 docs/60_parameters.md 对应参数表。
 # ENVIRONMENT.HF_ENDPOINT：Hugging Face 来源；可改为 https://hf-mirror.com。
-export HF_ENDPOINT=https://huggingface.co
+export HF_ENDPOINT="${HF_ENDPOINT:-https://huggingface.co}"
 
 # ENVIRONMENT.HF_HUB_OFFLINE：1 只用本地文件/缓存；下载脚本必须为 0
 export HF_HUB_OFFLINE=0
@@ -32,4 +32,6 @@ export SA_CSV=''
 # ===== 内部身份与单次 Python 调用；无需修改 =====
 export SA_ENTRY=data/30_prepare_browsecomp
 export SA_LAUNCHER="$SCRIPT_DIR/30_prepare_browsecomp.sh"
+# 统一加速/续传参数：scripts/lib/download.sh；可在运行前 export 覆盖。
+source "$PROJECT_ROOT/scripts/lib/download.sh"
 exec "$PYTHON_BIN" "$PROJECT_ROOT/scripts/data/py/30_prepare_browsecomp.py"

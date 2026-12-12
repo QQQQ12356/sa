@@ -76,7 +76,8 @@ def question(raw, *, labeled=True):
 
 def download(root, role, revision=None):
     """Download raw splits independently; HF cache reuses overlapping role files."""
-    from huggingface_hub import HfApi, hf_hub_download
+    from huggingface_hub import HfApi
+    from search_comp.offline.downloads import hub_file as hf_hub_download
     root = Path(root)
     raw = root / 'raw'
     raw.mkdir(parents=True, exist_ok=True)
@@ -190,7 +191,8 @@ def download_index(root, repo, revision=None, title_weight=None):
     There is no default upstream SQLite index. Require both the sidecar and the
     embedded metadata to match the prepared corpus before publishing the files.
     """
-    from huggingface_hub import HfApi, hf_hub_download
+    from huggingface_hub import HfApi
+    from search_comp.offline.downloads import hub_file as hf_hub_download
     root = Path(root)
     if not repo:
         raise ValueError('INDEX_REPO is required; no official SQLite index exists. Use PHASE=index to build locally.')

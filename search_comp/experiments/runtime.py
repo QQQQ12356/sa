@@ -63,6 +63,8 @@ def configure(environment):
     os.environ.setdefault("XDG_CACHE_HOME", str(ROOT / "artifacts/cache"))
     os.environ.setdefault("TORCH_HOME", str(ROOT / "artifacts/cache/torch"))
     os.environ.setdefault("WANDB_MODE", "offline")
+    from search_comp.offline.downloads import configure_transport
+    configure_transport()
 
 
 class Tee:
@@ -97,6 +99,14 @@ def job(directory, operation, settings):
                     code_sha256={str(p.relative_to(ROOT)): digest(p) for p in sorted((ROOT / "search_comp").rglob("*.py"))},
                     environment={k: os.environ.get(k) for k in ("HF_ENDPOINT", "HF_HOME", "CUDA_VISIBLE_DEVICES",
                                  "NPROC_PER_NODE", "DISTRIBUTED_BACKEND", "HF_HUB_OFFLINE", "WANDB_MODE")})
+    if 'SA_DOWNLOAD_ENGINE' in os.environ:
+        from search_comp.offline.downloads import settings as download_settings
+        metadata['download'] = dict(download_settings(),
+            cache=os.environ.get('SA_DOWNLOAD_CACHE', str(ROOT / 'artifacts/cache/downloads')),
+            xet_high_performance=os.environ.get('HF_XET_HIGH_PERFORMANCE', '0'))
+        shared = ROOT / 'scripts/lib/download.sh'
+        if shared.exists():
+            shutil.copyfile(shared, directory / 'source_download.sh')
     write_json(directory / "job.json", metadata)
     with (directory / "console.log").open("x", encoding="utf-8") as stream:
         with redirect_stdout(Tee(sys.stdout, stream)), redirect_stderr(Tee(sys.stderr, stream)):

@@ -117,7 +117,8 @@ def select_dataset(*, dataset_name, prepared, profile, tokenizer, min_length, ma
 
 def download_model(*, repo_id, revision, model_name, environment):
     configure(environment)
-    from huggingface_hub import HfApi, snapshot_download
+    from huggingface_hub import HfApi
+    from search_comp.offline.downloads import snapshot as snapshot_download
     # Resolve main once, then fetch an immutable commit into a versioned local directory.
     commit = HfApi(endpoint=environment["HF_ENDPOINT"]).model_info(repo_id, revision=revision).sha
     directory = ROOT / "artifacts/models" / slug(model_name) / commit

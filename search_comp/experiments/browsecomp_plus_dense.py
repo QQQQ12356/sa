@@ -16,7 +16,8 @@ INDEX_REPO = BCP_INDEX_REPO
 
 
 def download_vectors(root, revision, endpoint):
-    from huggingface_hub import HfApi, snapshot_download
+    from huggingface_hub import HfApi
+    from search_comp.offline.downloads import snapshot as snapshot_download
 
     assets = root / "assets.json"
     recorded = read_json(assets).get("index_revision") if assets.is_file() else None
