@@ -196,6 +196,10 @@ BrowseComp-Plus 另有 original、official、openseeker、qwen-native 等入口�
 | MAX_TURNS / MAX_HISTORY_CHARS | assistant 轮数 / 下一请求前的 JSON 历史字符上限，不静默裁历史 |
 | WORKERS / PROGRESS_INTERVAL | 并发题数 / 心跳秒数，二者须为正 |
 
+`official` / `official-read` 的 SQLite FTS5 采集使用每工作线程独立的只读连接，检索与文档读取不再共用工具锁；其他检索后端仍保护共享 ranker，snippet 分词在锁外执行。检索保留原 OR 分词、BM25 权重及同分 rowid 顺序：先只对 `(rowid, score)` 排序并在 SQL 中取 top-k，再读取 top-k 正文，避免对所有候选逐条关联正文表。无需重建现有索引。每题缓存最近 128 条已取得正文，单段 `get_document` 可以复用搜索结果；NQ 邻段读取仍使用索引中的显式窗口，不会把单段缓存当作完整窗口。
+
+原生教师的新轨迹额外保存 `tool_timing` 累计值、`tool_timings` 逐调用值及 `api_seconds`，不加入教师消息或学生训练消息。`lock_wait_seconds` 是工具锁等待；`search_seconds` 是后端检索耗时，SQLite 进一步分为 `sql_rank_seconds`（FTS 评分、排序与同分处理）和 `document_fetch_seconds`（top-k 正文读取）；`document_read_seconds` 是未命中正文缓存的独立文档/邻段读取，缓存命中数见 `document_cache_hits`。这些字段相互包含，不能全部相加。心跳与 `progress.json` 的 `tool_timing` 累加本轮已完成工具批次；正在执行的调用尚未计入，失败调用的最终计时保存在失败轨迹。并发累计秒数可能超过墙钟时间。代码更新后沿用原 PROFILE 续收即可，运行记录自动归档代码 revision；旧轨迹没有这些计时字段。
+
 同 PROFILE 可以调整当前题目范围并复用原轨迹，范围外记录保留但不计目标；模式、system、题库/语料、检索器或索引来源变化要新 PROFILE。代码与生成预算变化按实现允许的范围归档 revision，旧尝试不丢失。不要删除数据库以规避身份校验。
 
 state.sqlite 持久保存尝试与失败计数；同一判分结果不重复记账，裁判未知不计作明确语义答错。旧库迁移先备份，旧计数可能只是可确认历史的下界。`scripts/tools/sh/87_collection_queue.sh` 用 APPLY_MIGRATION=false 在内存副本预览队列，确认后设 true 落库；正常续收也会自动迁移。87 的 TARGET_COUNT=0 读取历史目标，与采集要求正目标不同。

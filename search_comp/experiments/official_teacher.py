@@ -2,6 +2,7 @@
 import copy
 import json
 import re
+import time
 
 from search_comp.data.collected import SOURCE
 from search_comp.data.official_native import (
@@ -30,7 +31,7 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
                   api_messages=history, api_responses=[], api_tools=api_tools(allow_read),
                   api_history_version=API_HISTORY_VERSION, conversion_version=CONVERSION_VERSION,
                   teacher_prompt_version=TEACHER_PROMPT_VERSION,
-                  tool_executions=[])
+                  tool_executions=[], tool_timings=[], api_seconds=0.0)
     from search_comp.data.qa_registry import QA_BENCHMARKS
     if getattr(args, 'benchmark', None) in QA_BENCHMARKS:
         result.update(upstream_dataset=args.benchmark, upstream_split='train',
@@ -56,7 +57,11 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
             if sum(len(json.dumps(m, ensure_ascii=False)) for m in history) > max_history_chars:
                 raise ValueError('history_character_limit')
             report('api', turn=turn)
-            response = teacher(history, remaining)
+            started = time.perf_counter()
+            try:
+                response = teacher(history, remaining)
+            finally:
+                result['api_seconds'] += time.perf_counter() - started
             result['api_responses'].append(copy.deepcopy(response))
             usage.add(response.get('usage'))
             report('response', turn=turn, usage=response.get('usage'))
@@ -80,8 +85,17 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
                 if sum(tools.counts.values()) + len(calls) > tools.max_calls:
                     raise ValueError('tool_budget')
                 report('tools', turn=turn)
+                batch_before = dict(tools.timings) if isinstance(getattr(tools, 'timings', None), dict) else {}
                 for call in calls:
-                    observations = tools.execute([call['function']])
+                    before = dict(tools.timings) if isinstance(getattr(tools, 'timings', None), dict) else {}
+                    started = time.perf_counter()
+                    try:
+                        observations = tools.execute([call['function']])
+                    finally:
+                        after = tools.timings if isinstance(getattr(tools, 'timings', None), dict) else {}
+                        timing = {key: value - before.get(key, 0) for key, value in after.items()}
+                        result['tool_timings'].append(dict(tool_call_id=call['id'],
+                            name=call['function']['name'], elapsed_seconds=time.perf_counter() - started, **timing))
                     if len(observations) != 1:
                         raise ValueError('invalid_official_tool_result')
                     wrapped = observations[0]['content']
@@ -92,7 +106,9 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
                     json.loads(body)
                     result['tool_executions'].append(dict(tool_call_id=call['id'], **call['function'], result=body))
                     history.append(dict(role='tool', tool_call_id=call['id'], content=body))
-                report('tools_done', turn=turn)
+                after = tools.timings if isinstance(getattr(tools, 'timings', None), dict) else {}
+                report('tools_done', turn=turn,
+                       timing={key: value - batch_before.get(key, 0) for key, value in after.items()})
                 continue
             content = message.get('content') or ''
             if not all(re.search(r'^\s*(?:\*\*)?' + field + r'(?:\*\*)?\s*:', content, re.M | re.I)
@@ -116,6 +132,8 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
     result.setdefault('messages', [dict(role='system', content=system), copy.deepcopy(history[1])])
     result.update(usage=usage.snapshot(), retrieved_docids=sorted(tools.retrieved), visited_docids=sorted(tools.visited),
                   tool_call_counts=dict(tools.counts), retrieval_trace=tools.trace)
+    if isinstance(getattr(tools, 'timings', None), dict):
+        result['tool_timing'] = dict(tools.timings)
     if result.get('source') != SOURCE:
         gold = set(result.get('gold_docids', []))
         result['evidence_diagnostics'] = dict(gold_documents=len(gold),

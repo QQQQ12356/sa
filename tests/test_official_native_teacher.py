@@ -65,6 +65,12 @@ def test_native_rollout_converts_to_existing_student_and_preserves_raw_history()
     assert row['prediction'] == 'Paris'
     assert tools.visited == {'130'}
     assert len(row['tool_executions']) == 2
+    assert row['api_seconds'] > 0
+    assert row['tool_timing']['search_calls'] == 1
+    assert row['tool_timing']['document_read_calls'] == 1
+    assert row['tool_timing']['document_cache_hits'] == 1
+    assert [event['tool_call_id'] for event in row['tool_timings']] == ['call_1', 'call_2']
+    assert all(event['elapsed_seconds'] > 0 for event in row['tool_timings'])
     for before, after in zip(snapshots, snapshots[1:]):
         assert after[:len(before)] == before
     assert snapshots[1][2]['content'] is None

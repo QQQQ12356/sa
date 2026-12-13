@@ -43,6 +43,7 @@ class CollectionProgress:
         self.started_questions = set()
         self.usage = UsageCounter()
         self.tool_error_counts = {}
+        self.tool_timing = {}
         self.emit = emit or (lambda line: print(line, flush=True))
         self.archive = archive
         self.tick(force=True)
@@ -69,6 +70,9 @@ class CollectionProgress:
             if event == 'tool_call_error':
                 code = fields['error']
                 self.tool_error_counts[code] = self.tool_error_counts.get(code, 0) + 1
+            if event == 'tools_done':
+                for name, value in fields.get('timing', {}).items():
+                    self.tool_timing[name] = self.tool_timing.get(name, 0) + value
             state = self.active.get(key)
             if state is not None:
                 state.update(stage=event, turn=fields.get('turn', state['turn']), since=self.clock())
@@ -87,7 +91,8 @@ class CollectionProgress:
                       in_flight=len(active), elapsed_seconds=elapsed, eta_seconds=eta,
                       recovered_tool_errors=sum(self.tool_error_counts.values()),
                       tool_error_counts=dict(self.tool_error_counts),
-                      active=[{k: v for k, v in state.items() if k != 'since'} for state in active], usage=usage)
+                      active=[{k: v for k, v in state.items() if k != 'since'} for state in active], usage=usage,
+                      tool_timing=dict(self.tool_timing))
         write_json(self.directory / 'progress.json', report)
         if self.archive is not None:
             write_json(self.archive / 'progress.json', report)
@@ -101,6 +106,10 @@ class CollectionProgress:
                   f'input_tokens={usage["prompt_tokens"]} '
                   f'cache_hit={usage["prompt_cache_hit_tokens"]} cache_miss={usage["prompt_cache_miss_tokens"]} '
                   f'cache_rate={cache} cache_reported={usage["cache_reported_requests"]}/{usage["requests"]} '
+                  f'lock_wait={self.tool_timing.get("lock_wait_seconds", 0):.2f}s '
+                  f'sql_rank={self.tool_timing.get("sql_rank_seconds", 0):.2f}s '
+                  f'doc_fetch={self.tool_timing.get("document_fetch_seconds", 0):.2f}s '
+                  f'doc_read={self.tool_timing.get("document_read_seconds", 0):.2f}s '
                   f'output_tokens={usage["completion_tokens"]} active={stages} status={status}')
         self.last_report = now
         return report

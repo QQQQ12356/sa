@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import sqlite3
 import stat
+import threading
 import time
 from urllib.parse import quote
 
@@ -171,6 +172,11 @@ def build_index(root, title_weight=1.0):
 class LocalIndex:
     def __init__(self, path, verify=False, *, threaded=False):
         self.path = Path(path).resolve()
+        self._threaded = threaded
+        self._local = threading.local()
+        self._connections = []
+        self._connection_lock = threading.Lock()
+        self._closed = False
         try:
             mode = self.path.stat().st_mode
         except FileNotFoundError as error:
@@ -179,15 +185,8 @@ class LocalIndex:
             raise FileNotFoundError(f"SQLite document store is missing: {self.path}{detail}") from error
         if not stat.S_ISREG(mode):
             raise ValueError(f"SQLite document store path must be a regular file: {self.path}")
-        try:
-            self.connection = sqlite3.connect(f"file:{quote(str(self.path))}?mode=ro", uri=True,
-                                              check_same_thread=not threaded)
-        except sqlite3.OperationalError as error:
-            raise sqlite3.OperationalError(
-                f"Cannot open SQLite document store read-only: {self.path}: {error}. "
-                "Check file permissions, parent-directory access and the filesystem mount."
-            ) from error
-        self.connection.row_factory = sqlite3.Row
+        self._main_connection = self._open_connection()
+        self._local.connection = self._main_connection
         try:
             row = self.connection.execute("SELECT value FROM metadata WHERE key='manifest'").fetchone()
             if row is None:
@@ -211,11 +210,52 @@ class LocalIndex:
                 if self.manifest['reading_context'] != POLICY or self.manifest['benchmark'] != 'nq':
                     raise ValueError('unsupported reading context provenance')
         except BaseException:
-            self.connection.close()
+            self.close()
             raise
 
+    @property
+    def concurrent_search(self):
+        """Each worker owns its SQLite connection and can rank/read independently."""
+        return self._threaded
+
+    def _open_connection(self):
+        with self._connection_lock:
+            if self._closed:
+                raise sqlite3.ProgrammingError('Cannot operate on a closed document store.')
+            try:
+                connection = sqlite3.connect(f"file:{quote(str(self.path))}?mode=ro", uri=True,
+                                             check_same_thread=not self._threaded)
+            except sqlite3.OperationalError as error:
+                raise sqlite3.OperationalError(
+                    f"Cannot open SQLite document store read-only: {self.path}: {error}. "
+                    "Check file permissions, parent-directory access and the filesystem mount."
+                ) from error
+            connection.row_factory = sqlite3.Row
+            self._connections.append(connection)
+            return connection
+
+    @property
+    def connection(self):
+        if self._closed:
+            raise sqlite3.ProgrammingError('Cannot operate on a closed document store.')
+        if not self._threaded:
+            return self._main_connection
+        connection = getattr(self._local, 'connection', None)
+        if connection is None:
+            connection = self._local.connection = self._open_connection()
+        return connection
+
+    @property
+    def last_search_timing(self):
+        return dict(getattr(self._local, 'search_timing', {}))
+
     def close(self):
-        self.connection.close()
+        # The owner closes the index after all worker futures have finished.
+        with self._connection_lock:
+            self._closed = True
+            for connection in self._connections:
+                connection.close()
+            self._connections.clear()
 
     def __enter__(self):
         return self
@@ -224,6 +264,7 @@ class LocalIndex:
         self.close()
 
     def search(self, query, topk=5):
+        self._local.search_timing = {}
         if self.manifest["version"] == CORPUS_VERSION:
             raise ValueError("this document store requires the official Lucene or FAISS index for search")
         if not isinstance(query, str) or not query.strip() or topk < 1:
@@ -233,12 +274,23 @@ class LocalIndex:
         if not terms:
             return []
         match = " OR ".join('"' + term.replace('"', '""') + '"' for term in terms)
-        result = self.connection.execute("""
-            SELECT d.docid,d.title,d.text,d.source_url,d.sentences,bm25(corpus_fts,?,1.0) AS rank
-            FROM corpus_fts JOIN documents AS d ON corpus_fts.rowid=d.rowid
-            WHERE corpus_fts MATCH ? ORDER BY rank,d.rowid LIMIT ?
-            """, (self.manifest["title_weight"], match, topk))
-        return [self._document(row) for row in result]
+        connection = self.connection
+        started = time.perf_counter()
+        # Rank narrow (rowid,score) rows before reading any document body.
+        # Retain the exact old BM25 expression and rowid tie-break. Keeping
+        # LIMIT in SQL also bounds the top-k sort, including all-equal scores.
+        ranked = connection.execute('''SELECT rowid,bm25(corpus_fts,?,1.0) AS score
+            FROM corpus_fts WHERE corpus_fts MATCH ? ORDER BY score,rowid LIMIT ?''',
+            (self.manifest['title_weight'], match, topk)).fetchall()
+        ranked_at = time.perf_counter()
+        documents = []
+        for rowid, score in ranked:
+            row = connection.execute('''SELECT docid,title,text,source_url,sentences
+                FROM documents WHERE rowid=?''', (rowid,)).fetchone()
+            documents.append(dict(self._document(row), rank=score))
+        self._local.search_timing = dict(sql_rank_seconds=ranked_at - started,
+            document_fetch_seconds=time.perf_counter() - ranked_at)
+        return documents
 
     @staticmethod
     def _document(row):

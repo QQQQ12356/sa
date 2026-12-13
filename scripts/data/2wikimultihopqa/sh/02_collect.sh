@@ -32,7 +32,7 @@ export SA_TARGET_COUNT='5'
 # 允许终端预先 export；未设置时使用默认 0。
 export SA_MAX_QUESTIONS="${SA_MAX_QUESTIONS:-0}"
 
-# WORKERS：并发问题数；每题独立工具状态；共享 BM25 查询串行，远端生成并行。
+# WORKERS：并发问题数；每题独立工具状态；SQLite 使用每线程只读连接并行检索/读取，其他检索后端保留查询锁。
 export SA_WORKERS='8'
 
 # PROGRESS_INTERVAL：进度心跳秒数；API 等待时也显示完成数、在途题目、耗时、ETA 和缓存用量。

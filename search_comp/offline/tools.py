@@ -1,9 +1,10 @@
 """Local search/visit with bounded observations and retrieval traces."""
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, OrderedDict
 from contextlib import nullcontext
 import json
+import time
 from urllib.parse import unquote
 from search_comp.data.agent_prompt import build_system_prompt
 
@@ -135,16 +136,50 @@ class OfficialLocalTools(OriginalLocalTools):
         super().__init__(*args, **kwargs)
         self.snippet_tokenizer = snippet_tokenizer
 
+    def reset(self):
+        super().reset()
+        self._document_cache = OrderedDict()
+        self.timings = dict(lock_wait_seconds=0.0, search_seconds=0.0, sql_rank_seconds=0.0,
+                            document_fetch_seconds=0.0, document_read_seconds=0.0,
+                            search_calls=0, document_read_calls=0, document_cache_hits=0)
+
+    def _index_call(self, kind, action):
+        # Other backends (including a shared embedding encoder) retain their
+        # search lock. SQLite's per-worker connections need no tool-level lock.
+        backend = getattr(self.index, 'documents', self.index) if kind == 'document_read' else self.index
+        concurrent = getattr(backend, 'concurrent_search', False) is True
+        waiting = time.perf_counter()
+        with nullcontext() if concurrent else self.search_lock:
+            started = time.perf_counter()
+            if not concurrent:
+                self.timings['lock_wait_seconds'] += started - waiting
+            try:
+                return action()
+            finally:
+                self.timings[kind + '_seconds'] += time.perf_counter() - started
+
+    def _remember(self, doc):
+        self._document_cache[doc['docid']] = doc
+        self._document_cache.move_to_end(doc['docid'])
+        if len(self._document_cache) > 128:
+            self._document_cache.popitem(last=False)
+
     def search(self, query):
         if not isinstance(query, str) or not query.strip():
             raise ValueError('official search.query must be a nonempty string')
         search = getattr(self.index, 'search_with_scores', self.index.search)
-        docs = search(query, 5)
+        self.timings['search_calls'] += 1
+        docs = self._index_call('search', lambda: search(query, 5))
+        sql_timing = getattr(self.index, 'last_search_timing', {})
+        if isinstance(sql_timing, dict):
+            for key in ('sql_rank_seconds', 'document_fetch_seconds'):
+                self.timings[key] += sql_timing.get(key, 0.0)
         ids = [doc['docid'] for doc in docs]
         self.retrieved.update(ids)
         self.trace.append(dict(query=query, ranked_docids=ids))
         results = []
         for doc in docs:
+            self._remember(doc)
             text = doc.get('raw_text', doc['text'])
             tokens = self.snippet_tokenizer.encode(text, add_special_tokens=False)
             snippet = (self.snippet_tokenizer.decode(tokens[:512], skip_special_tokens=True)
@@ -158,15 +193,23 @@ class OfficialLocalTools(OriginalLocalTools):
     def get_document(self, docid):
         if not self.allow_visit:
             raise ValueError('get_document disabled in official search-only profile')
+        docid = str(docid)
+        self.timings['document_read_calls'] += 1
         documents = getattr(self.index, 'documents', self.index)
         if getattr(documents, 'manifest', {}).get('reading_context'):
             from .passage_context import context_response
-            passages = documents.get_context(str(docid))
+            passages = self._index_call('document_read', lambda: documents.get_context(docid))
             self.visited.update(p['docid'] for p in passages)
             return context_response(docid, passages)
-        document = self.index.get(str(docid))
-        self.visited.add(str(docid))
-        return dict(docid=str(docid), text=document.get('raw_text', document['text']))
+        if docid in self._document_cache:
+            document = self._document_cache[docid]
+            self._document_cache.move_to_end(docid)
+            self.timings['document_cache_hits'] += 1
+        else:
+            document = self._index_call('document_read', lambda: self.index.get(docid))
+            self._remember(document)
+        self.visited.add(docid)
+        return dict(docid=docid, text=document.get('raw_text', document['text']))
 
     def execute(self, calls):
         from search_comp.evaluation.tool_agent import Registry, ToolError
@@ -183,5 +226,4 @@ class OfficialLocalTools(OriginalLocalTools):
             handlers['get_document'] = self.get_document
         for call in calls:
             self.counts[call['name']] += 1
-        with self.search_lock:
-            return Registry(handlers).execute(calls)
+        return Registry(handlers).execute(calls)
