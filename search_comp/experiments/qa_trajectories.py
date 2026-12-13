@@ -95,7 +95,7 @@ def collect(*, dataset, **settings):
     from .trajectory_collection import collect as collect_trajectories
     return collect_trajectories(mode='official-read', teacher_protocol='native', question_dataset=dataset,
         prompt_data=None, tokenizer_path=settings['snippet_tokenizer_path'],
-        topk=5, snippet_tokens=512, read_tokens=4096, retriever='bm25', **settings)
+        topk=5, snippet_tokens=512, read_tokens=4096, **settings)
 
 
 def collection_isolation(inputs, source):

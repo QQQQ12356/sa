@@ -295,16 +295,18 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         raise ValueError('unknown training question dataset')
     benchmark = question_dataset if questions_dir else 'browsecomp-plus'
     source = QA_SOURCES[benchmark] if questions_dir else SOURCE
-    if questions_dir and (mode != 'official-read' or not official_native or retriever != 'bm25'):
-        raise ValueError('training questions require official-read, native teacher and local BM25')
+    if retriever == 'dpr-nq' and benchmark != 'nq':
+        raise ValueError('RETRIEVER=dpr-nq requires NQ training questions')
+    if questions_dir and (mode != 'official-read' or not official_native or retriever not in {'bm25', 'dpr-nq'}):
+        raise ValueError('training questions require official-read, native teacher and local BM25 or NQ DPR')
     if type(max_recoverable_tool_errors) is not int or max_recoverable_tool_errors < 0:
         raise ValueError('MAX_RECOVERABLE_TOOL_ERRORS must be a nonnegative integer')
     if type(max_consecutive_tool_errors) is not int or max_consecutive_tool_errors < 1:
         raise ValueError('MAX_CONSECUTIVE_TOOL_ERRORS must be a positive integer')
     if max_recoverable_tool_errors and mode not in {'official', 'official-read'}:
         raise ValueError('tool call recovery is supported only in official/official-read')
-    if retriever not in {'bm25', 'qwen3-embedding-8b'}:
-        raise ValueError('RETRIEVER must be bm25 or qwen3-embedding-8b')
+    if retriever not in {'bm25', 'qwen3-embedding-8b', 'dpr-nq'}:
+        raise ValueError('RETRIEVER must be bm25, dpr-nq or qwen3-embedding-8b')
     if retriever == 'qwen3-embedding-8b' and (not vector_index_dir or not embedding_model_path):
         raise ValueError('dense retrieval requires VECTOR_INDEX_DIR and EMBEDDING_MODEL_PATH')
     if type(question_retries) is not int or question_retries < 0:

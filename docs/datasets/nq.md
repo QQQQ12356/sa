@@ -10,7 +10,7 @@
 | 发布 train / dev / test 数量 | 79,168 / 8,757 / 3,610，实际数量以下载/预处理 manifest 为准 |
 | 教师收集 | 原 train，先排除全部 dev/test 规范化同题 |
 | 独立评测 | test |
-| 语料/索引 | 默认复用已处理的 wiki18_100w / SQLite FTS5 BM25；官方 NQ 页面池保留为可选配置 |
+| 语料/索引 | wiki18_100w 默认使用 SQLite FTS5 BM25，可选 [DPR](#dpr)。官方页面池只支持 BM25 |
 | 轨迹身份 | `nq-deepseek-trajectories` |
 | 指标 | answer-only、答案别名取最佳 EM/F1；不是支持事实/joint 分数 |
 
@@ -60,12 +60,47 @@ NQ 的 download-data 自动取得 MuSiQue 官方 dev/test 单跳种子排除文�
 
 已有 flashrag_v1 可在原 00_assets 设置 VERSION=flashrag_v1、CORPUS_SOURCE=wiki18_100w、PHASE=download-associations 后运行。无需覆盖原 prepared/index；随后用新 PROFILE 重跑 01_questions，重新采集或从未触及关联题的 verified 生成新 SFT。若已有选题含种子，采集会拒绝，不能沿用该选题 PROFILE。旧 verified 重新准备 SFT 时若仍含关联题也会拒绝；应重新选题/采集，不能通过改 JSON 或仅补 manifest 解除限制。新资源与旧 wiki 轨迹应使用不同 PROFILE，并如实记录可恢复 ID 的覆盖范围。
 
+<a id="dpr"></a>
+### 可选：用预构建 DPR 索引检索 NQ
+
+已有 BM25 环境可以原样使用。DPR 复用 NQ 选题、数据隔离和工具协议，搜索、正文与引用 ID 来自配套的 Wiki-DPR。FlashRAG 的文档顺序与 Wiki-DPR 不同，两者不能按行号或 ID 互查。入口要求完整的 `wiki18_100w` 基础环境。
+
+**1. 准备一次。** 按[环境说明](../10_environment.md)安装训练与检索依赖。确认 `00_assets.sh` 已通过校验，并让 `00_dpr.sh` 的 `SA_BENCHMARK_DIR` 指向相同的版本。默认运行以下命令即可下载并处理。
+
+```bash
+bash scripts/data/nq/sh/00_dpr.sh
+```
+
+| `SA_PHASE` | 行为 |
+|---|---|
+| `all`（默认） | 下载后建立独立正文库，成功后写入清单 |
+| `download` | 只下载固定版本的压缩索引、28 个无向量文本分片和问题编码器 |
+| `prepare` | 校验下载文件，按固定分片顺序将 FAISS 位置、原始 ID、标题和正文流式写入 passages.sqlite |
+| `verify` | 离线检查校验值和首尾记录，在 CPU 上执行一次固定查询并回读正文（无需 API） |
+
+资源来自 [Wiki-DPR](https://huggingface.co/datasets/facebook/wiki_dpr/tree/0ae2454140a2d6864475c83f26e6dc9cd4ab9ce4) 和 [DPR Question Encoder](https://huggingface.co/facebook/dpr-question_encoder-single-nq-base)。总下载约 10.9 GB，其中 FAISS 索引约 2.87 GB。建议为下载文件、SQLite 正文库和临时写入预留 40 GB 以上，另计公共下载缓存。模型卡标注 CC BY-NC 4.0，使用前请核对许可。仅准备阶段需要 Parquet 文本，运行时无需联网。
+
+**2. 切换采集。** 在 `scripts/data/nq/sh/02_collect.sh` 编辑以下字段。已有 `01_questions` 结果可以复用。
+
+```bash
+export SA_RETRIEVER=dpr-nq
+export SA_PROFILE=nq_wiki18_dpr_v1
+export SA_EMBEDDING_DEVICE=cpu
+```
+
+索引目录留空时读取 `<BENCHMARK_DIR>/vector_indexes/dpr-nq`，模型目录留空时读取索引下的 `model/`。自定义 `SA_VECTOR_INDEX_DIR` 时同步修改准备、采集和评测入口。问题编码可改用 `cuda:0`，FAISS 在 CPU 上按内积检索，`nprobe=64`。同一进程的采集线程共享编码器并串行搜索。输出仍为 Top-5、每段最多 512 tokens。
+
+**3. 评测与回退。** Baseline、Plain、Beacon 的 `nq/sh/01_evaluate.sh` 使用 `SA_GENERATION__RETRIEVER=dpr-nq` 和 `SA_GENERATION__EMBEDDING_DEVICE=cpu`，目录参数同样加 `GENERATION__`。判分时把 `03_judge.sh` 的 `SA_COLLECTION_DIR` 指向新 PROFILE，SFT 的 `SA_INPUTS` 指向相应的 verified.jsonl。回到 BM25 时恢复 `bm25` 和原 PROFILE，保留 DPR 目录即可。
+
+**实验口径。** 固定索引覆盖 21,015,300 条。DPR 的 `get_document` 返回对应的单段正文，不使用 FlashRAG 邻段。比较结果时同时报告检索器和证据库。若校验失败，检查下载文件及版本，换环境使用新目录。下载支持[项目统一的续传设置](../20_data.md#download-transport)。
+
 ## 3. 数据处理入口
 
 编辑 `scripts/data/nq/sh/00_assets.sh`，VERSION 指向已有 wiki 环境，保持 CORPUS_SOURCE=wiki18_100w、PHASE=verify。首次准备才依次运行 download-data、download-corpus、prepare、index；下载阶段 HF_HUB_OFFLINE=0。仅缺关联清单时用 download-associations 补齐后再回到 verify。已有语料但缺索引时只运行 index；download-index 仅用于显式配置的兼容 INDEX_REPO。
 
 ```bash
 bash scripts/data/nq/sh/00_assets.sh
+# 可选：首次切换到 DPR 时运行 bash scripts/data/nq/sh/00_dpr.sh
 # 校验通过后，编辑各文件中的模型/服务路径；已有产物可从对应阶段继续
 bash scripts/data/nq/sh/01_questions.sh
 bash scripts/data/nq/sh/02_collect.sh

@@ -12,7 +12,7 @@
 
 五个 QA 入口：`scripts/<method>/<dataset>/sh/01_evaluate.sh`。混合训练也填写 mixed 实验的 TRAINING_RUN，分别在各数据集测试。BrowseComp-Plus 的 46/48/49/50/51 及旧 HotpotQA 的 47 见数据集文档，不混用提示词或评分方式。
 
-新 QA 固定 official-read、BM25、top-5/512、完整历史；与采集使用相同提示词，PROMPT_DATA 留空。运行前确认 BENCHMARK_DIR、片段 tokenizer、模型与训练来源。采集和三方法测试使用同一官方资源版本/索引；get_document 返回当前索引段的完整正文，官方长文默认已按 1024 词固定分段。语料来源/范围变化应分别报告。
+新 QA 固定 official-read、top-5/512、完整历史。检索默认 BM25，[NQ 可选 DPR](datasets/nq.md#dpr)。与采集使用相同提示词，PROMPT_DATA 留空。运行前确认 BENCHMARK_DIR、片段 tokenizer、模型与训练来源。采集和三方法测试使用同一官方资源版本/索引；DPR 使用独立的 Wiki-DPR 正文库和文档 ID。get_document 返回当前索引段的完整正文，官方长文默认已按 1024 词固定分段。语料来源/范围变化应分别报告。
 
 ## 2. 生成与评分
 

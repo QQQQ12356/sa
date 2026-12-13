@@ -6,7 +6,7 @@
 
 - **方法对照**：统一管理 Baseline、Plain 和 Beacon 的数据、提示词、检索配置与生成预算。
 - **压缩训练**：支持 Beacon 记忆压缩、LoRA、蒸馏，以及单卡、DDP 和 DeepSpeed 训练。
-- **数据与评测**：覆盖 HotpotQA、NQ、TriviaQA、2WikiMultiHopQA、MuSiQue、BrowseComp 和 BrowseComp-Plus；支持 OpenSeeker、Research 及混合轨迹训练。
+- **数据与评测**：覆盖 HotpotQA、[NQ（BM25 / DPR）](docs/datasets/nq.md#dpr)、TriviaQA、2WikiMultiHopQA、MuSiQue、BrowseComp 和 BrowseComp-Plus；支持 OpenSeeker、Research 及混合轨迹训练。
 - **实验复现**：保存运行配置、数据指纹、检查点和评测记录，支持断点续测及 HTML / Excel 报告。
 
 ## 安装

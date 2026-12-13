@@ -8,8 +8,8 @@ PROJECT_ROOT=$(cd -- "$SCRIPT_DIR/../../../.." && pwd)
 (( $# == 0 )) || { echo '请编辑 SH 参数，不接受命令行附加参数。' >&2; exit 2; }
 cd -- "$PROJECT_ROOT"
 
-# nq train + 独立Wikipedia passages/BM25 + DeepSeek native + official-read。
-# 固定 search top-5/512 tokens，get_document 返回完整正文；使用共享 wiki18_100w 语料。
+# nq train + 独立Wikipedia passages (BM25 / DPR) + DeepSeek native + official-read。
+# 固定 search top-5/512 tokens。BM25 使用 FlashRAG，DPR 使用配套 Wiki-DPR 单段正文。
 # 参数详见 docs/datasets/README.md；外部设置 DEEPSEEK_API_KEY。
 # 本地 tokenizer 与索引均预先准备；API 调用不受此开关影响。
 export HF_HUB_OFFLINE=1
@@ -20,6 +20,13 @@ export SA_PROFILE='nq_wiki18_v1'
 
 # BENCHMARK_DIR：00_assets 准备的 nq 本地 BM25 索引根目录。
 export SA_BENCHMARK_DIR='artifacts/benchmarks/nq/flashrag_v1'
+
+# bm25 或 dpr-nq。DPR 先运行 00_dpr.sh，切换时更换 PROFILE。
+export SA_RETRIEVER=bm25
+# 留空默认使用 BENCHMARK_DIR/vector_indexes/dpr-nq 及其中的 model 目录。
+export SA_VECTOR_INDEX_DIR=''
+export SA_EMBEDDING_MODEL_PATH=''
+export SA_EMBEDDING_DEVICE=cpu
 
 # SNIPPET_TOKENIZER_PATH：official 两模式必须使用本地 Qwen3-0.6B tokenizer。
 export SA_SNIPPET_TOKENIZER_PATH='/models/Qwen3-0.6B'

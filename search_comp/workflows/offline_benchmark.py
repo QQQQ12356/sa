@@ -27,6 +27,7 @@ from search_comp.offline.index import (
     CORPUS_VERSION, LocalIndex, LuceneIndex, ParquetCorpus, build_index, lucene_metadata,
     parquet_corpus_metadata,
 )
+from search_comp.offline import dpr
 from search_comp.offline.qwen_embedding import BACKEND as DENSE_BACKEND, DenseIndex, read_vector_manifest
 from search_comp.offline.scoring import LocalJudge, load_predictions, score_browsecomp, score_hotpot
 from search_comp.offline.tools import BCP_INSTRUCTION, HOTPOT_INSTRUCTION, LocalTools, OriginalLocalTools, OfficialLocalTools
@@ -105,7 +106,12 @@ def verify_index(args, manifest):
     if (getattr(args, 'prompt_profile', None) == 'official' and args.benchmark == 'browsecomp-plus'
             and not manifest.get('canonical_corpus')):
         raise ValueError('official task profile requires the complete official corpus')
-    if getattr(args, "retriever", "bm25") == DENSE_BACKEND:
+    if getattr(args, "retriever", "bm25") == dpr.BACKEND:
+        dpr.resolve_paths(args)
+        dense = dpr.read_manifest(args.vector_index_dir, manifest, args.embedding_model_path, args.verify_index)
+        metadata = dict(version=dpr.VERSION, retriever=dpr.BACKEND, vector_index=dense,
+                        document_dir=str(args.vector_index_dir), ranking="faiss-ivf-pq-ip")
+    elif getattr(args, "retriever", "bm25") == DENSE_BACKEND:
         dense = read_vector_manifest(args.vector_index_dir, manifest, args.embedding_model_path, args.verify_index)
         if dense.get("storage") == "parquet-and-pickle":
             metadata = parquet_corpus_metadata(args.root, manifest, args.verify_index)
@@ -151,6 +157,8 @@ def verify_index(args, manifest):
 
 
 def open_documents(stack, root, metadata, *, threaded):
+    if metadata.get("version") == dpr.VERSION:
+        return stack.enter_context(closing(dpr.Documents(Path(metadata["document_dir"]))))
     if metadata.get("version") == "parquet-corpus-v1":
         return ParquetCorpus(root, metadata, preserve_raw=bool(metadata.get('official_task')))
     return stack.enter_context(LocalIndex(root / "index.sqlite", threaded=threaded))
@@ -159,6 +167,8 @@ def open_documents(stack, root, metadata, *, threaded):
 
 def open_retrieval(stack, args, documents, metadata):
     """Use the same ranker selection for local models and vLLM clients."""
+    if getattr(args, "retriever", "bm25") == dpr.BACKEND:
+        return dpr.DPRIndex(documents, args.vector_index_dir, args.embedding_model_path, args.embedding_device)
     if getattr(args, "retriever", "bm25") == DENSE_BACKEND:
         return DenseIndex(documents, args.vector_index_dir, args.embedding_model_path,
                           args.embedding_device, metadata["vector_index"])
@@ -428,7 +438,7 @@ def worker_command(args, output, rank, count):
     """Children only generate: preparation, merging and scoring belong to the parent."""
     # Each subprocess is restricted to one GPU and therefore only has cuda:0.
     # Do not silently reinterpret a requested shared/dedicated embedding GPU.
-    if ((count > 1 or args.num_workers > 1) and getattr(args, "retriever", "bm25") == DENSE_BACKEND
+    if ((count > 1 or args.num_workers > 1) and getattr(args, "retriever", "bm25") in {DENSE_BACKEND, dpr.BACKEND}
             and args.embedding_device not in {"cpu", "cuda", "cuda:0"}):
         raise ValueError(
             "Multi-worker dense retrieval exposes one GPU per worker. "
@@ -685,7 +695,7 @@ def make_parser():
     parser.add_argument("--wiki-url", default=WIKI_URL, help="Hotpot abstracts mirror; official MD5 is still required")
     parser.add_argument("--title-weight", type=float, default=1.0)
     parser.add_argument("--verify-index", action="store_true", help="SHA256 scan of full index before run")
-    parser.add_argument("--retriever", choices=["bm25", DENSE_BACKEND], default="bm25")
+    parser.add_argument("--retriever", choices=["bm25", DENSE_BACKEND, dpr.BACKEND], default="bm25")
     parser.add_argument("--vector-index-dir", type=Path)
     parser.add_argument("--embedding-model-path", type=Path)
     parser.add_argument("--embedding-device", default="cuda:0")
@@ -756,8 +766,12 @@ def run(args):
         parser.error(str(error))
     args.root = args.root or ROOT / "artifacts/benchmarks" / args.benchmark
     retriever = getattr(args, "retriever", "bm25")
-    if retriever not in {"bm25", DENSE_BACKEND}:
-        parser.error("RETRIEVER must be bm25 or qwen3-embedding-8b")
+    if retriever not in {"bm25", DENSE_BACKEND, dpr.BACKEND}:
+        parser.error("RETRIEVER must be bm25, dpr-nq or qwen3-embedding-8b")
+    if retriever == dpr.BACKEND:
+        if args.benchmark != "nq" or args.action not in {"run", "all"}:
+            parser.error("dpr-nq is supported for NQ generation only")
+        dpr.resolve_paths(args)
     if retriever == DENSE_BACKEND:
         if args.benchmark != "browsecomp-plus" or args.action not in {"run", "all"}:
             parser.error("Qwen3-Embedding-8B is supported for BrowseComp-Plus generation only")

@@ -15,7 +15,7 @@ def retrieval_identity(identity):
     """Infer legacy BM25 defaults and compare the actual ranker provenance."""
     index = identity.get('index', {})
     backend = identity.get('retriever', index.get('retriever', 'bm25'))
-    provenance = index.get('vector_index') if backend == 'qwen3-embedding-8b' else index.get('ranking')
+    provenance = index.get('vector_index') if backend in {'qwen3-embedding-8b', 'dpr-nq'} else index.get('ranking')
     return dict(retriever=backend, provenance=provenance)
 
 

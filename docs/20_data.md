@@ -13,7 +13,7 @@
 
 ### 统一下载加速与续传
 
-现有下载入口已接入 `scripts/lib/download.sh`：五套 QA 的 00_assets、模型 01、轨迹 10/11/12、基准 30/31/32、向量索引 33，以及旧 HotpotQA 42、MuSiQue 46。无需另起下载任务或手工搬移到 Hub 内部缓存。独立 02_download_wiki18 也使用公共下载参数，与主 QA 的共享 wiki 下载复用同一默认目录和 HTTP 续传状态。
+现有下载入口已接入 `scripts/lib/download.sh`：五套 QA 的 00_assets、模型 01、轨迹 10/11/12、基准 30/31/32、向量索引 33 和 [NQ 00_dpr](datasets/nq.md#dpr)，以及旧 HotpotQA 42、MuSiQue 46。无需另起下载任务或手工搬移到 Hub 内部缓存。独立 02_download_wiki18 也使用公共下载参数，与主 QA 的共享 wiki 下载复用同一默认目录和 HTTP 续传状态。
 
 ```bash
 # Linux 项目根目录；已有 aria2c 可跳过安装，缺少时 auto 会使用 curl。
@@ -201,6 +201,8 @@ DeepSeek 采集在一次运行内共享一个 `httpx.Client`。最大连接数�
 原生 `official` / `official-read` 教师在支持并发的 SQLite 后端上，先校验整批工具调用和预算，再按原顺序将相邻的两个搜索、或两个不同且未命中缓存的文档读取并行处理。每题最多同时执行两项，所有题共享一个上限为 `max(2, WORKERS)` 的独立工具线程池。单项调用直接在题目线程执行。跨工具类型保留顺序，缓存、计数、检索记录和工具回复按调用顺序合并。并行调用的 `elapsed_seconds` 记录各自执行时间，不含线程池排队时间。首项失败时另一项可能已执行只读查询，其结果不会写入轨迹。
 
 `official` / `official-read` 的 SQLite FTS5 采集使用每工作线程独立的只读连接，检索与文档读取不再共用工具锁；其他检索后端仍保护共享 ranker，snippet 分词在锁外执行。检索保留原 OR 分词、BM25 权重及同分 rowid 顺序：先只对 `(rowid, score)` 排序并在 SQL 中取 top-k，再读取 top-k 正文，避免对所有候选逐条关联正文表。无需重建现有索引。每题缓存最近 128 条已取得正文，单段 `get_document` 可以复用搜索结果；NQ 邻段读取仍使用索引中的显式窗口，不会把单段缓存当作完整窗口。
+
+NQ 切换到 [DPR](datasets/nq.md#dpr) 时，检索和读取都使用 Wiki-DPR 的独立正文库。原 BM25 索引和邻段配置不变。
 
 原生教师的新轨迹额外保存 `tool_timing` 累计值、`tool_timings` 逐调用值及 `api_seconds`，不加入教师消息或学生训练消息。`lock_wait_seconds` 是工具锁等待；`search_seconds` 是后端检索耗时，SQLite 进一步分为 `sql_rank_seconds`（FTS 评分、排序与同分处理）和 `document_fetch_seconds`（top-k 正文读取）；`document_read_seconds` 是未命中正文缓存的独立文档/邻段读取，缓存命中数见 `document_cache_hits`。这些字段相互包含，不能全部相加。心跳与 `progress.json` 的 `tool_timing` 累加本轮已完成工具批次；正在执行的调用尚未计入，失败调用的最终计时保存在失败轨迹。并发累计秒数可能超过墙钟时间。代码更新后沿用原 PROFILE 续收即可，运行记录自动归档代码 revision；旧轨迹没有这些计时字段。
 

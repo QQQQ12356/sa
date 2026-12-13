@@ -13,7 +13,7 @@
 | [requirements.txt](../requirements.txt) | 汇总训练、在线评测、导出工具与 pytest；不含检索扩展和 vLLM 服务 |
 | [train-cu126.txt](../requirements/train-cu126.txt) | 训练依赖，自动包含同目录的 CUDA 约束 |
 | [constraints-train-cu126.txt](../requirements/constraints-train-cu126.txt) | 限制可选 CUDA 组件版本，不主动安装这些组件 |
-| [browsecomp-plus.txt](../requirements/browsecomp-plus.txt) | cu126 环境的 Pyserini、FAISS 与 HTTP 客户端，沿用训练版本约束 |
+| [browsecomp-plus.txt](../requirements/browsecomp-plus.txt) | cu126 环境的 Pyserini、FAISS（含 [NQ DPR](datasets/nq.md#dpr)）与 HTTP 客户端，沿用训练版本约束 |
 | [eval-openseeker.txt](../requirements/eval-openseeker.txt) | 在线评测工具依赖，包含导出工具，可单独安装 |
 | [tools-export.txt](../requirements/tools-export.txt) | 仅 Excel 导出，可在 CPU 环境独立安装 |
 | [vllm.txt](../requirements/vllm.txt) / [vllm-cu130.txt](../requirements/vllm-cu130.txt) | 独立模型服务；cu130 文件为自包含依赖清单 |

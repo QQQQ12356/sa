@@ -91,9 +91,9 @@
 | generation_seed | int；42 | [0, 2147483647]；本地模型按题目文本派生采样种子，vLLM 请求携带固定 seed |
 | observation_window | int；0 | 仅 BCP；0 保留全部工具轮次，正整数保留最近 N 个成功工具轮次，旧观测用占位替换；完整轨迹保存 |
 | num_workers | int；1 | Beacon 本地 GPU 模型副本数，每卡一份。Baseline/Plain 使用 vLLM，并发参数见下表 |
-| retriever | str；bm25 | 仅 BCP，bm25 或 qwen3-embedding-8b；HotpotQA 47 固定 SQLite BM25 |
-| vector_index_dir | optional；空 | dense 必填：官方分片快照根目录或转换/自编码索引目录；必须匹配 benchmark 语料 |
-| embedding_model_path | optional；空 | dense 必填：索引清单对应的本地 Qwen3-Embedding-8B commit 目录 |
+| retriever | str；bm25 | 默认 bm25。BCP 可选 qwen3-embedding-8b，[NQ](datasets/nq.md#dpr) 可选 dpr-nq |
+| vector_index_dir | optional；空 | BCP dense 必填。NQ DPR 默认使用 BENCHMARK_DIR/vector_indexes/dpr-nq |
+| embedding_model_path | optional；空 | BCP dense 填本地 Qwen3-Embedding-8B commit 目录。NQ DPR 默认使用索引内的 model/ |
 | embedding_device | str；cuda:0 | dense 查询编码设备，编号相对 CUDA_VISIBLE_DEVICES；可设 cpu，注意速度与内存 |
 | title_weight | float；1.0 | 仅 SQLite BM25 的标题权重，须与建索引一致。官方 Lucene 和 dense 不使用 |
 | verify_index | bool；true | 启动时扫描索引 SHA256；false 省略大文件扫描，仍检查清单与来源 |
@@ -316,16 +316,16 @@ Plain 位于 TRAINING.loss_segments，Beacon 位于 BEACON.loss_segments。默�
 
 ## 12. 教师采集
 
-这些是顶层 SA_参数，不是 GENERATION__评测字段。新 QA/MuSiQue 固定 native/official-read、BM25、top-5/512，不读取全部可变选项；BCP34–38/41 按各自 schema 开放。
+这些是顶层 SA_参数，不是 GENERATION__评测字段。新 QA/MuSiQue 固定 native/official-read、top-5/512，默认 BM25。[NQ](datasets/nq.md#dpr) 可用 RETRIEVER=dpr-nq，EMBEDDING_DEVICE 默认 cpu。BCP34–38/41 按各自 schema 开放。
 
 | 参数 | 意义与约束 |
 |---|---|
 | `PROFILE` | 同一模式下的采集版本名。只允许字母、数字、下划线、连字符；沿用原名称即可续收，代码和生成配置变化自动记录历史 |
 | `BENCHMARK_DIR` | 已准备的 benchmark 根目录，含 prepared/questions.jsonl、清单、语料和索引 |
 | `PROMPT_DATE`（仅 41） | YYYY-MM-DD，与 46 的 GENERATION__PROMPT_DATE 对齐。空值首次取运行机器日期，续收沿用归档日期；显式改日期会改变 system，须新建 PROFILE |
-| `RETRIEVER` | 全部采集模式可选 `bm25`（默认）或 `qwen3-embedding-8b`（本地查询编码 + CPU FAISS 内积排序）。BM25 在完整官方数据上使用 Lucene。切换检索器须新 PROFILE |
-| `VECTOR_INDEX_DIR` | 向量模式必填：33 下载的官方分片快照根目录，或已准备的转换/自编码索引目录；与当前语料版本匹配。BM25 留空 |
-| `EMBEDDING_MODEL_PATH` | 向量模式必填：本地 Qwen3-Embedding-8B 模型 commit 目录，与向量清单匹配；不是教师模型、学生模型或 snippet tokenizer。BM25 留空 |
+| `RETRIEVER` | NQ 可选 `bm25` 或 `dpr-nq`。BCP 采集模式可选 `bm25`（默认）或 `qwen3-embedding-8b`（本地查询编码 + CPU FAISS 内积排序）。BM25 在完整官方数据上使用 Lucene。切换检索器须新 PROFILE |
+| `VECTOR_INDEX_DIR` | NQ DPR 留空使用默认目录。BCP 向量模式必填：33 下载的官方分片快照根目录，或已准备的转换/自编码索引目录；与当前语料版本匹配。BM25 留空 |
+| `EMBEDDING_MODEL_PATH` | NQ DPR 留空使用索引内的 model/。BCP 向量模式必填：本地 Qwen3-Embedding-8B 模型 commit 目录，与向量清单匹配；不是教师模型、学生模型或 snippet tokenizer。BM25 留空 |
 | `EMBEDDING_DEVICE` | 查询编码设备，默认 `cuda:0`，也可设 `cpu`；CUDA 编号相对 CUDA_VISIBLE_DEVICES，不控制远端 DeepSeek 或 FAISS CPU 排序。BM25 不使用该值 |
 | `VERIFY_INDEX` | 默认 true，校验所选语料与索引文件哈希；41 还校验高亮资源。false 仍核对必要文件、语料/索引版本和模型来源，不代表跳过来源检查 |
 | `PROMPT_DATA` | 单一训练 system 的 prepared JSONL；original 必填，openseeker 可选；official 不使用此覆盖 |

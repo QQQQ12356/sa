@@ -3,6 +3,7 @@ import os
 
 from .offline_entry import launcher_schema
 from .shell_config import load_settings
+from .trajectory_entry import COLLECT_SCHEMA as TEACHER_SCHEMA
 from .trajectory_entry import (HOTPOT_COLLECT_SCHEMA, JUDGE_SCHEMA, MUSIQUE_ASSETS_SCHEMA,
                                MUSIQUE_QUESTIONS_SCHEMA, PREPARE_SCHEMA)
 
@@ -12,6 +13,12 @@ ASSETS_SCHEMA.update({name: {'env': 'SA_' + name, 'type': kind} for name, kind i
     'CORPUS_CHUNK_WORDS': 'int'}.items()})
 QUESTIONS_SCHEMA = {k: v for k, v in MUSIQUE_QUESTIONS_SCHEMA.items() if k not in {'HOPS', 'COVERAGE_POLICY'}}
 COLLECT_SCHEMA = HOTPOT_COLLECT_SCHEMA
+NQ_COLLECT_SCHEMA = dict(COLLECT_SCHEMA)
+for field in ('RETRIEVER', 'VECTOR_INDEX_DIR', 'EMBEDDING_MODEL_PATH', 'EMBEDDING_DEVICE'):
+    NQ_COLLECT_SCHEMA[field] = TEACHER_SCHEMA[field]
+DPR_SCHEMA = {key: {'env': 'SA_' + key, 'type': kind} for key, kind in {
+    'PHASE': 'str', 'BENCHMARK_DIR': 'str', 'VECTOR_INDEX_DIR': 'optional'}.items()}
+DPR_SCHEMA['ENVIRONMENT__HF_HUB_OFFLINE'] = {'env': 'HF_HUB_OFFLINE', 'type': 'str'}
 MIX_SCHEMA = {name: {'env': 'SA_' + name, 'type': kind} for name, kind in {
     'DATASETS': 'dict', 'PROFILE': 'str', 'TOKENIZER': 'str', 'MAX_LENGTH': 'int',
     'RATIO': 'str', 'SEED': 'int'}.items()}
@@ -27,11 +34,13 @@ def evaluate_dataset(*, method, dataset, filename, schema):
     from .benchmarks import run_offline_benchmark
     settings = load_settings(filename, schema)
     generation = settings['GENERATION']
+    retrievers = {'bm25', 'dpr-nq'} if dataset == 'nq' else {'bm25'}
     if (generation['prompt_profile'] != 'official' or not generation['allow_visit'] or
-            generation['retriever'] != 'bm25' or generation['topk'] != 5 or
+            generation['retriever'] not in retrievers or generation['topk'] != 5 or
             generation['snippet_tokens'] != 512 or generation['observation_window'] != 0 or
             settings['PROMPT_DATA']):
-        raise ValueError('QA evaluation requires official-read, BM25, top-5/512, no prompt override/window')
+        raise ValueError('QA evaluation requires official-read, BM25 (NQ also supports dpr-nq), '
+                         'top-5/512, no prompt override/window')
     if 'SA_SERVE_PORT' in os.environ and method in {'plain', 'baseline'}:
         from .vllm_serve import serve
         return serve(method, settings)

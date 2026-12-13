@@ -13,6 +13,7 @@ artifacts/
     raw/                                下载身份与原件
     prepared/                           题目/语料及其manifest
     index.sqlite + index.manifest.json   SQLite索引；BCP另有官方检索资产
+    vector_indexes/dpr-nq/              NQ 可选，含 index/、model/、data/、passages.sqlite 和 manifest.json
     jobs/                               各准备阶段的日志与脚本
   datasets/<source>/
     questions/<PROFILE>/                 选定train题与来源（QA）
