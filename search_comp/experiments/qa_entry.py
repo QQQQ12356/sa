@@ -35,11 +35,11 @@ def evaluate_dataset(*, method, dataset, filename, schema):
     settings = load_settings(filename, schema)
     generation = settings['GENERATION']
     retrievers = {'bm25', 'dpr-nq'} if dataset == 'nq' else {'bm25'}
-    if (generation['prompt_profile'] != 'official' or not generation['allow_visit'] or
+    if (generation['prompt_profile'] != 'official' or
             generation['retriever'] not in retrievers or generation['topk'] != 5 or
             generation['snippet_tokens'] != 512 or generation['observation_window'] != 0 or
             settings['PROMPT_DATA']):
-        raise ValueError('QA evaluation requires official-read, BM25 (NQ also supports dpr-nq), '
+        raise ValueError('QA evaluation requires official or official-read, BM25 (NQ also supports dpr-nq), '
                          'top-5/512, no prompt override/window')
     if 'SA_SERVE_PORT' in os.environ and method in {'plain', 'baseline'}:
         from .vllm_serve import serve

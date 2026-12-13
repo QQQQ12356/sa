@@ -11,6 +11,9 @@ cd -- "$PROJECT_ROOT"
 # 本地 tokenizer 与索引均预先准备；API 调用不受此开关影响。
 export HF_HUB_OFFLINE=1
 
+# true 允许 search + get_document，false 仅 search。切换后同步修改 Judge 和 SFT 输入目录。
+export SA_ALLOW_VISIT=false
+
 # PROFILE：采集版本名；原目录自动续收。代码/采样/预算变化记录历史；模式、system、题集/语料或检索来源变化需新版本。
 # v3 允许同轮多个独立工具调用；保留旧 v1/v2 目录，新提示词不能混入旧库。
 export SA_PROFILE='flash_native_tools_v3'

@@ -39,6 +39,7 @@ export SA_GENERATION__SNIPPET_TOKENS=512
 export SA_GENERATION__READ_TOKENS=4096
 export SA_GENERATION__MAX_TOOL_TOKENS=32768
 export SA_GENERATION__TOOL_CALL_RETRIES=1
+# true 允许 get_document，false 仅 search。与训练主分片对齐，切换时更新 RUN_NAME。
 export SA_GENERATION__ALLOW_VISIT=false
 
 # 推理端口支持逗号分隔的本机副本。每个副本最多同时处理 32 题。

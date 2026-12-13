@@ -37,13 +37,16 @@ COLLECT_SCHEMA = {'PROFILE': {'env': 'SA_PROFILE', 'type': 'str'},
  'TOOL_COUNT': {'env': 'SA_TOOL_COUNT', 'type': 'int'},
  'ENVIRONMENT__HF_HUB_OFFLINE': {'env': 'HF_HUB_OFFLINE', 'type': 'str'}}
 
-OFFICIAL_COLLECT_SCHEMA = dict(COLLECT_SCHEMA, TEACHER_PROTOCOL={'env': 'SA_TEACHER_PROTOCOL', 'type': 'str'})
+ALLOW_VISIT = {'env': 'SA_ALLOW_VISIT', 'type': 'bool'}
+OFFICIAL_COLLECT_SCHEMA = dict(COLLECT_SCHEMA, ALLOW_VISIT=ALLOW_VISIT,
+                                TEACHER_PROTOCOL={'env': 'SA_TEACHER_PROTOCOL', 'type': 'str'})
 
-# HotpotQA reuses the local BM25 corpus and fixes the complete official-read contract.
+# HotpotQA reuses the local BM25 corpus and uses the native official teacher.
 HOTPOT_COLLECT_SCHEMA = {key: value for key, value in COLLECT_SCHEMA.items() if key not in {
     'PROMPT_DATA', 'TOKENIZER_PATH', 'TOPK', 'SNIPPET_TOKENS', 'READ_TOKENS',
     'RETRIEVER', 'VECTOR_INDEX_DIR', 'EMBEDDING_MODEL_PATH', 'EMBEDDING_DEVICE',
     'MAX_RECOVERABLE_TOOL_ERRORS', 'MAX_CONSECUTIVE_TOOL_ERRORS'}}
+HOTPOT_COLLECT_SCHEMA['ALLOW_VISIT'] = ALLOW_VISIT
 HOTPOT_COLLECT_SCHEMA['QUESTIONS_DIR'] = {'env': 'SA_QUESTIONS_DIR', 'type': 'str'}
 
 HOTPOT_QUESTIONS_SCHEMA = {

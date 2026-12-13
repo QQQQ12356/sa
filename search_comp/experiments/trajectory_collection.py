@@ -275,7 +275,12 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
             progress_interval=10, question_retries=0, prompt_date=None, retriever='bm25',
             vector_index_dir=None, embedding_model_path=None, embedding_device='cuda:0', verify_index=True,
             max_recoverable_tool_errors=0, max_consecutive_tool_errors=2, teacher_protocol='text',
-            max_questions=0, candidate_order='failure-count', questions_dir=None, question_dataset='hotpotqa'):
+            max_questions=0, candidate_order='failure-count', questions_dir=None, question_dataset='hotpotqa',
+            allow_visit=None):
+    if allow_visit is not None:
+        if mode not in {'official', 'official-read'} or type(allow_visit) is not bool:
+            raise ValueError('ALLOW_VISIT requires a boolean and an official collection mode')
+        mode = 'official-read' if allow_visit else 'official'
     configure(environment)
     if candidate_order not in {'original', 'failure-count'}:
         raise ValueError('CANDIDATE_ORDER must be original or failure-count')
@@ -297,8 +302,8 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
     source = QA_SOURCES[benchmark] if questions_dir else SOURCE
     if retriever == 'dpr-nq' and benchmark != 'nq':
         raise ValueError('RETRIEVER=dpr-nq requires NQ training questions')
-    if questions_dir and (mode != 'official-read' or not official_native or retriever not in {'bm25', 'dpr-nq'}):
-        raise ValueError('training questions require official-read, native teacher and local BM25 or NQ DPR')
+    if questions_dir and (not official_native or retriever not in {'bm25', 'dpr-nq'}):
+        raise ValueError('training questions require official or official-read, native teacher and local BM25 or NQ DPR')
     if type(max_recoverable_tool_errors) is not int or max_recoverable_tool_errors < 0:
         raise ValueError('MAX_RECOVERABLE_TOOL_ERRORS must be a nonnegative integer')
     if type(max_consecutive_tool_errors) is not int or max_consecutive_tool_errors < 1:

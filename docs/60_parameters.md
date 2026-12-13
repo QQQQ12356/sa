@@ -7,8 +7,32 @@
 - 普通逻辑字段加 SA_，如 MODEL_PATH→SA_MODEL_PATH；嵌套字段用双下划线，如 TRAINING.max_length→SA_TRAINING__MAX_LENGTH；HF_ENDPOINT 等真实环境变量不加前缀。
 - 布尔写 true/false，列表/字典使用严格 JSON，空可选字段写空字符串；SH 中的显式 export 会覆盖终端值，只有写了环境 fallback 的字段才继承终端。
 - 参数在匹配的 SH 修改，PY 只定义类型与执行。SA_ENTRY、SA_LAUNCHER、PROJECT_ROOT 是内部身份，不修改；参数、脚本与最终配置会归档。
-- 本表保留原编号入口及 Plain/Beacon 共享训练的参考默认值。新 QA 使用 official-read、greedy、32768 上下文和 200 调用；BCP 各模式及其他入口可不同，运行以当前 SH 为准。
+- 本表保留原编号入口及 Plain/Beacon 共享训练的参考默认值。新 QA 默认使用 official-read、greedy、32768 上下文和 200 调用；BCP 各模式及其他入口可不同，运行以当前 SH 为准。
 - 同名字段有阶段作用域：选题 LIMIT=0 全量，生成 LIMIT=-1 全量，HTML 报告 LIMIT=-1/0 全量；MAX_TOKENS 在教师/裁判中是各自单次响应预算。
+
+<a id="get-document"></a>
+### 官方协议的文档读取开关
+
+HotpotQA、MuSiQue、2WikiMultiHopQA、TriviaQA、NQ 和 BrowseComp-Plus 的 official 系列共用以下规则。在对应 SH 内编辑，两个阶段独立配置。开关控制模型能否调用工具，开启后模型仍可只搜索。
+
+| 阶段 | SH 参数 | 默认值与作用 |
+|---|---|---|
+| 教师采集 | `SA_ALLOW_VISIT` | 五套 QA 的 02、旧 43/48 默认 true。BrowseComp-Plus 的 36 默认 false，37 默认 true。决定教师工具列表、任务提示、学生协议和输出目录 |
+| 模型测试 | `SA_GENERATION__ALLOW_VISIT` | 五套 QA 的 Baseline、Plain、Beacon 01 默认 true。BrowseComp-Plus 的官方 48 默认 false，Baseline 50 默认 true。决定提示词、可执行工具和结果记录 |
+
+| 布尔值 | 实际模式 | 证据范围 |
+|---|---|---|
+| `false` | `official` | 只提供 `search(query)`，每次最多 5 条，每条片段最多 512 tokens。拒绝 `get_document`，QA 引用须来自已见的搜索片段 |
+| `true` | `official-read` | 额外提供 `get_document(docid)`，可读取已发现的索引段，NQ 邻段规则见 [NQ](datasets/nq.md)。不改变搜索排名和片段预算 |
+
+**以 NQ 仅搜索实验为例**
+
+1. 在 `scripts/data/nq/sh/02_collect.sh` 写 `export SA_ALLOW_VISIT=false`。输出在 `artifacts/datasets/nq-deepseek-trajectories/collections/official/<PROFILE>/`。切换模式不会续收另一目录的轨迹，同模式同 PROFILE 会尝试续收。
+2. 03 的 `SA_COLLECTION_DIR` 指向该目录。04 的 `SA_INPUTS` 填其中实际生成的 `judgments/<运行目录>/verified.jsonl` 路径列表。为新 SFT 使用独立的 `SA_PROFILE`，训练时选择对应产物。
+3. 在 `scripts/baseline/nq/sh/01_evaluate.sh` 写 `export SA_GENERATION__ALLOW_VISIT=false`。Plain、Beacon 同理。更新 `SA_RUN_NAME` 方便区分，清空 `SA_RESUME_FROM` 与 `SA_EVALUATION_DIR` 重新生成。名称不决定工具权限。
+4. 查看采集的 `collection.json` 中的 `mode` 和评测的 `evaluation.json` 中的 `generation.allow_visit`。单一官方训练模式须与测试一致。只重评分沿用原预测，无法改变已执行的工具。
+
+旧 original 协议的读取工具为 `visit`，Qwen 浏览器使用 search/open/find。以上开关说明仅适用于官方协议。Judge、离线 SFT 转换与训练不会重新执行检索。
 
 ## 2. 环境与公共路径
 
@@ -76,7 +100,7 @@
 
 | 字段 | 类型 / 默认 | 含义与约束 |
 |---|---|---|
-| prompt_profile | str；BCP=qwen-native，HotpotQA=benchmark | BCP 46 共享 Qwen 浏览器；旧 HotpotQA 47 使用 benchmark，新 QA 固定 official + allow_visit=true。入口固定协议，勿跨模式覆盖 |
+| prompt_profile | str；BCP=qwen-native，HotpotQA=benchmark | BCP 46 共享 Qwen 浏览器；旧 HotpotQA 47 使用 benchmark，新 QA 固定 official，allow_visit 默认 true。入口固定协议，勿跨模式覆盖 |
 | prompt_date | optional；空 | 仅原生 BCP，YYYY-MM-DD；空值用运行日，续测沿用原日期。跨方法请显式设相同日期 |
 | limit | int；-1 | -1 全量；正数取筛选后题集前 N 题；0 不合法；续测表示累计题数 |
 | max_context | int；BCP=131072，HotpotQA=32768 | 每轮输入加输出 token 上限。Beacon 同样按压缩前输入检查，不因压缩扩大题目预算 |
@@ -102,7 +126,7 @@
 | tool_call_retries | int；1 | HotpotQA/旧协议的格式错误修正次数，非负；不重试真实工具错误，原生 BCP 不使用 |
 | snippet_tokens | int；512 | HotpotQA/旧协议的每篇搜索摘录 token 上限；原生 BCP 使用摘要高亮和浏览器参数 |
 | read_tokens | int；4096 | HotpotQA/旧协议的每篇 visit 正文 token 上限；原生 BCP 使用 open 参数 |
-| allow_visit | bool；true | HotpotQA/旧协议是否启用 visit；原生 BCP 固定提供 search/open/find |
+| allow_visit | bool；true | official 控制 get_document，旧协议控制 visit；原生 BCP 固定提供 search/open/find |
 
 | vLLM 字段（仅 Baseline/Plain） | 类型 / 默认 | 含义 |
 |---|---|---|
@@ -316,7 +340,7 @@ Plain 位于 TRAINING.loss_segments，Beacon 位于 BEACON.loss_segments。默�
 
 ## 12. 教师采集
 
-这些是顶层 SA_参数，不是 GENERATION__评测字段。新 QA/MuSiQue 固定 native/official-read、top-5/512，默认 BM25。[NQ](datasets/nq.md#dpr) 可用 RETRIEVER=dpr-nq，EMBEDDING_DEVICE 默认 cpu。BCP34–38/41 按各自 schema 开放。
+这些是顶层 SA_参数，不是 GENERATION__评测字段。新 QA/MuSiQue 固定 native，学生可选 official 或 official-read、top-5/512，默认 BM25。[NQ](datasets/nq.md#dpr) 可用 RETRIEVER=dpr-nq，EMBEDDING_DEVICE 默认 cpu。BCP34–38/41 按各自 schema 开放。
 
 | 参数 | 意义与约束 |
 |---|---|

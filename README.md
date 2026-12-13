@@ -1,5 +1,7 @@
 # SearchAgent
 
+在五套 QA 和 BrowseComp-Plus 的官方协议中，采集用 `SA_ALLOW_VISIT`，测试用 `SA_GENERATION__ALLOW_VISIT`。详见 [get_document 开关、默认值与目录示例](docs/60_parameters.md#get-document)。
+
 面向检索增强智能体的训练与评测框架，用于研究多轮搜索任务中的上下文压缩。项目基于 Qwen3 / Qwen3.5，实现 Plain 监督微调、Beacon 压缩训练及原始模型 Baseline 对照，提供数据准备、教师轨迹采集、训练、评测和结果分析流程。
 
 ## 主要功能

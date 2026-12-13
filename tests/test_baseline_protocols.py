@@ -38,12 +38,17 @@ def test_baseline_launch_routes_base_model_without_training(stem, profile, readi
 
 
 @pytest.mark.parametrize('stem,profile,reading', MODES[1:])
-def test_read_capability_cannot_be_switched_in_place(stem, profile, reading):
+def test_only_official_allows_switching_read_capability(stem, profile, reading):
     cfg = settings(stem)
     cfg['GENERATION']['allow_visit'] = not reading
     with patch.object(offline_entry, 'load_settings', return_value=cfg), \
-         pytest.raises(ValueError, match='对应入口'):
-        offline_entry.launch('baseline', stem + '.py', {})
+         patch('search_comp.experiments.benchmarks.run_offline_benchmark') as run:
+        if profile == 'official':
+            offline_entry.launch('baseline', stem + '.py', {})
+            assert run.call_args.kwargs['generation']['allow_visit'] is not reading
+        else:
+            with pytest.raises(ValueError, match='对应入口'):
+                offline_entry.launch('baseline', stem + '.py', {})
 
 
 def test_scoring_rejects_another_read_mode(tmp_path):

@@ -380,7 +380,7 @@ def score(*, method, benchmark, evaluation_dir, run_name, judge, environment):
             if options.get("judge_backend") != "openai":
                 options["judge_model"] = path(options["judge_model"]) if options.get("judge_model") else None
             if benchmark in QA_BENCHMARKS and source['generation'].get('prompt_profile') == 'official':
-                options.update(prompt_profile='official', allow_visit=True,
+                options.update(prompt_profile='official', allow_visit=source['generation']['allow_visit'],
                     snippet_tokenizer_path=path(source['generation']['snippet_tokenizer_path']))
             run(offline_options(benchmark, source["benchmark_dir"], action="score", **common, **options))
     return output

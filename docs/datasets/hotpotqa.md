@@ -1,5 +1,7 @@
 # HotpotQA（hotpotqa）
 
+采集用 `SA_ALLOW_VISIT`，测试用 `SA_GENERATION__ALLOW_VISIT`。详见 [get_document 开关、默认值与目录示例](../60_parameters.md#get-document)。
+
 公共配置：[环境](../10_environment.md) · [数据处理](../20_data.md) · [训练](../30_training.md) · [测试](../40_evaluation.md) · [参数](../60_parameters.md)。本文件只维护该数据集的来源、划分、入口和特例。
 
 ## 1. 数据与评测范围
@@ -45,7 +47,7 @@ bash scripts/data/hotpotqa/sh/04_prepare_sft.sh
 | 裁判 | COLLECTION_DIR 填 02 输出，URLS/MODEL 匹配本地裁判服务；只用完整 verified.jsonl |
 | SFT PROFILE | `hotpotqa_official_corpus_read_qwen35_L16384_s42`；INPUTS 填 03 输出，MODELS 与后续训练 MODEL_PATH 一致 |
 
-采集固定与 MuSiQue 相同的 native teacher/official-read、top-5/512 和索引段完整读取。覆盖不足的失败或不正确回答不进入合格训练；不保证语料包含每题答案。预算、续收、错误桶和隔离规则统一见 20 与 60。
+采集使用 native teacher，搜索固定 top-5/512，默认允许读取索引段全文。覆盖不足的失败或不正确回答不进入合格训练；不保证语料包含每题答案。预算、续收、错误桶和隔离规则统一见 20 与 60。
 
 ## 4. 训练与测试入口
 
@@ -59,7 +61,7 @@ bash scripts/plain/hotpotqa/sh/01_evaluate.sh
 bash scripts/beacon/hotpotqa/sh/01_evaluate.sh
 ```
 
-Plain/Beacon 的 DATASET_NAME 为 `hotpotqa-deepseek-trajectories`，DATASET_DIR 指向 04 输出。混合训练时也可在 01_evaluate 中填 mixed 实验的 TRAINING_RUN。固定 official-read 和原 dev；测试前核验 train 指纹与完整目标题集，OVERLAP=off 不关闭保护。评分/续测及端口配置见 40。
+Plain/Beacon 的 DATASET_NAME 为 `hotpotqa-deepseek-trajectories`，DATASET_DIR 指向 04 输出。混合训练时也可在 01_evaluate 中填 mixed 实验的 TRAINING_RUN。默认 official-read，可切换为 official，沿用原 dev；测试前核验 train 指纹与完整目标题集，OVERLAP=off 不关闭保护。评分/续测及端口配置见 40。
 
 <a id="legacy"></a>
 
@@ -74,7 +76,7 @@ Plain/Beacon 的 DATASET_NAME 为 `hotpotqa-deepseek-trajectories`，DATASET_DIR
 | 采集/裁判/SFT | `43_collect_hotpotqa_deepseek.sh` → `44_judge_hotpotqa_deepseek.sh` → `45_prepare_hotpotqa_deepseek_sft.sh` |
 | 三方法测试 | `scripts/<method>/sh/47_run_hotpotqa.sh`，共享 benchmark 提示词，官方 HotpotQA 评分 |
 
-42 的 COVERAGE_POLICY=complete 只保留支持句在 abstracts 中全部核验的 train 题，all 保留并标记未确认覆盖；PROTECTED_QUESTIONS 补充其他题集。43 使用 native/official-read，来源仍是 hotpotqa-deepseek-trajectories，选题/采集/SFT 的旧 PROFILE 不带 flashrag。
+42 的 COVERAGE_POLICY=complete 只保留支持句在 abstracts 中全部核验的 train 题，all 保留并标记未确认覆盖；PROTECTED_QUESTIONS 补充其他题集。43 默认使用 native/official-read，来源仍是 hotpotqa-deepseek-trajectories，选题/采集/SFT 的旧 PROFILE 不带 flashrag。
 
 已有 43 采集且 44 Judge 完成时，直接将完整检验目录的 verified.jsonl 填入 45 的 INPUTS，MODELS 填实际训练 tokenizer，使用未存在的 SFT PROFILE 即可继续。无需重跑 32/42/43/44，也无需迁移到新 official_v1。统一入口 03_judge/04_prepare_sft 与旧 44/45 共用核心实现；若使用它们，显式把 COLLECTION_DIR/INPUTS 改为旧产物路径，不能沿用其默认的新采集路径。
 

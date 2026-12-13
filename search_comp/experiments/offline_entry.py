@@ -70,9 +70,9 @@ def launch(method, filename, schema, *, benchmark="browsecomp-plus"):
                     '50': 'official', '51': 'original'}.get(number)
         if expected and settings['GENERATION']['prompt_profile'] != expected:
             raise ValueError(f'{number} 入口固定使用 {expected}；浏览器/官方/原始实验须使用各自入口')
-        if method == 'baseline' and number in {'48', '49', '50', '51'}:
+        if method == 'baseline' and number in {'49', '51'}:
             if settings['GENERATION']['allow_visit'] != (number in {'50', '51'}):
-                raise ValueError('baseline 48/49 仅搜索，50/51 开启读取；请使用对应入口')
+                raise ValueError('baseline 49 仅搜索，51 开启读取；请使用对应入口')
         if expected and settings.get('EVALUATION_DIR'):
             from .runtime import path, read_json
             record = path(settings['EVALUATION_DIR']) / 'evaluation.json'

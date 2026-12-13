@@ -17,7 +17,7 @@ export SA_SEED=42
 
 至少两个不同注册来源，比例为等长的非负整数，至少一项>0。1:0 允许只取 NQ 训练样本，但 TriviaQA 父版本和保护题仍保留。完全不需要某来源时从 DATASETS 删除，同时删除其比例项。
 
-当前支持 openseeker-chatml-v3-original-answer 文本轨迹，包括本次全部 official-read；qwen-native-browser-v1 结构化数据不直接进入此混合器。父数据应先完成各自质量筛选，MODELS/训练 MODEL_PATH 与 TOKENIZER 身份一致。
+当前支持 openseeker-chatml-v3-original-answer 文本轨迹，包括 official 与 official-read；qwen-native-browser-v1 结构化数据不直接进入此混合器。父数据应先完成各自质量筛选，MODELS/训练 MODEL_PATH 与 TOKENIZER 身份一致。
 
 ## 2. 采样和隔离
 
@@ -49,7 +49,7 @@ bash scripts/beacon/mixed/sh/00_train.sh
 
 训练 DATASET_NAME=mixed、DATASET_DIR 填混合输出，MODEL_PATH 匹配 TOKENIZER，训练 max_length 不小于混合上限；默认先 PLAN_ONLY 检查。按每个目标数据集的 01_evaluate 填写此 mixed 训练的 TRAINING_RUN，分别报告成绩，不合成无明确权重的总分。
 
-新 QA 固定 official-read 无需覆盖 PROMPT_DATA；使用原始训练提示词的旧评测，需单一且与工具能力匹配的 system/tools。混合不会自动把不同 system 改成同一协议。
+新 QA 使用 official 或 official-read，无需覆盖 PROMPT_DATA；使用原始训练提示词的旧评测，需单一且与工具能力匹配的 system/tools。混合不会自动把不同 system 改成同一协议。
 
 ## 4. 旧入口
 

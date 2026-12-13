@@ -1,5 +1,7 @@
 # 数据集索引
 
+采集用 `SA_ALLOW_VISIT`，测试用 `SA_GENERATION__ALLOW_VISIT`。详见 [get_document 开关、默认值与目录示例](../60_parameters.md#get-document)。
+
 文件名使用脚本目录/注册标识，小写并保留原连字符。每个数据集只保留一份说明，含来源与划分、数据处理、训练、测试和特例。
 
 公共设置见[环境](../10_environment.md)、[数据](../20_data.md)、[训练](../30_training.md)、[测试](../40_evaluation.md)、[参数](../60_parameters.md)、[报告](../70_artifacts.md)。

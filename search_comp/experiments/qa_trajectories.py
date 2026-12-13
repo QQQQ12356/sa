@@ -91,9 +91,10 @@ def prepare_questions(*, dataset, profile, benchmark_dir, protected_questions,
     return output
 
 
-def collect(*, dataset, **settings):
+def collect(*, dataset, allow_visit=True, **settings):
     from .trajectory_collection import collect as collect_trajectories
-    return collect_trajectories(mode='official-read', teacher_protocol='native', question_dataset=dataset,
+    return collect_trajectories(mode='official', allow_visit=allow_visit,
+        teacher_protocol='native', question_dataset=dataset,
         prompt_data=None, tokenizer_path=settings['snippet_tokenizer_path'],
         topk=5, snippet_tokens=512, read_tokens=4096, **settings)
 

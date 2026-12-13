@@ -32,6 +32,7 @@ export SA_GENERATION__SNIPPET_TOKENS=512
 export SA_GENERATION__READ_TOKENS=4096  # original 读取预算；official 返回全文，不在此截断。
 export SA_GENERATION__MAX_TOOL_TOKENS=32768
 export SA_GENERATION__TOOL_CALL_RETRIES=1
+# true 允许 get_document，false 仅 search。与训练主分片对齐，切换时更新 RUN_NAME。
 export SA_GENERATION__ALLOW_VISIT=true
 
 export VLLM_GPU_MEMORY_UTILIZATION="${VLLM_GPU_MEMORY_UTILIZATION:-${SA_VLLM_GPU_MEMORY:-0.90}}"

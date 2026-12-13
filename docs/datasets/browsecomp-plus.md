@@ -1,5 +1,7 @@
 # BrowseComp-Plus（browsecomp-plus）
 
+采集用 `SA_ALLOW_VISIT`，测试用 `SA_GENERATION__ALLOW_VISIT`。详见 [get_document 开关、默认值与目录示例](../60_parameters.md#get-document)。
+
 本文件统一维护题目/检索资源、上游 SFT、本地教师和各协议测试。通用采集/质量见[20](../20_data.md)，训练见[30](../30_training.md)，测试/恢复见[40](../40_evaluation.md)，字段全集见[60](../60_parameters.md)。
 
 ## 1. 数据身份与隔离

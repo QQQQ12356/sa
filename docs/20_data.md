@@ -173,7 +173,7 @@ NQ 额外排除 MuSiQue 官方 `dev_test_singlehop_questions_v1.0.json` 中的�
 
 ## 4. 教师采集与工具协议
 
-五个 QA 的 02_collect 使用同一 TEACHER_SYSTEM、native API tools 和 official-read 学生协议；教师请求只有系统/任务提示、当前问题及实际工具结果。search 固定 top-5、Qwen3-0.6B tokenizer 的 512-token 片段；get_document 返回完整正文。答案和覆盖诊断只在本地保存，不能作为教师证据。
+五个 QA 的 02_collect 使用同一 TEACHER_SYSTEM、native API tools 和可选的 official / official-read 学生协议；教师请求只有系统/任务提示、当前问题及实际工具结果。search 固定 top-5、Qwen3-0.6B tokenizer 的 512-token 片段。开启读取时 get_document 返回完整正文。采集用 `SA_ALLOW_VISIT`，测试用 `SA_GENERATION__ALLOW_VISIT`。详见 [get_document 开关、默认值与目录示例](60_parameters.md#get-document)。答案和覆盖诊断只在本地保存，不能作为教师证据。
 
 BrowseComp-Plus 另有 original、official、openseeker、qwen-native 等入口，见[专属文档](datasets/browsecomp-plus.md)。native teacher→文本学生与 qwen-native 浏览器不是同一协议：前者保留原生调用档案再转换为文本；后者保存结构化浏览器消息，训练/测试共用 Qwen 模板与长观测策略。
 

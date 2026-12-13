@@ -1,5 +1,7 @@
 # MuSiQue（musique）
 
+采集用 `SA_ALLOW_VISIT`，测试用 `SA_GENERATION__ALLOW_VISIT`。详见 [get_document 开关、默认值与目录示例](../60_parameters.md#get-document)。
+
 公共配置：[环境](../10_environment.md) · [数据处理](../20_data.md) · [训练](../30_training.md) · [测试](../40_evaluation.md) · [参数](../60_parameters.md)。
 
 ## 1. 数据与评测范围
@@ -42,7 +44,7 @@ bash scripts/data/musique/sh/04_prepare_sft.sh
 
 00_assets 的 download-data/download-corpus 同时下载官方 dev/test 单跳种子排除文件；PHASE=download-associations 可为已有 benchmark 独立补齐。该文件通过固定镜像 commit+SHA256 校验，与候选池资源的 REVISION 独立。SFT 从 benchmark/raw 读取并冻结规则；NQ+MuSiQue 混合会合并它，零权重 MuSiQue 仍保护全部种子。具体来源与升级步骤见 [NQ 关联保护](nq.md#association) 和[混合](mixed.md#association)。MuSiQue 仍优先使用自己的官方候选资源，不把 wiki18 作为本入口的替换语料。
 
-教师/学生协议与其他 QA 相同：native teacher、official-read、BM25、top-5/512、get_document 全文。支持事实、分解、答案别名保留本地，不进入教师请求。解释引用需可追溯，但引用校验不替代语义蕴含判断。SFT 超长整条过滤，错误桶/长度变化从 verified 另建 PROFILE 重新处理。
+教师/学生协议与其他 QA 相同：native teacher、BM25、top-5/512，默认允许 get_document 读取全文。支持事实、分解、答案别名保留本地，不进入教师请求。解释引用需可追溯，但引用校验不替代语义蕴含判断。SFT 超长整条过滤，错误桶/长度变化从 verified 另建 PROFILE 重新处理。
 
 ## 3. 训练与测试入口
 
@@ -58,4 +60,4 @@ bash scripts/beacon/musique/sh/01_evaluate.sh
 
 ## 4. 旧编号对应
 
-`scripts/data/sh/46_prepare_musique.sh`、47_prepare_musique_deepseek、48_collect_musique_deepseek、49_judge_musique_deepseek、50_prepare_musique_deepseek_sft 分别对应 00–04，SH/PY 后缀保持原样，逻辑相同。旧编号默认目录与 PROFILE 保留，嵌套入口默认使用 official_v2 和带 association 的新 SFT PROFILE。旧训练也可用 11_train_research，设置本来源。跨数据集测 BrowseComp-Plus 时使用 official-read 匹配入口并按其要求排除训练重合，不能将不同语料成绩等同。
+`scripts/data/sh/46_prepare_musique.sh`、47_prepare_musique_deepseek、48_collect_musique_deepseek、49_judge_musique_deepseek、50_prepare_musique_deepseek_sft 分别对应 00–04，SH/PY 后缀保持原样，逻辑相同。旧编号默认目录与 PROFILE 保留，嵌套入口默认使用 official_v2 和带 association 的新 SFT PROFILE。旧训练也可用 11_train_research，设置本来源。跨数据集测 BrowseComp-Plus 时按训练模式选择 official 或 official-read 入口并按其要求排除训练重合，不能将不同语料成绩等同。

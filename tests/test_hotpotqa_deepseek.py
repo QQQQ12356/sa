@@ -87,7 +87,8 @@ def parameters(name):
     return {key.lower(): value for key, value in launcher_defaults(launcher, schema).items()}
 
 
-def test_native_collection_judging_and_resume_keep_hotpot_identity(environment, tmp_path, monkeypatch):
+@pytest.mark.parametrize('allow_visit', [False, True])
+def test_native_collection_judging_and_resume_keep_hotpot_identity(environment, tmp_path, monkeypatch, allow_visit):
     root, questions = environment
     from search_comp.workflows import offline_benchmark as backend
     monkeypatch.setattr(backend, 'load_snippet_tokenizer', lambda _: Tokenizer())
@@ -101,9 +102,11 @@ def test_native_collection_judging_and_resume_keep_hotpot_identity(environment, 
         return dict(choices=[dict(message=message, finish_reason='tool_calls' if name else 'stop')],
                     usage=dict(completion_tokens=10))
 
-    responses = iter([response('search', dict(query='France capital')),
-                      response('get_document', dict(docid='130')),
-                      response(content='Explanation: It is Paris [130].\nExact Answer: Paris\nConfidence: 99%')])
+    steps = [response('search', dict(query='France capital'))]
+    if allow_visit:
+        steps.append(response('get_document', dict(docid='130')))
+    steps.append(response(content='Explanation: It is Paris [130].\nExact Answer: Paris\nConfidence: 99%'))
+    responses = iter(steps)
 
     def teacher(messages, budget):
         snapshots.append(copy.deepcopy(messages))
@@ -111,18 +114,23 @@ def test_native_collection_judging_and_resume_keep_hotpot_identity(environment, 
     teacher.options = dict(model='fixture')
     monkeypatch.setattr(tc, 'TeacherClient', lambda *args, **kwargs: teacher)
     options = parameters('43_collect_hotpotqa_deepseek')
-    options.update(benchmark_dir=str(root), questions_dir=str(questions), profile='fixture',
+    options.update(allow_visit=allow_visit, benchmark_dir=str(root), questions_dir=str(questions), profile='fixture',
                    snippet_tokenizer_path=str(tmp_path), target_count=1, workers=1)
     directory = hp.collect(**options)
     row = next(records(directory / 'trajectories.jsonl'))
     assert row['source'] == HOTPOT_SOURCE
     assert row['upstream_split'] == 'train'
-    assert row['tool_call_counts'] == dict(search=1, get_document=1)
+    mode = 'official-read' if allow_visit else 'official'
+    assert directory.parent.name == row['system_prompt_mode'] == mode
+    assert row['tool_call_counts'] == (dict(search=1, get_document=1) if allow_visit else dict(search=1))
+    if allow_visit:
+        with pytest.raises(ValueError, match='document_read'):
+            validate_hotpot_evidence(dict(row, system_prompt_mode='official'))
     assert 'Paris' not in json.dumps(snapshots[0])
     assert 'supporting_facts' not in json.dumps(snapshots)
-    assert row['evidence_diagnostics']['read_gold_documents'] == 1
+    assert row['evidence_diagnostics']['read_gold_documents'] == int(allow_visit)
     assert hp.collect(**options) == directory
-    assert len(snapshots) == 3  # Completed questions do not call the teacher again.
+    assert len(snapshots) == len(steps)  # Completed questions do not call the teacher again.
 
     from search_comp.evaluation import judging
     def client(messages, endpoint=0):
@@ -140,7 +148,7 @@ def test_native_collection_judging_and_resume_keep_hotpot_identity(environment, 
     measured, facts, error = preparation.measure((HOTPOT_SOURCE, 0, judged))
     assert error is None, error
     assert measured['lengths']['student']['assistant'] > 0
-    assert facts['calls'] == 2
+    assert facts['calls'] == len(steps) - 1
     from search_comp.experiments.training import TRAINING_SOURCES
     assert TRAINING_SOURCES[HOTPOT_SOURCE] == {HOTPOT_SOURCE}
     # Exercise the actual source checks, grouped SFT export and training config;
@@ -173,7 +181,7 @@ def test_native_collection_judging_and_resume_keep_hotpot_identity(environment, 
     cfg, manifest, _ = resolve_training('plain', HOTPOT_SOURCE, prepared, 'student', 'qwen35',
                                        dict(max_length=16384), {})
     assert cfg['train_data_path'] == str(prepared / 'train.jsonl')
-    assert manifest['prompt_modes'] == {'official-read': 1}
+    assert manifest['prompt_modes'] == {mode: 1}
     identity = json.loads((directory / 'collection.json').read_text())
     with pytest.raises(ValueError, match='source'):
         CollectionStore(directory / 'state.sqlite', dict(identity, source=SOURCE))

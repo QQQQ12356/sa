@@ -162,8 +162,5 @@ def prepare_questions(*, phase, profile, benchmark_dir, data, revision, coverage
 
 
 def collect(**settings):
-    """Independent launcher; share the official-read native teacher implementation."""
-    from .trajectory_collection import collect as collect_trajectories
-    return collect_trajectories(mode='official-read', teacher_protocol='native',
-        prompt_data=None, tokenizer_path=settings['snippet_tokenizer_path'],
-        topk=5, snippet_tokens=512, read_tokens=4096, retriever='bm25', **settings)
+    from .qa_trajectories import collect as collect_qa
+    return collect_qa(dataset='hotpotqa', retriever='bm25', **settings)

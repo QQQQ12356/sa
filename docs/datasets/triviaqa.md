@@ -1,5 +1,7 @@
 # TriviaQA（triviaqa）
 
+采集用 `SA_ALLOW_VISIT`，测试用 `SA_GENERATION__ALLOW_VISIT`。详见 [get_document 开关、默认值与目录示例](../60_parameters.md#get-document)。
+
 公共配置：[环境](../10_environment.md) · [数据处理](../20_data.md) · [训练](../30_training.md) · [测试](../40_evaluation.md) · [参数](../60_parameters.md)。本文件只维护该数据集的来源、划分、入口和特例。
 
 ## 1. 数据与评测范围
@@ -45,7 +47,7 @@ bash scripts/data/triviaqa/sh/04_prepare_sft.sh
 | 裁判 | COLLECTION_DIR 填 02 输出，URLS/MODEL 匹配本地裁判服务；只用完整 verified.jsonl |
 | SFT PROFILE | `triviaqa_official_corpus_read_qwen35_L16384_s42`；INPUTS 填 03 输出，MODELS 与后续训练 MODEL_PATH 一致 |
 
-采集固定与 MuSiQue 相同的 native teacher/official-read、top-5/512 和索引段完整读取。覆盖不足的失败或不正确回答不进入合格训练；不保证语料包含每题答案。预算、续收、错误桶和隔离规则统一见 20 与 60。
+采集使用 native teacher，搜索固定 top-5/512，默认允许读取索引段全文。覆盖不足的失败或不正确回答不进入合格训练；不保证语料包含每题答案。预算、续收、错误桶和隔离规则统一见 20 与 60。
 
 ## 4. 训练与测试入口
 
@@ -59,4 +61,4 @@ bash scripts/plain/triviaqa/sh/01_evaluate.sh
 bash scripts/beacon/triviaqa/sh/01_evaluate.sh
 ```
 
-Plain/Beacon 的 DATASET_NAME 为 `triviaqa-deepseek-trajectories`，DATASET_DIR 指向 04 输出。混合训练时也可在 01_evaluate 中填 mixed 实验的 TRAINING_RUN。固定 official-read 和原 test；测试前核验 train 指纹与完整目标题集，OVERLAP=off 不关闭保护。评分/续测及端口配置见 40。
+Plain/Beacon 的 DATASET_NAME 为 `triviaqa-deepseek-trajectories`，DATASET_DIR 指向 04 输出。混合训练时也可在 01_evaluate 中填 mixed 实验的 TRAINING_RUN。默认 official-read，可切换为 official，沿用原 test；测试前核验 train 指纹与完整目标题集，OVERLAP=off 不关闭保护。评分/续测及端口配置见 40。

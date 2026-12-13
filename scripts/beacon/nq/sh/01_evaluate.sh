@@ -55,6 +55,7 @@ export SA_GENERATION__TITLE_WEIGHT=1.0  # 必须与 00_assets 的 TITLE_WEIGHT �
 export SA_GENERATION__TOPK=5
 export SA_GENERATION__SNIPPET_TOKENS=512  # 本入口工具返回设置。
 export SA_GENERATION__READ_TOKENS=4096
+# true 允许 get_document，false 仅 search。与训练主分片对齐，切换时更新 RUN_NAME。
 export SA_GENERATION__ALLOW_VISIT=true
 
 

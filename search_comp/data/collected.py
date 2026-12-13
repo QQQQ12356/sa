@@ -18,7 +18,7 @@ def validate_training_evidence(row):
     import re
 
     if (row.get('upstream_dataset') != dataset or row.get('upstream_split') != 'train'
-            or row.get('system_prompt_mode') != 'official-read'):
+            or row.get('system_prompt_mode') not in {'official', 'official-read'}):
         raise ValueError(f'invalid_{label}_collection_provenance')
     discovered, observed = set(), set()
     for execution in row.get('tool_executions', []):
@@ -31,7 +31,7 @@ def validate_training_evidence(row):
             observed.update(ids)
         elif execution['name'] == 'get_document':
             docid = execution['arguments']['docid']
-            if (docid not in discovered or not isinstance(body, dict)
+            if (row['system_prompt_mode'] != 'official-read' or docid not in discovered or not isinstance(body, dict)
                     or str(body.get('docid')) != docid or not body.get('text', '').strip()):
                 raise ValueError(f'invalid_{label}_document_read')
             observed.add(docid)

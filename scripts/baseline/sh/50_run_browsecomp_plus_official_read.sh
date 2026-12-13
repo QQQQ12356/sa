@@ -36,7 +36,8 @@ export SA_GENERATION__SNIPPET_TOKENS=512
 export SA_GENERATION__READ_TOKENS=4096  # original 读取预算；official 返回全文，不在此截断。
 export SA_GENERATION__MAX_TOOL_TOKENS=32768  # 单条序列化工具响应上限；超限结束为 tool_budget。
 export SA_GENERATION__TOOL_CALL_RETRIES=1
-export SA_GENERATION__ALLOW_VISIT=true  # 此入口固定读取能力；48/49 仅搜索，50/51 可阅读全文。
+# true 允许 get_document，false 仅 search。与训练主分片对齐，切换时更新 RUN_NAME。
+export SA_GENERATION__ALLOW_VISIT=true
 
 # 推理端口支持逗号分隔的本机副本。每个副本最多同时处理 32 题。
 # vLLM 显存使用比例；仅 serve 模式生效，修改后需重启服务。

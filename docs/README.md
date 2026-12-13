@@ -1,5 +1,7 @@
 # 文档导航与维护
 
+采集用 `SA_ALLOW_VISIT`，测试用 `SA_GENERATION__ALLOW_VISIT`。详见 [get_document 开关、默认值与目录示例](60_parameters.md#get-document)。
+
 通用手册采用 `NN_topic.md` 命名，按实验顺序排列；数据集采用 `datasets/<dataset>.md`，标识与脚本目录、benchmark 或数据来源保持一致。入口是 [项目首页](../README.md)，数据集索引是 [datasets/README.md](datasets/README.md)。
 
 | 文件 | 唯一维护的内容 |

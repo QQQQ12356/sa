@@ -214,7 +214,8 @@ def test_actual_offline_scoring_routes_to_answer_metrics(environment, tmp_path):
     assert 'answer-only' in summary['metric']
 
 
-def test_public_generation_archive_and_separate_score(environment, tmp_path, monkeypatch):
+@pytest.mark.parametrize('allow_visit', [False, True])
+def test_public_generation_archive_and_separate_score(environment, tmp_path, monkeypatch, allow_visit):
     dataset, root = environment
     from search_comp.experiments import benchmarks
     from search_comp.workflows import offline_benchmark as backend
@@ -230,10 +231,11 @@ def test_public_generation_archive_and_separate_score(environment, tmp_path, mon
         return predictions
     monkeypatch.setattr(backend, 'run_phase', generate)
     generation = settings('baseline', dataset, '01_evaluate')['generation']
-    generation.update(vllm_urls=None, snippet_tokenizer_path=tmp_path)
+    generation.update(allow_visit=allow_visit, vllm_urls=None, snippet_tokenizer_path=tmp_path)
     evaluation = benchmarks.evaluate(method='baseline', benchmark=dataset, benchmark_dir=root,
         training_run=None, model_path=model, prompt_data=None, run_name='public',
         generation=generation, environment={})
+    assert read_json(evaluation / 'evaluation.json')['generation']['allow_visit'] is allow_visit
     scored = benchmarks.score(method='baseline', benchmark=dataset, evaluation_dir=evaluation,
         run_name='score', judge=dict(llm_judge=False, judge_model=None), environment={})
     summary = read_json(scored / 'results/summary.metrics.json')
