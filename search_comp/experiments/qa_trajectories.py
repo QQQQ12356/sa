@@ -183,7 +183,7 @@ def validate_isolation(directory, manifest):
             raise ValueError('training question overlaps MuSiQue held-out single-hop associations')
 
 
-def score_answers(questions, predictions, output):
+def score_answers(questions, predictions, output, *, nq_judge=None, attempts=3, preflight=True):
     """Answer-only EM/F1, best matching accepted alias, all questions in denominator."""
     from search_comp.evaluation.em_f1 import compute_em, compute_f1
     from search_comp.offline.browsecomp_plus import extract_exact_answer
@@ -202,7 +202,14 @@ def score_answers(questions, predictions, output):
         details.append(dict(id=row['id'], prediction=answer, completed=completed,
             em=max(compute_em(answer, a) for a in aliases) if answer else 0.0,
             f1=max(compute_f1(answer, a) for a in aliases) if answer else 0.0))
-    write_json(Path(output) / 'per_question.json', details)
-    return dict(metric='answer-only alias-max EM/F1 (fractions 0..1)',
+    summary = dict(metric='answer-only alias-max EM/F1 (fractions 0..1)',
                 em=sum(r['em'] for r in details) / len(details),
                 f1=sum(r['f1'] for r in details) / len(details), count=len(details), complete=True)
+
+    if nq_judge is not None:
+        from search_comp.offline.scoring import score_answer_equivalence
+        summary.update(score_answer_equivalence(
+            questions, {r['id']: r for r in details}, Path(output), nq_judge,
+            attempts, preflight, benchmark='nq'))
+    write_json(Path(output) / 'per_question.json', details)
+    return summary

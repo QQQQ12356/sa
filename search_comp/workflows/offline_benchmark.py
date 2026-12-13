@@ -628,7 +628,8 @@ def score_phase(args, output, rows, manifest, prediction_path, *, recovery=None)
     judge = None
     judge_backend = getattr(args, "judge_backend", "local")
     needs_judge = (args.benchmark == 'browsecomp-plus' and not args.retrieval_only
-                   or args.benchmark == 'hotpotqa' and (getattr(args, 'llm_judge', False) or args.judge_model))
+                   or args.benchmark == 'hotpotqa' and (getattr(args, 'llm_judge', False) or args.judge_model)
+                   or args.benchmark == 'nq' and getattr(args, 'llm_judge', False))
     if needs_judge and judge_backend == "openai":
         from search_comp.evaluation.judging import ChatJudge
         client = ChatJudge(args.judge_url, args.judge_model, os.environ["OPENAI_API_KEY"],
@@ -653,7 +654,12 @@ def score_phase(args, output, rows, manifest, prediction_path, *, recovery=None)
     from search_comp.data.qa_registry import FORMAT, QA_BENCHMARKS
     if manifest.get('format') == FORMAT or args.benchmark in QA_BENCHMARKS - {'hotpotqa'}:
         from search_comp.experiments.qa_trajectories import score_answers
-        summary = score_answers(rows, predictions, output)
+        if args.benchmark == 'nq' and judge is not None:
+            summary = score_answers(rows, predictions, output, nq_judge=judge,
+                                    attempts=args.judge_attempts, preflight=not args.skip_judge_preflight)
+            summary.update(judge_backend=judge_backend, judge_model=str(args.judge_model))
+        else:
+            summary = score_answers(rows, predictions, output)
     elif args.benchmark == 'hotpotqa':
         summary = score_hotpot(args.root, rows, predictions, output, judge,
                                args.judge_attempts, not args.skip_judge_preflight)
@@ -733,7 +739,7 @@ def make_parser():
     parser.add_argument("--max-tool-tokens", type=int, default=32768)
     parser.add_argument("--observation-window", type=int, default=0)
     parser.add_argument("--judge-model", type=Path)
-    parser.add_argument('--llm-judge', action='store_true', help='Add HotpotQA semantic judging alongside official EM/F1')
+    parser.add_argument('--llm-judge', action='store_true', help='Add NQ or HotpotQA semantic judging alongside EM/F1')
     parser.add_argument("--retrieval-only", action="store_true")
     parser.add_argument("--judge-max-tokens", type=int, default=4096)
     parser.add_argument("--judge-max-context", type=int, default=32768)
@@ -862,8 +868,9 @@ def run(args):
         parser.error("observation-window must be nonnegative and is only supported for BrowseComp-Plus")
     judge_backend = getattr(args, "judge_backend", "local")
     if judge_backend == "openai":
-        if args.benchmark != "browsecomp-plus" or args.action != "score" or not args.judge_model:
-            parser.error("OpenAI judging requires a model name and BrowseComp-Plus score action")
+        supported = args.benchmark == 'browsecomp-plus' or (args.benchmark == 'nq' and args.llm_judge)
+        if not supported or args.action != "score" or not args.judge_model:
+            parser.error("OpenAI judging requires a model name and a BrowseComp-Plus or NQ LLM score action")
         if not os.environ.get("OPENAI_API_KEY"):
             parser.error("OpenAI judging requires OPENAI_API_KEY")
         args.judge_url = http_endpoint(args.judge_url)

@@ -27,10 +27,14 @@ MIX_SCHEMA = {name: {'env': 'SA_' + name, 'type': kind} for name, kind in {
     'RATIO': 'str', 'SEED': 'int'}.items()}
 
 
-def evaluation_schema(method):
-    return {k: v for k, v in launcher_schema(method, 'browsecomp-plus').items()
-            if not k.startswith('JUDGE__') and k not in {
-                'GENERATION__QUESTION_SELECTION', 'GENERATION__PROMPT_DATE'}}
+def evaluation_schema(method, dataset=None):
+    schema = {k: v for k, v in launcher_schema(method, 'browsecomp-plus').items()
+              if (dataset == 'nq' or not k.startswith('JUDGE__')) and k not in {
+                  'GENERATION__QUESTION_SELECTION', 'GENERATION__PROMPT_DATE'}}
+    if dataset == 'nq':
+        schema.update({k: v for k, v in launcher_schema(method, 'hotpotqa').items()
+                       if k.startswith('JUDGE__')})
+    return schema
 
 
 def evaluate_dataset(*, method, dataset, filename, schema):
@@ -51,8 +55,6 @@ def evaluate_dataset(*, method, dataset, filename, schema):
         from search_comp.offline.qa import prepared_environment
         from .runtime import path
         prepared_environment(path(settings['BENCHMARK_DIR']), dataset)
-    judge = dict(llm_judge=False, judge_model=None, judge_max_tokens=4096,
-                 judge_attempts=3, judge_max_context=32768, judge_enable_thinking=False,
-                 judge_temperature=0, judge_top_p=0.8, judge_top_k=20, seed=42)
+    judge = settings.pop('JUDGE', dict(llm_judge=False, judge_model=None))
     return run_offline_benchmark(method=method, benchmark=dataset, judge=judge,
                                 **{key.lower(): value for key, value in settings.items()})

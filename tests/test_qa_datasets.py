@@ -240,6 +240,25 @@ def test_public_generation_archive_and_separate_score(environment, tmp_path, mon
         run_name='score', judge=dict(llm_judge=False, judge_model=None), environment={})
     summary = read_json(scored / 'results/summary.metrics.json')
     assert summary['em'] == 1. and summary['benchmark'] == dataset
+    if dataset == 'nq':
+        assert 'llm_judge_accuracy' not in summary
+        options = settings('baseline', dataset, '01_evaluate')
+        options['evaluation_dir'] = evaluation
+        options['judge'].update(llm_judge=True, judge_model=str(model))
+        labels = iter(['A', 'B'])
+
+        def judge(prompt):
+            return next(labels, 'A')
+
+        monkeypatch.setattr(backend, 'LocalJudge', lambda *args: judge)
+        if allow_visit:
+            options['judge'].update(judge_backend='openai', judge_model='fixture')
+            monkeypatch.setenv('OPENAI_API_KEY', 'fixture')
+            monkeypatch.setattr('search_comp.evaluation.judging.ChatJudge', lambda *a, **kw: judge)
+        rescored = benchmarks.run_offline_benchmark(method='baseline', benchmark=dataset, **options)
+        result = read_json(rescored / 'results/summary.metrics.json')
+        assert result['em'] == result['f1'] == result['llm_judge_accuracy'] == 1.
+        assert result['offline'] is not allow_visit
 
 
 def test_official_qa_evaluation_rejects_training_overlap(environment, tmp_path, monkeypatch):

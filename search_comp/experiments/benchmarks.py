@@ -386,7 +386,7 @@ def score(*, method, benchmark, evaluation_dir, run_name, judge, environment):
     return output
 
 
-def _browsecomp_plus_judge_options(judge):
+def _offline_judge_options(judge):
     import os
 
     from search_comp.offline.assets import http_endpoint
@@ -425,8 +425,10 @@ def run_offline_benchmark(*, method, benchmark, benchmark_dir, training_run=None
     if mode not in {'immediate', 'delay'} or (mode == 'delay' and method != 'beacon'):
         raise ValueError('beacon_mode must be immediate, or delay for Beacon only')
     if evaluation_dir or score_after_generation:
-        if benchmark == "browsecomp-plus":
-            judge = _browsecomp_plus_judge_options(judge)
+        if benchmark == "browsecomp-plus" or (benchmark == "nq" and judge["llm_judge"]):
+            judge = _offline_judge_options(judge)
+        elif benchmark == "nq":
+            judge = dict(llm_judge=False, judge_model=None)
         elif judge["llm_judge"]:
             if not judge["judge_model"] or not path(judge["judge_model"]).is_dir():
                 raise ValueError("HotpotQA LLM judging requires SA_JUDGE__JUDGE_MODEL to point to a directory")

@@ -59,6 +59,21 @@ export SA_GENERATION__READ_TOKENS=4096
 export SA_GENERATION__ALLOW_VISIT=true
 
 
+# Optional semantic accuracy alongside EM/F1. Enable scoring above or set SA_EVALUATION_DIR.
+export SA_JUDGE__LLM_JUDGE=false
+export SA_JUDGE__JUDGE_BACKEND=local  # local or openai (requires OPENAI_API_KEY)
+export SA_JUDGE__JUDGE_MODEL=/models/Qwen3.5-4B  # local directory or API model name
+export SA_JUDGE__JUDGE_URL=https://api.openai.com/v1
+export SA_JUDGE__JUDGE_TIMEOUT=120
+export SA_JUDGE__JUDGE_MAX_TOKENS=4096
+export SA_JUDGE__JUDGE_ATTEMPTS=3
+export SA_JUDGE__JUDGE_MAX_CONTEXT=32768
+export SA_JUDGE__JUDGE_ENABLE_THINKING=false
+export SA_JUDGE__JUDGE_TEMPERATURE=0
+export SA_JUDGE__JUDGE_TOP_P=0.8
+export SA_JUDGE__JUDGE_TOP_K=20
+export SA_JUDGE__SEED=42
+
 export SA_ENTRY=beacon/nq/01_evaluate
 export SA_LAUNCHER="$SCRIPT_DIR/01_evaluate.sh"
 exec "$PYTHON_BIN" "$PROJECT_ROOT/scripts/beacon/nq/py/01_evaluate.py"

@@ -215,3 +215,20 @@ bash scripts/beacon/nq/sh/01_evaluate.sh
 ```
 
 Plain/Beacon 的 DATASET_NAME 为 `nq-deepseek-trajectories`，DATASET_DIR 指向 04 输出。混合训练时也可在 01_evaluate 中填 mixed 实验的 TRAINING_RUN。默认 official-read，可切换为 official，沿用原 test；测试前核验 train 指纹与完整目标题集，OVERLAP=off 不关闭保护。评分/续测及端口配置见 40。
+
+### NQ 测试集语义评分
+
+在 Baseline、Plain 或 Beacon 对应的 `nq/sh/01_evaluate.sh` 中编辑下列参数。默认只生成。启用评分后始终保留 EM/F1，语义裁判默认关闭。对已有结果重评时，将 `SA_EVALUATION_DIR` 填为包含 `evaluation.json` 的评测根目录，无需重新生成。
+
+```bash
+export SA_SCORE_AFTER_GENERATION=true
+export SA_JUDGE__LLM_JUDGE=true
+export SA_JUDGE__JUDGE_BACKEND=local
+export SA_JUDGE__JUDGE_MODEL=/models/Qwen3.5-4B
+```
+
+本地模式请填写实际裁判模型目录。使用 OpenAI 时改为 `openai` 并将模型改为 API 模型名（例如 `gpt-5-mini`），核对 `SA_JUDGE__JUDGE_URL`，在运行环境中设置 `OPENAI_API_KEY`。远程模式会向该端点发送问题、标准答案、别名和提取出的候选答案，可能产生费用。不要把密钥写进会归档的脚本。
+
+裁判先用正反例预检，再对每个有效答案判定一次。匹配任一参考答案的语义即可得分。未完成、缺失和空答案直接记零。有效负例不重试，调用失败或标签无效最多尝试 `SA_JUDGE__JUDGE_ATTEMPTS` 次。仍无法判定时保留该题在分母中，记录空标签，标记评分未完成并报错。
+
+查看评测目录下的 `scores/judge_*/results/`。汇总文件 `summary.metrics.json` 包含 `em`、`f1`、`llm_judge_accuracy`（均为 0 到 1）、`judge_errors` 和 `complete`。`per_question.json` 的 `judge_score` 和 `score_source` 记录逐题结果，`judge.jsonl` 保留裁判尝试记录。存在有效候选时，预检结果写入 `judge_preflight.json`。
