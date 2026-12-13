@@ -9,7 +9,7 @@ from search_comp.data.official_native import (
     API_HISTORY_VERSION, CONVERSION_VERSION, TEACHER_PROMPT_VERSION, TEACHER_SYSTEM,
     api_tools, native_calls, student_messages,
 )
-from search_comp.data.browsecomp_plus_official import task_prompt
+from search_comp.data.nq_prompt import teacher_task_prompt
 from search_comp.data.openseeker import VERSION, question_key, validate
 from search_comp.offline.browsecomp_plus import extract_exact_answer
 from search_comp.offline.tools import OfficialLocalTools
@@ -23,9 +23,11 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
     from search_comp.data.browsecomp_plus_official import system_prompt
     if system != system_prompt(allow_read):
         raise ValueError('official_student_system_mismatch')
+    profile = getattr(args, 'teacher_task_prompt', 'official')
+    retriever = getattr(args, 'retriever', 'bm25')
     history = TeacherHistory([
         dict(role='system', content=TEACHER_SYSTEM),
-        dict(role='user', content=task_prompt(row['query'], allow_read)),
+        dict(role='user', content=teacher_task_prompt(row['query'], allow_read, profile, retriever)),
     ])
     result = dict(id=str(row['id']), benchmark_question_id=str(row['id']), source=getattr(args, 'collection_source', SOURCE),
                   protocol=VERSION, call_protocol='research-original', system_prompt_mode=args.collection_mode,
@@ -36,6 +38,8 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
                   api_history_version=API_HISTORY_VERSION, conversion_version=CONVERSION_VERSION,
                   teacher_prompt_version=TEACHER_PROMPT_VERSION,
                   tool_executions=[], tool_timings=[], api_seconds=0.0)
+    if profile != 'official':
+        result.update(teacher_task_prompt=profile, teacher_retriever=retriever)
     from search_comp.data.qa_registry import QA_BENCHMARKS
     if getattr(args, 'benchmark', None) in QA_BENCHMARKS:
         result.update(upstream_dataset=args.benchmark, upstream_split='train',

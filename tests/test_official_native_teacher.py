@@ -35,7 +35,7 @@ class Corpus:
         return self.search('', 5)[0]
 
 
-def rollout(replies=None, *, allow_read=True, max_calls=200, total=1000, pool=None, corpus=None):
+def rollout(replies=None, *, allow_read=True, max_calls=200, total=1000, pool=None, corpus=None, **options):
     snapshots = []
     responses = iter(replies or [reply('search', {'query': 'France'}),
                                 reply('get_document', {'docid': '130'}, call_id='call_2'),
@@ -51,10 +51,30 @@ def rollout(replies=None, *, allow_read=True, max_calls=200, total=1000, pool=No
     tools.batch_pool = pool
     row = collect_one(dict(id='q1', query='Capital of France?', answer='Paris'), system_prompt(allow_read),
                       SimpleNamespace(prompt_profile='official', allow_visit=allow_read,
-                                      teacher_protocol='native',
+                                      teacher_protocol='native', **options,
                                       collection_mode='official-read' if allow_read else 'official'),
                       teacher, tools, max_turns=8, max_total_tokens=total, max_history_chars=100000)
     return row, snapshots, tools
+
+
+@pytest.mark.parametrize('retriever,phrase', [('dpr-nq', 'semantic relevance'), ('bm25', 'lexical matching')])
+@pytest.mark.parametrize('allow_read', [False, True])
+def test_nq_prompt_only_changes_teacher_task(retriever, phrase, allow_read):
+    from search_comp.data.browsecomp_plus_official import task_prompt
+
+    row, snapshots, _ = rollout([reply('search', {'query': 'France'}), reply(content=FINAL)],
+                                allow_read=allow_read, benchmark='nq', retriever=retriever,
+                                teacher_task_prompt='nq-efficient-v2')
+    assert row['status'] == 'completed', row
+    task = snapshots[0][1]['content']
+    assert phrase in task and 'Question: Capital of France?' in task
+    assert 'A single reliable passage can be sufficient.' in task
+    assert row['api_messages'][1]['content'] == task
+    assert row['messages'][1]['content'] == task_prompt(row['question'], allow_read)
+    assert from_api(row)['messages'] == row['messages']
+    row['api_messages'][1]['content'] += ' changed'
+    with pytest.raises(ValueError, match='invalid_official_native_prefix'):
+        from_api(row)
 
 
 def test_native_rollout_converts_to_existing_student_and_preserves_raw_history():

@@ -9,7 +9,7 @@
 | 标识 | 文档 | 训练身份 / 评测范围 |
 |---|---|---|
 | hotpotqa | [HotpotQA](hotpotqa.md) | hotpotqa-deepseek-trajectories / 公开 dev，另含旧 abstracts |
-| nq | [NQ](nq.md) | nq-deepseek-trajectories / test，BM25 或 [DPR](nq.md#dpr) |
+| nq | [NQ](nq.md) | nq-deepseek-trajectories / test，BM25 或 [DPR](nq.md#dpr)，[V2 提示词与旧版续收](nq.md#teacher-prompt) |
 | triviaqa | [TriviaQA](triviaqa.md) | triviaqa-deepseek-trajectories / test |
 | 2wikimultihopqa | [2WikiMultiHopQA](2wikimultihopqa.md) | 2wikimultihopqa-deepseek-trajectories / 公开 dev |
 | musique | [MuSiQue](musique.md) | musique-deepseek-trajectories / answerable dev |

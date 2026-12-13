@@ -276,7 +276,7 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
             vector_index_dir=None, embedding_model_path=None, embedding_device='cuda:0', verify_index=True,
             max_recoverable_tool_errors=0, max_consecutive_tool_errors=2, teacher_protocol='text',
             max_questions=0, candidate_order='failure-count', questions_dir=None, question_dataset='hotpotqa',
-            allow_visit=None):
+            allow_visit=None, teacher_task_prompt='official'):
     if allow_visit is not None:
         if mode not in {'official', 'official-read'} or type(allow_visit) is not bool:
             raise ValueError('ALLOW_VISIT requires a boolean and an official collection mode')
@@ -334,6 +334,10 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         embedding_model_path=path(embedding_model_path) if embedding_model_path else None,
         embedding_device=embedding_device, verify_index=verify_index,
         snippet_tokenizer_path=path(snippet_tokenizer_path) if snippet_tokenizer_path else None)
+    if teacher_task_prompt != 'official':
+        if teacher_task_prompt != 'nq-efficient-v2' or benchmark != 'nq' or not official_native:
+            raise ValueError('TEACHER_TASK_PROMPT must be official or nq-efficient-v2 (native NQ only)')
+        args.teacher_task_prompt = teacher_task_prompt
     args.collection_mode = mode
     args.collection_source = source
     args.teacher_protocol = teacher_protocol
@@ -413,6 +417,8 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
                         conversion_version=CONVERSION_VERSION,
                         teacher_prompt_version=TEACHER_PROMPT_VERSION,
                         native_teacher=dict(system=TEACHER_SYSTEM, tools=teacher_tools['tools']))
+        if teacher_task_prompt != 'official':
+            identity['native_teacher']['task_prompt'] = teacher_task_prompt
     elif mode in {'official', 'official-read'}:
         from search_comp.data.official_collection import boundary_identity
 

@@ -27,6 +27,8 @@ HotpotQA、MuSiQue、2WikiMultiHopQA、TriviaQA、NQ 和 BrowseComp-Plus 的 off
 
 **以 NQ 仅搜索实验为例**
 
+NQ 的 `SA_TEACHER_TASK_PROMPT` 只在 02_collect 使用。默认 `nq-efficient-v2`，旧实验续收用 `official`。它独立于工具权限、采集预算和评测配置。参数组合、示例路径与原始消息核对方法见 [NQ 采集提示词与续收](datasets/nq.md#teacher-prompt)。
+
 1. 在 `scripts/data/nq/sh/02_collect.sh` 写 `export SA_ALLOW_VISIT=false`。输出在 `artifacts/datasets/nq-deepseek-trajectories/collections/official/<PROFILE>/`。切换模式不会续收另一目录的轨迹，同模式同 PROFILE 会尝试续收。
 2. 03 的 `SA_COLLECTION_DIR` 指向该目录。04 的 `SA_INPUTS` 填其中实际生成的 `judgments/<运行目录>/verified.jsonl` 路径列表。为新 SFT 使用独立的 `SA_PROFILE`，训练时选择对应产物。
 3. 在 `scripts/baseline/nq/sh/01_evaluate.sh` 写 `export SA_GENERATION__ALLOW_VISIT=false`。Plain、Beacon 同理。更新 `SA_RUN_NAME` 方便区分，清空 `SA_RESUME_FROM` 与 `SA_EVALUATION_DIR` 重新生成。名称不决定工具权限。

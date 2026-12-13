@@ -14,6 +14,7 @@ ASSETS_SCHEMA.update({name: {'env': 'SA_' + name, 'type': kind} for name, kind i
 QUESTIONS_SCHEMA = {k: v for k, v in MUSIQUE_QUESTIONS_SCHEMA.items() if k not in {'HOPS', 'COVERAGE_POLICY'}}
 COLLECT_SCHEMA = HOTPOT_COLLECT_SCHEMA
 NQ_COLLECT_SCHEMA = dict(COLLECT_SCHEMA)
+NQ_COLLECT_SCHEMA['TEACHER_TASK_PROMPT'] = {'env': 'SA_TEACHER_TASK_PROMPT', 'type': 'str'}
 for field in ('RETRIEVER', 'VECTOR_INDEX_DIR', 'EMBEDDING_MODEL_PATH', 'EMBEDDING_DEVICE'):
     NQ_COLLECT_SCHEMA[field] = TEACHER_SCHEMA[field]
 DPR_SCHEMA = {key: {'env': 'SA_' + key, 'type': kind} for key, kind in {

@@ -1,10 +1,10 @@
 """Lossless native teacher archive -> existing official text student messages."""
-import copy
 import json
 import re
 from collections import deque
 
 from .browsecomp_plus_official import LEGACY_VERSION, VERSION, system_prompt, task_prompt, tool_schemas
+from .nq_prompt import teacher_task_prompt
 from .official_legacy import LEGACY_TEACHER_SYSTEM, PREVIOUS_TEACHER_SYSTEM
 from .tool_recovery import RecoverableToolError, assistant_text, validate_official_calls
 
@@ -110,18 +110,22 @@ def student_messages(row):
         raise ValueError('invalid_official_native_mode')
     history = row['api_messages']
     prompt_version = row.get('teacher_prompt_version', 'official-search-agent-v1')
+    profile = row.get('teacher_task_prompt', 'official')
+    if profile != 'official' and row.get('upstream_dataset') != 'nq':
+        raise ValueError('NQ teacher task prompt requires NQ data')
+    task = teacher_task_prompt(row['question'], allow_read, profile, row.get('teacher_retriever'))
     if prompt_version not in TEACHER_SYSTEMS:
         raise ValueError('unknown_official_teacher_prompt_version')
     if (row.get('api_tools') != api_tools(allow_read)
             or history[:2] != [dict(role='system', content=TEACHER_SYSTEMS[prompt_version]),
-                              dict(role='user', content=task_prompt(row['question'], allow_read))]):
+                              dict(role='user', content=task)]):
         raise ValueError('invalid_official_native_prefix')
     conversion = row.get('conversion_version')
     if conversion not in {CONVERSION_VERSION, LEGACY_CONVERSION_VERSION}:
         raise ValueError('unknown_official_conversion_version')
     student_version = LEGACY_VERSION if conversion == LEGACY_CONVERSION_VERSION else VERSION
     messages = [dict(role='system', content=system_prompt(allow_read, version=student_version)),
-                copy.deepcopy(history[1])]
+                dict(role='user', content=task_prompt(row['question'], allow_read))]
     pending, seen, executions = deque(), set(), []
     for message in history[2:]:
         if message['role'] == 'assistant':

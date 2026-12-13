@@ -86,7 +86,9 @@ bash scripts/data/nq/sh/00_dpr.sh
 
 ```bash
 export SA_RETRIEVER=dpr-nq
-export SA_PROFILE=nq_wiki18_dpr_v1
+export SA_TEACHER_TASK_PROMPT=nq-efficient-v2
+export SA_ALLOW_VISIT=false
+export SA_PROFILE=nq_wiki18_dpr_efficient_v2
 export SA_EMBEDDING_DEVICE=cpu
 ```
 
@@ -95,6 +97,28 @@ export SA_EMBEDDING_DEVICE=cpu
 **3. 评测与回退。** Baseline、Plain、Beacon 的 `nq/sh/01_evaluate.sh` 使用 `SA_GENERATION__RETRIEVER=dpr-nq` 和 `SA_GENERATION__EMBEDDING_DEVICE=cpu`，目录参数同样加 `GENERATION__`。判分时把 `03_judge.sh` 的 `SA_COLLECTION_DIR` 指向新 PROFILE，SFT 的 `SA_INPUTS` 指向相应的 verified.jsonl。回到 BM25 时恢复 `bm25` 和原 PROFILE，保留 DPR 目录即可。
 
 **实验口径。** 固定索引覆盖 21,015,300 条。DPR 的 `get_document` 返回对应的单段正文，不使用 FlashRAG 邻段。比较结果时同时报告检索器和证据库。若校验失败，检查下载文件及版本，换环境使用新目录。下载支持[项目统一的续传设置](../20_data.md#download-transport)。
+
+<a id="teacher-prompt"></a>
+## NQ 采集提示词与续收
+
+只需编辑 [02_collect.sh](../../scripts/data/nq/sh/02_collect.sh)。上面的 DPR 示例对应仅搜索的 `official` 实验。脚本默认仍用 BM25 和 `official-read`，两种模式均支持 V2。提示词全文集中在 [nq_prompt.py](../../search_comp/data/nq_prompt.py)。
+
+| 变量 | 默认值 | 作用 |
+|---|---|---|
+| `SA_TEACHER_TASK_PROMPT` | `nq-efficient-v2` | 选择 Teacher 用户提示词。可改为 `official` 复用旧版深度研究任务描述。其他值会报错 |
+| `SA_RETRIEVER` | `bm25` | V2 按检索器选择一句查询建议。BM25 强调实体名与词项，`dpr-nq` 使用原版 V2 的自然语言语义检索说明 |
+| `SA_ALLOW_VISIT` | `true` | `true` 提供 search 和 get_document，目录为 official-read。仅搜索用 `false`，目录为 official。与提示词选择独立 |
+| `SA_PROFILE` | `nq_wiki18_efficient_v2` | 采集目录名。切换任务提示词或检索器时使用新名称，避免跨实验复用轨迹 |
+
+**V2 的行为目标**是先发起一次聚焦搜索，核对实体、关系、时间、数量及比较条件。单篇可靠证据充分时即可结束。缺少关键信息时定向补查，只有独立的信息需求才并行。候选答案出现在片段中不能单独证明结论。回答保留 Explanation、Exact Answer、Confidence，引用仅放在解释中，短答案只写完整回答所需的内容。
+
+这套指导不新增次数限制、强制停止或过滤。原有 `SA_MAX_TURNS=100`（单题轮次）、`SA_TOOL_COUNT=200`（单题累计工具调用数，并行调用逐个计数）、`SA_MAX_TOKENS=8192`（单次生成上限）和 `SA_MAX_TOTAL_TOKENS=65536`（单题累计生成上限）保持原值。
+
+**新实验**可复用原 QUESTIONS_DIR。DPR 示例的 03_judge 输入为 `artifacts/datasets/nq-deepseek-trajectories/collections/official/nq_wiki18_dpr_efficient_v2`。04_prepare_sft 的 `SA_INPUTS` 填本次 Judge 输出的 verified.jsonl 路径数组，另选未占用的 SFT PROFILE。
+
+**旧实验续收**将 `SA_TEACHER_TASK_PROMPT` 改为 `official`，恢复原检索器、工具权限和采集 PROFILE（例如 `nq_wiki18_dpr_v1`）。同目录切换任务模板会触发身份冲突。已有轨迹直接进入 Judge 或 SFT 时无需重新采集。
+
+**核对生效情况**可查看 collection.json 的 `native_teacher.task_prompt` 和轨迹的 `teacher_task_prompt`、`teacher_retriever`。旧版缺少任务模板字段时按 `official` 处理。`teacher_prompt_version` 记录原生系统提示词版本。实际发给 Teacher 的用户指令在 `api_messages[1].content`，转换后的 `messages[1].content` 保留学生的 official 模板。HTML 中请查看原始记录。评测入口不读取采集提示词。
 
 ## 3. 数据处理入口
 
@@ -114,7 +138,7 @@ bash scripts/data/nq/sh/04_prepare_sft.sh
 |---|---|
 | BENCHMARK_DIR | `artifacts/benchmarks/nq/flashrag_v1`；实际已有版本不同则同步修改 |
 | 选题 PROFILE | `nq_wiki18_train_v1`；SELECTION=shuffle、SEED=42、LIMIT=0 全部合格 train；已有选题无需重跑 |
-| 采集 PROFILE | `nq_wiki18_v1`；QUESTIONS_DIR 填 01 输出或已有选题，TARGET_COUNT 先用 5，凭据由外部 DEEPSEEK_API_KEY 提供；续收填原 PROFILE |
+| 采集 PROFILE | `nq_wiki18_efficient_v2`；QUESTIONS_DIR 填 01 输出或已有选题，TARGET_COUNT 先用 5，凭据由外部 DEEPSEEK_API_KEY 提供；续收需匹配原提示词和 PROFILE |
 | 裁判 | COLLECTION_DIR 填 02 输出，URLS/MODEL 匹配本地裁判服务；只用完整 verified.jsonl |
 | SFT PROFILE | `nq_wiki18_read_qwen35_L16384_s42`；INPUTS 填 03 输出，MODELS 与后续训练 MODEL_PATH 一致 |
 

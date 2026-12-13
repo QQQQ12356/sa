@@ -33,10 +33,14 @@ def test_download_selects_compressed_nq_and_text_only(tmp_path, monkeypatch):
 def test_nq_defaults_and_profile_guards(tmp_path):
     settings = launcher_defaults(ROOT / 'scripts/data/nq/sh/02_collect.sh', NQ_COLLECT_SCHEMA)
     assert settings['RETRIEVER'] == 'bm25' and settings['VECTOR_INDEX_DIR'] is None
+    assert settings['TEACHER_TASK_PROMPT'] == 'nq-efficient-v2'
+    assert settings['MAX_TURNS'] == 100 and settings['TOOL_COUNT'] == 200
     db = tmp_path / 'state.sqlite'
     identity = dict(retriever='dpr-nq', index=dict(vector_index=dict(database_sha256='abc')))
     CollectionStore(db, identity).close()
     CollectionStore(db, identity).close()
+    with pytest.raises(ValueError, match='native_teacher'):
+        CollectionStore(db, dict(identity, native_teacher={'task_prompt': 'nq-efficient-v2'}))
     for other in [{}, dict(identity, index=dict(vector_index=dict(database_sha256='xyz')))]:
         with pytest.raises(ValueError, match='retrieval'):
             CollectionStore(db, other)
