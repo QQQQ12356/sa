@@ -221,6 +221,14 @@ class ExperimentContracts(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "manifest"):
             resolve_evaluation("plain", "hotpotqa", directory)
 
+    def test_job_preserves_terminal_detection(self):
+        with patch("sys.stdout") as stdout, patch("sys.stderr") as stderr:
+            stdout.isatty.return_value = True
+            stderr.isatty.return_value = False
+            with job(self.directory / "tty", "test", {}):
+                self.assertTrue(sys.stdout.isatty())
+                self.assertFalse(sys.stderr.isatty())
+
     def test_job_records_complete_status_and_refuses_to_overwrite(self):
         directory = self.directory / "job"
         with job(directory, "test", dict(method="plain")):

@@ -81,6 +81,9 @@ class Tee:
         self.terminal.flush()
         self.logfile.flush()
 
+    def isatty(self):
+        return self.terminal.isatty()
+
 
 @contextmanager
 def job(directory, operation, settings):
