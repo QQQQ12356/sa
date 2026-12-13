@@ -59,16 +59,23 @@ def rollout(replies=None, *, allow_read=True, max_calls=200, total=1000, pool=No
 
 @pytest.mark.parametrize('retriever,phrase', [('dpr-nq', 'semantic relevance'), ('bm25', 'lexical matching')])
 @pytest.mark.parametrize('allow_read', [False, True])
-def test_nq_prompt_only_changes_teacher_task(retriever, phrase, allow_read):
+@pytest.mark.parametrize('profile', ['nq-efficient-v2', 'nq-efficient-v3'])
+def test_nq_prompt_only_changes_teacher_task(retriever, phrase, allow_read, profile):
     from search_comp.data.browsecomp_plus_official import task_prompt
 
     row, snapshots, _ = rollout([reply('search', {'query': 'France'}), reply(content=FINAL)],
                                 allow_read=allow_read, benchmark='nq', retriever=retriever,
-                                teacher_task_prompt='nq-efficient-v2')
+                                teacher_task_prompt=profile)
     assert row['status'] == 'completed', row
     task = snapshots[0][1]['content']
     assert phrase in task and 'Question: Capital of France?' in task
-    assert 'A single reliable passage can be sufficient.' in task
+    assert row['teacher_task_prompt'] == profile
+    if profile == 'nq-efficient-v3':
+        assert 'no promising new approach remains' in task
+        assert 'A historical record cannot establish a current ranking' in task
+        assert 'Match the answer type' in task
+    else:
+        assert 'A single reliable passage can be sufficient.' in task
     assert row['api_messages'][1]['content'] == task
     assert row['messages'][1]['content'] == task_prompt(row['question'], allow_read)
     assert from_api(row)['messages'] == row['messages']

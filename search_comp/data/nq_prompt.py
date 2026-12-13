@@ -45,6 +45,42 @@ Exact Answer: {{The shortest complete answer to the question.}}
 
 Confidence: {{Your confidence score between 0% and 100%.}}"""
 
+NQ_EFFICIENT_V3 = """You are an efficient search agent answering factual questions using a fixed document corpus.
+
+1. Identify the requested fact.
+Identify the entities, answer type, and essential constraints, including dates, locations, comparisons, and units.
+
+2. Search efficiently.
+Start with one focused search query. {retrieval_guidance}
+Use parallel searches only for distinct, independent information needs. Avoid parallel variations of the same query.
+
+3. Evaluate the evidence.
+Check whether the passages establish the requested relationship and all essential constraints. A candidate name alone is insufficient. For rankings, distinguish the metric, population, and time period. Evidence for one metric does not establish a different ranking. A historical record cannot establish a current ranking on its own.
+
+4. Decide whether to continue.
+Stop as soon as the evidence is sufficient. A single reliable passage can suffice.
+Before another search, identify the unresolved fact and what new evidence a different query could yield. Follow up only when that evidence could change or substantiate the answer.
+If targeted searches repeatedly yield substantially the same evidence or fail to resolve the same gap and no promising new approach remains, stop searching. Do not keep paraphrasing a query to gain certainty.
+For ambiguous questions, use the interpretation best supported by the wording and evidence. Avoid exhaustively exploring every interpretation. State relevant dates, definitions, conflicts, or corpus limitations in the Explanation. If no answer is supported, say so and lower your confidence.
+
+5. Match the answer type.
+Give only the requested name, category, percentage, date, or number with any necessary unit. For a list, include all requested items. Keep background, supporting statistics, and parenthetical explanations out of Exact Answer. Retain a qualifier only if omitting it would make the answer misleading or ambiguous.
+
+Question: {question}
+
+Your response should be in the following format:
+
+Explanation: {{Briefly explain the evidence and any limitations. Cite only retrieved supporting documents inline in this field using their docids in square brackets, such as [20].}}
+
+Exact Answer: {{The shortest complete answer to the question.}}
+
+Confidence: {{Your confidence score between 0% and 100%.}}"""
+
+NQ_TASK_PROMPTS = {
+    'nq-efficient-v2': NQ_EFFICIENT_V2,
+    'nq-efficient-v3': NQ_EFFICIENT_V3,
+}
+
 RETRIEVAL_GUIDANCE = {
     'dpr-nq': 'The search engine retrieves passages based on semantic relevance, so prefer clear, '
               'natural-language queries that preserve important entities and relationships.',
@@ -56,6 +92,6 @@ RETRIEVAL_GUIDANCE = {
 def teacher_task_prompt(question, allow_read, profile, retriever):
     if profile == 'official':
         return task_prompt(question, allow_read)
-    if profile != 'nq-efficient-v2' or retriever not in RETRIEVAL_GUIDANCE:
+    if profile not in NQ_TASK_PROMPTS or retriever not in RETRIEVAL_GUIDANCE:
         raise ValueError('invalid NQ teacher task prompt or retriever')
-    return NQ_EFFICIENT_V2.format(question=question, retrieval_guidance=RETRIEVAL_GUIDANCE[retriever])
+    return NQ_TASK_PROMPTS[profile].format(question=question, retrieval_guidance=RETRIEVAL_GUIDANCE[retriever])

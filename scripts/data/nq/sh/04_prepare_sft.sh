@@ -12,7 +12,7 @@ cd -- "$PROJECT_ROOT"
 export HF_HUB_OFFLINE=1
 
 # INPUTS：必改：完整检验任务的 verified.jsonl 路径列表；SHA256 必须匹配，禁止混合模式。
-export SA_INPUTS='["artifacts/datasets/nq-deepseek-trajectories/collections/official-read/nq_wiki18_efficient_v2/judgments/REPLACE_WITH_RUN/verified.jsonl"]'
+export SA_INPUTS='["artifacts/datasets/nq-deepseek-trajectories/collections/official-read/nq_wiki18_efficient_v3/judgments/REPLACE_WITH_RUN/verified.jsonl"]'
 
 # PROFILE：新训练数据版本名；包含模式、模型、长度、种子；禁止覆盖。
 export SA_PROFILE='nq_wiki18_read_qwen35_L16384_s42'
