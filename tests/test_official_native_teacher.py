@@ -35,7 +35,7 @@ class Corpus:
         return self.search('', 5)[0]
 
 
-def rollout(replies=None, *, allow_read=True, max_calls=200, total=1000):
+def rollout(replies=None, *, allow_read=True, max_calls=200, total=1000, pool=None, corpus=None):
     snapshots = []
     responses = iter(replies or [reply('search', {'query': 'France'}),
                                 reply('get_document', {'docid': '130'}, call_id='call_2'),
@@ -46,8 +46,9 @@ def rollout(replies=None, *, allow_read=True, max_calls=200, total=1000):
         return next(responses)
 
     tokenizer = SimpleNamespace(encode=lambda text, **kwargs: list(map(ord, text)))
-    tools = OfficialLocalTools(Corpus(), tokenizer, allow_visit=allow_read,
+    tools = OfficialLocalTools(corpus or Corpus(), tokenizer, allow_visit=allow_read,
                                max_calls=max_calls, snippet_tokenizer=tokenizer)
+    tools.batch_pool = pool
     row = collect_one(dict(id='q1', query='Capital of France?', answer='Paris'), system_prompt(allow_read),
                       SimpleNamespace(prompt_profile='official', allow_visit=allow_read,
                                       teacher_protocol='native',
@@ -190,20 +191,21 @@ def test_profile_cannot_switch_transport_and_judgments_use_raw_facts(tmp_path):
 def test_native_tools_are_in_request_and_original_reasoning_is_returned(monkeypatch):
     from search_comp.experiments.trajectory_collection import TeacherClient
     captured = []
-    response = Mock()
-    response.__enter__ = Mock(return_value=response)
-    response.__exit__ = Mock(return_value=False)
-    response.read.return_value = json.dumps(reply(content=FINAL)).encode()
+    import httpx
 
-    def urlopen(request, **kwargs):
-        captured.append(json.loads(request.data))
-        return response
+    def post(url, **kwargs):
+        captured.append(json.loads(kwargs['content']))
+        return httpx.Response(200, json=reply(content=FINAL))
 
-    monkeypatch.setattr('urllib.request.urlopen', urlopen)
     client = TeacherClient('https://api.deepseek.com', 'deepseek-flash', 'test-only', thinking='enabled',
                            effort='high', temperature=1, top_p=1, max_tokens=8192, timeout=10,
                            attempts=1, tools=api_tools(True))
-    client([dict(role='system', content=TEACHER_SYSTEM)], 100)
+    monkeypatch.setattr(client.http, 'post', post)
+    try:
+        client([dict(role='system', content=TEACHER_SYSTEM)], 100)
+    finally:
+        client.close()
+    assert client.http.is_closed
     assert captured[0]['tools'] == api_tools(True)
     assert captured[0]['tool_choice'] == 'auto'
     assert captured[0]['max_tokens'] == 100
@@ -253,3 +255,109 @@ def test_native_archive_is_judged_measured_and_matched_on_resume(tmp_path, monke
         assert store.candidates(True) == []
     finally:
         store.close()
+
+def test_parallel_native_search_preserves_order_and_document_cache():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    barrier = Barrier(2, timeout=5)
+
+    class ConcurrentCorpus(Corpus):
+        concurrent_search = True
+
+        def search(self, query, topk):
+            barrier.wait()
+            return [dict(docid='130' if query == 'France' else '131', text=query)]
+
+    batch = reply('search', {'query': 'France'})
+    for call in [reply('search', {'query': 'Paris'}, call_id='second'),
+                 reply('get_document', {'docid': '130'}, call_id='read')]:
+        batch['choices'][0]['message']['tool_calls'].extend(call['choices'][0]['message']['tool_calls'])
+    with ThreadPoolExecutor(2) as pool:
+        row, _, tools = rollout([batch, reply(content=FINAL)], pool=pool, corpus=ConcurrentCorpus())
+    assert row['status'] == 'completed', row
+    assert [item['query'] for item in tools.trace] == ['France', 'Paris']
+    assert [item['tool_call_id'] for item in row['tool_timings']] == ['call_1', 'second', 'read']
+    assert [item['search_calls'] for item in row['tool_timings']] == [1, 1, 0]
+    assert tools.timings['document_cache_hits'] == 1
+    assert tools.retrieved == {'130', '131'} and tools.visited == {'130'}
+    assert tools.counts == {'search': 2, 'get_document': 1}
+    validate(row)
+
+
+def test_append_only_history_size_serializes_each_message_once(monkeypatch):
+    from search_comp.experiments.teacher_history import TeacherHistory
+    history = TeacherHistory([dict(role='user', content='abc')])
+    tail = [dict(role='assistant', content=None, tool_calls=[{'id': '1'}]),
+            dict(role='tool', content=chr(0x4e2d) + chr(10))]
+    expected = sum(len(json.dumps(m, ensure_ascii=False)) for m in history + tail)
+    dumps = Mock(wraps=json.dumps)
+    monkeypatch.setattr(json, 'dumps', dumps)
+    history.character_count()
+    history.extend(tail)
+    assert history.character_count() == history.character_count() == expected
+    assert dumps.call_count == len(history)
+
+def test_incremental_wire_encoding_is_byte_identical(monkeypatch):
+    from search_comp.experiments import teacher_history as th
+    history = th.TeacherHistory([])
+    encoder = Mock(wraps=th.compact)
+    monkeypatch.setattr(th, 'compact', encoder)
+    for budget, msg in enumerate([dict(role='system', content=TEACHER_SYSTEM),
+                                  reply('search', {'query': 'a"b'})['choices'][0]['message'],
+                                  dict(role='tool', content=chr(0x4e2d) + chr(10))], 1):
+        history.append(msg)
+        options = dict(max_tokens=budget, model='fixture', tools=api_tools(True), stream=False)
+        expected = json.dumps(dict(options, messages=history), sort_keys=True,
+                              separators=(',', ':'), ensure_ascii=False).encode()
+        assert history.payload(options) == expected
+    assert [call.args[0] for call in encoder.call_args_list if isinstance(call.args[0], dict)] == history
+
+
+def test_parallel_budget_rejects_before_launch_and_errors_keep_only_ordered_prefix():
+    from concurrent.futures import ThreadPoolExecutor
+
+    class Broken(Corpus):
+        concurrent_search = True
+
+        def search(self, query, topk):
+            if query == 'missing':
+                raise ValueError('missing')
+            return super().search(query, topk)
+
+    batch = reply('search', {'query': 'missing'})
+    batch['choices'][0]['message']['tool_calls'].extend(
+        reply('search', {'query': 'Paris'}, call_id='second')['choices'][0]['message']['tool_calls'])
+    unused = Mock()
+    row, _, tools = rollout([batch], pool=unused, corpus=Broken(), max_calls=1)
+    assert row['error'] == 'tool_budget' and not tools.counts
+    unused.submit.assert_not_called()
+    with ThreadPoolExecutor(2) as pool:
+        row, _, tools = rollout([batch], pool=pool, corpus=Broken())
+    assert row['status'] == 'failed'
+    assert not tools.retrieved and not tools.trace and not row['tool_executions']
+    assert tools.counts == {'search': 1}
+    assert [t['tool_call_id'] for t in row['tool_timings']] == ['call_1']
+
+
+def test_independent_document_reads_overlap_and_repeated_read_uses_cache():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    class Documents(Corpus):
+        concurrent_search = True
+        barrier = Barrier(2, timeout=5)
+
+        def get(self, docid):
+            self.barrier.wait()
+            return dict(docid=docid, text=docid)
+
+    batch = reply('get_document', {'docid': '130'})
+    for i, docid in enumerate(['131', '130']):
+        batch['choices'][0]['message']['tool_calls'].extend(
+            reply('get_document', {'docid': docid}, call_id=str(i))['choices'][0]['message']['tool_calls'])
+    with ThreadPoolExecutor(2) as pool:
+        row, _, tools = rollout([batch, reply(content=FINAL)], pool=pool, corpus=Documents())
+    assert [json.loads(item['result'])['docid'] for item in row['tool_executions']] == ['130', '131', '130']
+    assert tools.visited == {'130', '131'}
+    assert tools.timings['document_cache_hits'] == 1

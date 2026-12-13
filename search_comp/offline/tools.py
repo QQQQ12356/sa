@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import Counter, OrderedDict
 from contextlib import nullcontext
+from copy import copy
 import json
 import time
 from urllib.parse import unquote
@@ -142,6 +143,52 @@ class OfficialLocalTools(OriginalLocalTools):
         self.timings = dict(lock_wait_seconds=0.0, search_seconds=0.0, sql_rank_seconds=0.0,
                             document_fetch_seconds=0.0, document_read_seconds=0.0,
                             search_calls=0, document_read_calls=0, document_cache_hits=0)
+
+    batch_pool = None
+
+    def _execute_isolated(self, call):
+        # Share only read-only dependencies. Merge mutable state on the rollout thread.
+        local = copy(self)
+        local.reset()
+        started = time.perf_counter()
+        try:
+            result, error = local.execute([call]), None
+        except Exception as exc:
+            result, error = None, exc
+        return local, result, error, time.perf_counter() - started
+
+    def ordered_calls(self, calls):
+        """For prevalidated native calls, yield parallel results or None for inline execution."""
+        pos = 0
+        while pos < len(calls):
+            first = calls[pos]
+            name = first['name']
+            pair = calls[pos:pos + 2]
+            parallel = (self.batch_pool is not None and len(pair) == 2
+                        and pair[1]['name'] == name and getattr(self.index, 'concurrent_search', False) is True)
+            if parallel and name == 'get_document':
+                ids = {str(item['arguments']['docid']) for item in pair}
+                documents = getattr(self.index, 'documents', self.index)
+                parallel = (getattr(documents, 'concurrent_search', False) is True
+                            and len(ids) == 2 and not any(key in self._document_cache for key in ids))
+            if not parallel:
+                yield None
+                pos += 1
+                continue
+
+            pending = [self.batch_pool.submit(self._execute_isolated, call) for call in pair]
+            for future in pending:
+                local, result, error, elapsed = future.result()
+                self.counts.update(local.counts)
+                self.retrieved.update(local.retrieved)
+                self.visited.update(local.visited)
+                self.trace.extend(local.trace)
+                for doc in local._document_cache.values():
+                    self._remember(doc)
+                for key, value in local.timings.items():
+                    self.timings[key] += value
+                yield result, error, elapsed
+            pos += 2
 
     def _index_call(self, kind, action):
         # Other backends (including a shared embedding encoder) retain their

@@ -308,28 +308,32 @@ with collection_lock(directory):
     def test_teacher_body_and_bounded_retry(self):
         client = tc.TeacherClient('https://api.deepseek.com', 'deepseek-flash', 'secret',
             thinking='enabled', effort='max', temperature=0.3, top_p=1., max_tokens=20, timeout=1, attempts=2)
-        reply = Mock()
-        reply.__enter__ = Mock(return_value=reply)
-        reply.__exit__ = Mock(return_value=False)
-        reply.read.return_value = json.dumps(response('Paris')).encode()
-        with patch('urllib.request.urlopen', return_value=reply) as send:
+        self.addCleanup(client.close)
+        reply = tc.httpx.Response(200, json=response('Paris'))
+        with patch.object(client.http, 'post', return_value=reply) as send:
             client([dict(role='user', content='Question')], 15)
-        body = json.loads(send.call_args.args[0].data)
+        body = json.loads(send.call_args.kwargs['content'])
         self.assertEqual(body['max_tokens'], 15)
         self.assertEqual(body['reasoning_effort'], 'max')
         self.assertEqual(body['thinking'], dict(type='enabled'))
         self.assertNotIn('secret', json.dumps(body))
-        with patch('urllib.request.urlopen', side_effect=tc.urllib.error.HTTPError('url', 401, 'secret', {}, None)) as send:
+        with patch.object(client.http, 'post', return_value=tc.httpx.Response(401)) as send:
             with self.assertRaisesRegex(ValueError, '^teacher_http_401$'):
                 client([], 15)
         self.assertEqual(send.call_count, 1)
 
-        with patch('urllib.request.urlopen', side_effect=[
-                tc.urllib.error.HTTPError('url', 503, 'retry', {}, None), reply]) as send, \
+        with patch.object(client.http, 'post', side_effect=[
+                tc.httpx.Response(503), reply]) as send, \
                 patch.object(tc.time, 'sleep'):
             client([dict(role='user', content='unchanged prefix')], 15)
         self.assertEqual(send.call_count, 2)
-        self.assertEqual(send.call_args_list[0].args[0].data, send.call_args_list[1].args[0].data)
+        self.assertEqual(send.call_args_list[0].kwargs['content'], send.call_args_list[1].kwargs['content'])
+
+        with patch.object(client.http, 'post', side_effect=tc.httpx.ReadTimeout('secret')) as send, \
+                patch.object(tc.time, 'sleep'):
+            with self.assertRaisesRegex(ValueError, '^teacher_transport_error$'):
+                client([], 15)
+        self.assertEqual(send.call_count, 2)
 
     def test_only_judge_positive_rows_are_accepted_for_training(self):
         row, _, _ = self.sample()

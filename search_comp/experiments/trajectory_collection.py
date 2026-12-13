@@ -12,13 +12,14 @@ from pathlib import Path
 import re
 import threading
 import time
-import urllib.error
-import urllib.request
 from urllib.parse import urlsplit
+
+import httpx
 
 from search_comp.data.collected import SOURCE, SOURCES, validate_browser_evidence, validate_training_evidence
 from search_comp.data.openseeker import VERSION, parse_calls, question_key, validate
 from search_comp.evaluation.em_f1 import compute_em, compute_f1
+from .teacher_history import TeacherHistory, compact
 from .collection_progress import CollectionProgress, UsageCounter
 from .collection_store import CollectionStore, collection_lock
 from .collection_queue import CandidateQueue, collection_snapshot, write_queue_report
@@ -55,7 +56,7 @@ def select_questions(rows, max_questions):
 class TeacherClient:
     """Stable request bodies; browser collection supplies native function schemas."""
     def __init__(self, url, model, key, *, thinking, effort, temperature, top_p,
-                 max_tokens, timeout, attempts, tools=None):
+                 max_tokens, timeout, attempts, tools=None, connections=8):
         parsed = urlsplit(url)
         if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
             raise ValueError('teacher URL must be an HTTPS API base without credentials/query')
@@ -73,23 +74,30 @@ class TeacherClient:
         if tools is not None:
             self.options.update(tools=tools, tool_choice='auto')
 
+        self.http = httpx.Client(timeout=timeout, limits=httpx.Limits(
+            max_connections=connections, max_keepalive_connections=connections, keepalive_expiry=60))
+
+    def close(self):
+        self.http.close()
+
     def __call__(self, messages, budget):
-        body = dict(self.options, messages=messages, max_tokens=min(budget, self.options['max_tokens']))
+        options = dict(self.options, max_tokens=min(budget, self.options['max_tokens']))
         # Freeze one request body for all transport retries; never rewrite its prefix.
-        payload = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8')
+        payload = (messages.payload(options) if isinstance(messages, TeacherHistory)
+                   else compact(dict(options, messages=messages)))
+        headers = {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + self.key}
         for attempt in range(self.attempts):
-            request = urllib.request.Request(self.url + '/chat/completions',
-                data=payload,
-                headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + self.key})
             try:
-                with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                    return json.load(response)
-            except urllib.error.HTTPError as error:
-                if error.code not in (429, 500, 502, 503, 504) or attempt + 1 == self.attempts:
-                    raise ValueError(f'teacher_http_{error.code}') from None
-            except (urllib.error.URLError, TimeoutError):
+                response = self.http.post(self.url + '/chat/completions', content=payload, headers=headers)
+            except httpx.TransportError:
                 if attempt + 1 == self.attempts:
                     raise ValueError('teacher_transport_error') from None
+            else:
+                if response.is_success:
+                    return response.json()
+                code = response.status_code
+                if code not in (429, 500, 502, 503, 504) or attempt + 1 == self.attempts:
+                    raise ValueError(f'teacher_http_{code}') from None
             time.sleep(min(2 ** attempt, 8))
 
 
@@ -104,7 +112,7 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
     from search_comp.offline.browsecomp_plus import extract_exact_answer
     from search_comp.workflows.offline_benchmark import evaluation_messages
     messages = evaluation_messages(args, system, row['query'])
-    api_messages = [dict(message) for message in messages]
+    api_messages = TeacherHistory(dict(message) for message in messages)
     if args.prompt_profile == 'official':
         from search_comp.data.official_collection import BOUNDARY_VERSION, teacher_system_message
 
@@ -145,7 +153,7 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
             remaining = max_total_tokens - result['generated_tokens']
             if remaining <= 0:
                 raise ValueError('generation_token_limit')
-            if sum(len(json.dumps(m, ensure_ascii=False)) for m in api_messages) > max_history_chars:
+            if api_messages.character_count() > max_history_chars:
                 raise ValueError('history_character_limit')
             report('api', turn=turn)
             response = teacher(api_messages, remaining)
@@ -255,7 +263,7 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
         # Persist partial trajectories; avoid transport exception strings containing secrets.
         result.update(status='failed', error_type=type(error).__name__,
                       error=str(error) if type(error) is ValueError and str(error).replace('_', '').isalnum() else 'collection_error')
-    result.update(usage=usage.snapshot(), retrieved_docids=sorted(tools.retrieved), visited_docids=sorted(tools.visited),
+    result.update(api_messages=list(api_messages), usage=usage.snapshot(), retrieved_docids=sorted(tools.retrieved), visited_docids=sorted(tools.visited),
                   tool_call_counts=dict(tools.counts), retrieval_trace=tools.trace)
     return result
 
@@ -365,9 +373,6 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
 
         teacher_tools['tools'] = api_tools()
     index_metadata = verify_retrieval_index(args, manifest)
-    teacher = TeacherClient(teacher_url, teacher_model, os.environ.get('DEEPSEEK_API_KEY', ''),
-        thinking=thinking, effort=effort, temperature=temperature, top_p=top_p,
-        max_tokens=max_tokens, timeout=timeout, attempts=attempts, **teacher_tools)
     tokenizer = None if native else load_snippet_tokenizer(path(tokenizer_path))
     directory = ROOT / 'artifacts/datasets' / source / 'collections' / slug(mode) / slug(profile)
     identity = dict(source=source, mode=mode, system=system, prompt_source=prompt_source,
@@ -379,7 +384,7 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         retriever=retriever, vector_index_dir=str(args.vector_index_dir) if args.vector_index_dir else None,
         embedding_model_path=str(args.embedding_model_path) if args.embedding_model_path else None,
         embedding_device=embedding_device, verify_index=verify_index,
-        teacher_url=teacher_url, teacher=teacher.options, max_total_tokens=max_total_tokens,
+        teacher_url=teacher_url, max_total_tokens=max_total_tokens,
         max_turns=max_turns, max_history_chars=max_history_chars, topk=topk,
         max_recoverable_tool_errors=max_recoverable_tool_errors,
         max_consecutive_tool_errors=max_consecutive_tool_errors,
@@ -410,6 +415,12 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         identity.update(prompt_date=args.prompt_date, browser_tools=list(TOOLS),
                         context_policy=CONTEXT_VERSION)
     with collection_lock(directory), ExitStack() as stack:
+        teacher = TeacherClient(teacher_url, teacher_model, os.environ.get('DEEPSEEK_API_KEY', ''),
+            thinking=thinking, effort=effort, temperature=temperature, top_p=top_p,
+            max_tokens=max_tokens, timeout=timeout, attempts=attempts, connections=workers, **teacher_tools)
+        identity['teacher'] = teacher.options
+        if hasattr(teacher, 'close'):
+            stack.callback(teacher.close)
         store = CollectionStore(directory / 'state.sqlite', identity)
         stack.callback(store.close)
         store.add(rows)
@@ -433,12 +444,20 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
             highlight = load_highlighter(args.root)
         search_lock = threading.Lock()
 
+        # Separate pool so rollout workers never wait on their own executor.
+        tool_pool = None
+        if official_native and getattr(retrieval, 'concurrent_search', False) is True:
+            tool_pool = stack.enter_context(ThreadPoolExecutor(max_workers=max(2, workers),
+                                                               thread_name_prefix='official-tool'))
+
         def run_one(row):
             if native:
                 with closing(NativeBrowser(retrieval, documents, highlight, args.topk, args.tool_count,
                                            search_lock=search_lock)) as tools:
                     return rollout(row, tools)
             tools = make_local_tools(args, retrieval, tokenizer, search_lock=search_lock)
+            if tool_pool is not None:
+                tools.batch_pool = tool_pool
             # LocalTools has no lock; its retrieval also shares the same serialized ranker.
             if mode == 'openseeker':
                 original_search = tools.search

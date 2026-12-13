@@ -227,17 +227,13 @@ def test_native_requests_keep_tools_and_exact_history_prefixes_on_retries():
 
     def send(request, **kwargs):
         nonlocal failed
-        bodies.append(request.data)
+        bodies.append(kwargs['content'])
         if not failed:
             failed = True
-            raise tc.urllib.error.HTTPError('url', 503, 'retry', {}, None)
+            return tc.httpx.Response(503)
         value = copy.deepcopy(responses.pop(0))
         value['usage'].update(prompt_tokens=100, prompt_cache_hit_tokens=80, prompt_cache_miss_tokens=20)
-        result = Mock()
-        result.__enter__ = Mock(return_value=result)
-        result.__exit__ = Mock(return_value=False)
-        result.read.return_value = json.dumps(value).encode()
-        return result
+        return tc.httpx.Response(200, json=value)
 
     client = tc.TeacherClient('https://api.deepseek.com', 'deepseek-flash', 'test-key',
         thinking='enabled', effort='high', temperature=1., top_p=1., max_tokens=100,
@@ -245,7 +241,7 @@ def test_native_requests_keep_tools_and_exact_history_prefixes_on_retries():
     args = SimpleNamespace(prompt_profile='qwen-native', collection_mode='qwen-native')
     corpus = Corpus()
     with closing(NativeBrowser(corpus, corpus, lambda query, text: text)) as browser, \
-            patch('urllib.request.urlopen', side_effect=send), patch.object(tc.time, 'sleep'):
+            closing(client), patch.object(client.http, 'post', side_effect=send), patch.object(tc.time, 'sleep'):
         row = tc.collect_one(dict(id='q', query='Capital?', answer='SECRET_GOLD'),
             system_prompt('2026-12-01'), args, client, browser,
             max_turns=3, max_total_tokens=100, max_history_chars=100000)

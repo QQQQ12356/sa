@@ -12,7 +12,9 @@ from search_comp.data.official_native import (
 from search_comp.data.browsecomp_plus_official import task_prompt
 from search_comp.data.openseeker import VERSION, question_key, validate
 from search_comp.offline.browsecomp_plus import extract_exact_answer
+from search_comp.offline.tools import OfficialLocalTools
 from .collection_progress import UsageCounter
+from .teacher_history import TeacherHistory
 
 
 def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_tokens,
@@ -21,8 +23,10 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
     from search_comp.data.browsecomp_plus_official import system_prompt
     if system != system_prompt(allow_read):
         raise ValueError('official_student_system_mismatch')
-    history = [dict(role='system', content=TEACHER_SYSTEM),
-               dict(role='user', content=task_prompt(row['query'], allow_read))]
+    history = TeacherHistory([
+        dict(role='system', content=TEACHER_SYSTEM),
+        dict(role='user', content=task_prompt(row['query'], allow_read)),
+    ])
     result = dict(id=str(row['id']), benchmark_question_id=str(row['id']), source=getattr(args, 'collection_source', SOURCE),
                   protocol=VERSION, call_protocol='research-original', system_prompt_mode=args.collection_mode,
                   question=row['query'], query=row['query'], original_question=row['query'],
@@ -54,7 +58,7 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
             remaining = max_total_tokens - result['generated_tokens']
             if remaining <= 0:
                 raise ValueError('generation_token_limit')
-            if sum(len(json.dumps(m, ensure_ascii=False)) for m in history) > max_history_chars:
+            if history.character_count() > max_history_chars:
                 raise ValueError('history_character_limit')
             report('api', turn=turn)
             started = time.perf_counter()
@@ -86,16 +90,27 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
                     raise ValueError('tool_budget')
                 report('tools', turn=turn)
                 batch_before = dict(tools.timings) if isinstance(getattr(tools, 'timings', None), dict) else {}
+                ordered = (tools.ordered_calls([c['function'] for c in calls])
+                           if isinstance(tools, OfficialLocalTools) and tools.batch_pool is not None else None)
                 for call in calls:
                     before = dict(tools.timings) if isinstance(getattr(tools, 'timings', None), dict) else {}
                     started = time.perf_counter()
+                    elapsed = None
                     try:
-                        observations = tools.execute([call['function']])
+                        prepared = next(ordered) if ordered is not None else None
+                        if prepared is None:
+                            observations = tools.execute([call['function']])
+                        else:
+                            observations, error, elapsed = prepared
+                            if error is not None:
+                                raise error
                     finally:
                         after = tools.timings if isinstance(getattr(tools, 'timings', None), dict) else {}
                         timing = {key: value - before.get(key, 0) for key, value in after.items()}
+                        if elapsed is None:
+                            elapsed = time.perf_counter() - started
                         result['tool_timings'].append(dict(tool_call_id=call['id'],
-                            name=call['function']['name'], elapsed_seconds=time.perf_counter() - started, **timing))
+                            name=call['function']['name'], elapsed_seconds=elapsed, **timing))
                     if len(observations) != 1:
                         raise ValueError('invalid_official_tool_result')
                     wrapped = observations[0]['content']
@@ -130,7 +145,7 @@ def collect_one(row, system, args, teacher, tools, *, max_turns, max_total_token
         result.update(status='failed', error_type=type(error).__name__,
                       error=str(error) if type(error) is ValueError and str(error).replace('_', '').isalnum() else 'collection_error')
     result.setdefault('messages', [dict(role='system', content=system), copy.deepcopy(history[1])])
-    result.update(usage=usage.snapshot(), retrieved_docids=sorted(tools.retrieved), visited_docids=sorted(tools.visited),
+    result.update(api_messages=list(history), usage=usage.snapshot(), retrieved_docids=sorted(tools.retrieved), visited_docids=sorted(tools.visited),
                   tool_call_counts=dict(tools.counts), retrieval_trace=tools.trace)
     if isinstance(getattr(tools, 'timings', None), dict):
         result['tool_timing'] = dict(tools.timings)
