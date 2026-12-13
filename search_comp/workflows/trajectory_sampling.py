@@ -12,6 +12,9 @@ def grouped_split(key, seed, val_fraction, test_fraction):
 
 class TrajectorySampling:
     def __init__(self, output, policy, args):
+        from search_comp.data.trajectory_filter import TrajectoryFilter
+        config = getattr(args, 'trajectory_quality_filter', None)
+        self.quality_filter = TrajectoryFilter(config, args.source) if config else None
         self.filename = output / '.sampling.sqlite'
         self.db = sqlite3.connect(self.filename)
         self.db.execute('CREATE TABLE candidates (qid TEXT, priority TEXT, payload TEXT, facts TEXT, reason TEXT)')
@@ -26,6 +29,12 @@ class TrajectorySampling:
             self.invalid[(bucket, reason)] += 1
 
     def add(self, row, facts, reason):
+        if self.quality_filter:
+            split = grouped_split(row['question_id'], self.args.seed, self.args.val_fraction, self.args.test_fraction)
+            decision = self.quality_filter.evaluate(row, split, reason)
+            facts = dict(facts, trajectory_quality=decision)
+            if decision['rejected']:
+                reason = 'trajectory_quality_filtered'
         # Native templates may render argument dictionaries in insertion order.
         # Preserve that order so staging cannot change the measured input tokens.
         payload = json.dumps(row, ensure_ascii=False)
@@ -74,6 +83,8 @@ class TrajectorySampling:
                           error_counts=row['error_counts'], error_bucket=bucket,
                           error_metric=self.policy.metric, rejection=reason, lengths=row['lengths'],
                           tools=facts['tools'], calls=facts['calls'])
+            if self.quality_filter:
+                detail['trajectory_quality'] = facts['trajectory_quality']
             dump(handles['measurements'], detail)
             if reason:
                 counters[reason] += 1

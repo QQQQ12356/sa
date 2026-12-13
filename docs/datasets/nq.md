@@ -152,6 +152,56 @@ bash scripts/data/nq/sh/04_prepare_sft.sh
 
 与旧 HotpotQA 的对应关系是：资源准备对应 32，01_questions 对应 42 的 prepare，02/03/04 分别对应 43/44/45；采集、Judge、SFT 使用同一核心实现。NQ 不具备旧 HotpotQA 的 supporting_facts/context，因此不伪造 complete 支持句覆盖筛选，保留自身 dev/test 与 MuSiQue 关联题保护。
 
+<a id="trajectory-quality"></a>
+## 轨迹质量过滤（04_prepare_sft）
+
+在 [04_prepare_sft.sh](../../scripts/data/nq/sh/04_prepare_sft.sh) 编辑 `SA_TRAJECTORY_QUALITY_FILTER`。它只影响本次 NQ 数据准备。原始 verified 文件、Teacher 搜索预算、Judge 结果和学生消息均保持不变。适用于原版、V2、V3 的 native official 和 official-read。每次准备使用新的 `SA_PROFILE`，训练时将 DATASET_DIR 指向选定的 prepared 目录。
+
+### 使用步骤
+
+1. 将 `SA_INPUTS` 指向完整 Judge 任务的 verified.jsonl，填写本地 `SA_MODELS` 和未占用的 `SA_PROFILE`。脚本中的 V3 路径是示例，V2 实验应使用实际 V2 判分目录。不同工具模式分开准备。
+2. 选择下面一行配置，在 Linux 运行 `bash scripts/data/nq/sh/04_prepare_sft.sh`。首次建议用 audit 对比保留量，正式训练可用 filter。若审计结果合适，切换 filter 时也要换 PROFILE。
+3. 在 `artifacts/datasets/nq-deepseek-trajectories/prepared/<PROFILE>/` 查看报告和最终划分。先检查 train 数量及被排除的困难题，再选择训练目录。
+
+```bash
+# 脚本默认。只排除 train 中搜索超过 20 次的候选，恰好 20 次可保留
+export SA_TRAJECTORY_QUALITY_FILTER='{"mode":"filter","splits":["train"],"max_search_calls":20}'
+
+# 只统计。下面的阈值是复核示例，任一超限都会标记，不影响去重或抽样
+export SA_TRAJECTORY_QUALITY_FILTER='{"mode":"audit","max_search_calls":20,"max_post_citation_search_calls":10,"max_duplicate_doc_ratio":0.7}'
+
+# 只排除人工复核过的完整轨迹 ID，示例 ID 请替换
+export SA_TRAJECTORY_QUALITY_FILTER='{"mode":"filter","exclude_ids":["nq:train:train_48605"]}'
+
+# 恢复原流程。关闭本过滤器，保留原有合法性、计长及错误桶规则
+export SA_TRAJECTORY_QUALITY_FILTER='{}'
+```
+
+### 参数与计算口径
+
+参数使用单个 JSON 对象，非空配置必须指定 mode。未填写的上限不参与筛选，所有上限均为包含边界的最大允许值。任一超限或命中排除清单即标记。整数上限允许 0，不接受负数。拼错字段会报错。
+
+| JSON 字段 | 默认或范围 | 含义 |
+|---|---|---|
+| `mode` | `audit` / `filter` | audit 可不设阈值，仅计算指标。filter 至少设置一个上限或非空排除清单 |
+| `splits` | `["train"]` | 对所列划分生效，可选 train、validation、test。默认保留验证和测试的原有分布 |
+| `max_search_calls` | 脚本默认 20 | 单条轨迹累计 search 次数。同轮三个查询计三次，get_document 不计入 |
+| `max_search_rounds` | 可选整数 | 包含 search 的 Assistant 回合数。同轮并行只计一轮，纯读取回合不计 |
+| `max_generated_tokens` | 可选整数 | 采集记录的 Teacher 生成 Token 数。与学生 tokenizer 计量的完整序列 MIN_LENGTH/MAX_LENGTH 分开判断。设置此上限时缺失值标记为 missing_generated_tokens |
+| `max_duplicate_doc_ratio` | 可选 0～1 | 同一轨迹内（搜索返回条数 − 不同 docid 数）除以搜索返回条数。按实际命中数计算，不计文档读取 |
+| `max_post_citation_search_calls` | 可选整数 | Explanation 引用的文档首次全部可见的整批工具结果返回后，又追加的 search 次数。同批并行不算追加；读取正文和实际展示的邻段也可补齐引用 |
+| `max_exact_answer_words` | 可选整数 | 对提取的 prediction 按空白分词计数。多实体列表和带限定条件的答案可能较长，建议先审计 |
+| `exclude_ids` | 默认空列表 | 精确匹配原记录的完整 id，不是题目哈希或序号。同一 id 的多条候选均受影响，仍遵循 splits |
+
+### 决策顺序与报告
+
+1. 原有 verified 哈希、题集隔离、协议、引用可见性及计长检查照常执行。可测量轨迹写入 normalized.jsonl。原有长度等拒绝原因优先。
+2. 按 question_id 和 SEED 确定划分，再对范围内的合格候选执行质量规则。被过滤的候选不占同题名额。合格候选继续按原规则去重并按错误桶抽样。audit 统计的是去重前候选，不能直接用标记数推算最终训练行数。
+3. `trajectory_quality.json` 与 manifest.json 的 `trajectory_quality_filter` 保存配置和汇总。counts 中 measured 是可测量候选数，in_scope 是指定划分内通过前置筛选的数量，flagged 是其中命中至少一条规则的数量，rejected 是实际因本过滤器排除的数量。matches 按规则累计，可重复计数。
+4. `measurements.jsonl` 的 `trajectory_quality` 包含 metrics、flags、in_scope 和 rejected。metrics 对应各上限去掉 max_ 的名称，另含 unique_doc_count。范围外也保留指标和命中项。实际排除的记录写入 `rejected.jsonl`，其 rejection 为 `trajectory_quality_filtered`。关闭时不新增质量报告或字段。
+
+20 次是便于隔离长尾的初始值，不能证明答案是否正确。引用收齐后可能仍需排除冲突，重复率也受检索器影响。这些指标不能验证文档是否支持结论，也不调用额外的语义 Judge。对版本歧义、证据不足或推理错误的短轨迹，可复核后使用 exclude_ids。
+
 ## 4. 训练与测试入口
 
 ```bash

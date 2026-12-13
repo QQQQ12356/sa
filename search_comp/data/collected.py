@@ -7,6 +7,14 @@ from .qa_registry import QA_SOURCES
 SOURCES = {SOURCE, *QA_SOURCES.values()}
 
 
+def explanation_citations(row):
+    import re
+    explanation = re.split(r'^\s*(?:\*\*)?Exact Answer(?:\*\*)?\s*:',
+                           row.get('final_response', ''), maxsplit=1, flags=re.M | re.I)[0]
+    return {part.strip() for block in re.findall(r'\[([^\[\]\n]+)\]', explanation)
+            for part in block.split(',') if part.strip()}
+
+
 def validate_training_evidence(row):
     """Check visible evidence and citations; this is not an entailment judge."""
     datasets = {source: dataset for dataset, source in QA_SOURCES.items()}
@@ -15,7 +23,6 @@ def validate_training_evidence(row):
         return
     label = 'hotpot' if dataset == 'hotpotqa' else dataset
     import json
-    import re
 
     if (row.get('upstream_dataset') != dataset or row.get('upstream_split') != 'train'
             or row.get('system_prompt_mode') not in {'official', 'official-read'}):
@@ -42,10 +49,7 @@ def validate_training_evidence(row):
                 ids = visible_passages(body)
                 discovered.update(ids)
                 observed.update(ids)
-    explanation = re.split(r'^\s*(?:\*\*)?Exact Answer(?:\*\*)?\s*:',
-                           row.get('final_response', ''), maxsplit=1, flags=re.M | re.I)[0]
-    citations = {part.strip() for block in re.findall(r'\[([^\[\]\n]+)\]', explanation)
-                 for part in block.split(',') if part.strip()}
+    citations = explanation_citations(row)
     if not discovered or not citations or not citations <= observed:
         raise ValueError(f'missing_or_unobserved_{label}_citation')
 

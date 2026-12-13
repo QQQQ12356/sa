@@ -312,6 +312,11 @@ def run(args):
     from search_comp.data.collected import SOURCES as COLLECTED_SOURCES
     if args.source in COLLECTED_SOURCES:
         evidence = [json.loads((file.parent / 'manifest.json').read_text(encoding='utf-8')) for file in args.input]
+        if staging.quality_filter:
+            report = staging.quality_filter.summary()
+            manifest['trajectory_quality_filter'] = report
+            (args.output / 'trajectory_quality.json').write_text(
+                json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
         manifest.update(training_only=True, adapter_version='collected-teacher-v1',
                         error_sampling=quality.record(), error_buckets=bucket_summary,
                         prompt_modes=dict(Counter(e['collection_identity']['mode'] for e in evidence)),

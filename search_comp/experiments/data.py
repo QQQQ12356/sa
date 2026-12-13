@@ -32,7 +32,7 @@ def prepare_dataset(*, dataset_name, source, snapshot_dir, inputs, profile, mode
                     protected_questions=(), overlap_threshold=0.30, system_prompt_mode='normalized',
                     main_prompt_mode='official', planner_prompt_mode='normalized',
                     error_metric='tool_recovery', error_keep_ratios=None, error_sample_splits=('train',),
-                    sample_seed=42, recovery_policy='exclude'):
+                    sample_seed=42, recovery_policy='exclude', trajectory_quality_filter=None):
     configure(environment)
     if source not in DATASET_SOURCES.get(dataset_name, ()):
         raise ValueError("SOURCE 与 DATASET_NAME 不一致")
@@ -54,6 +54,9 @@ def prepare_dataset(*, dataset_name, source, snapshot_dir, inputs, profile, mode
     if not inputs or any(not p.is_file() for p in inputs):
         raise ValueError("请填写下载目录 SNAPSHOT_DIR 或完整的 INPUTS 列表")
     isolation = None
+    if trajectory_quality_filter is not None:
+        from search_comp.data.trajectory_filter import validate_filter
+        validate_filter(trajectory_quality_filter, source)
     if source in COLLECTED_SOURCES:
         from .qa_trajectories import collection_isolation
         isolation = collection_isolation(inputs, source)
@@ -76,6 +79,8 @@ def prepare_dataset(*, dataset_name, source, snapshot_dir, inputs, profile, mode
                    test_fraction=test_fraction, require_correct=correctness == "Correct", limit=None,
                    min_length=min_length, exact_length=None, correctness=correctness,
                    observations=observations, tokenizer=None)
+    if trajectory_quality_filter:
+        options['trajectory_quality_filter'] = trajectory_quality_filter
     if source in COLLECTED_SOURCES:
         options.update(error_metric=error_metric, error_keep_ratios=error_keep_ratios,
                        error_sample_splits=error_sample_splits, sample_seed=sample_seed,

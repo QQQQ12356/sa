@@ -92,6 +92,7 @@ NQ 的 `SA_TEACHER_TASK_PROMPT` 只在 02_collect 使用。默认 `nq-efficient-
 
 | 参数 | 类型 / 默认 | 作用 |
 |---|---|---|
+| TRAJECTORY_QUALITY_FILTER | dict / `{"mode":"filter","splits":["train"],"max_search_calls":20}` | 仅 NQ 04_prepare_sft。空对象关闭，audit 仅统计，filter 执行排除。各阈值、人工排除与输出字段见 [NQ 轨迹质量过滤](datasets/nq.md#trajectory-quality) |
 | ERROR_METRIC | str / tool_recovery | 当前轨迹恢复数，或本题此前 incorrect_count / collection_fail_count / failure_count |
 | ERROR_KEEP_RATIOS | dict / {} | 各桶内部保留比例 [0,1]；{} 关闭；显式配方未列桶保留 0；支持 K+ 和 unknown |
 | ERROR_SAMPLE_SPLITS | list / ["train"] | 应用配额的 split；其他 split 保留所有合格数据 |

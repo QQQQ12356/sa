@@ -224,6 +224,8 @@ state.sqlite 持久保存尝试与失败计数；同一判分结果不重复记�
 
 ## 7. 质量筛选与历史假设
 
+NQ 的 [Trajectory Quality Filter](datasets/nq.md#trajectory-quality) 在 04_prepare_sft 按搜索、生成和引用指标筛选。它先于同题去重和错误桶抽样。默认只排除训练集中搜索超过 20 次的候选。关闭错误桶抽样不会关闭该过滤器；要复现旧版 NQ 流程，请将 `SA_TRAJECTORY_QUALITY_FILTER` 设为 `'{}'`。
+
 ERROR_KEEP_RATIOS={}关闭桶抽样；非空时未列出的桶保留 0。桶支持 0、1 等整数、一个 K+尾桶及 unknown，桶不能重叠。每个 split 内保留 `floor(合格桶数量×比例)`，按 SHA256(SAMPLE_SEED:question_id)排序取样；这是桶内保留率，不是最终组成比例。
 
 | ERROR_METRIC | 计数对象 |

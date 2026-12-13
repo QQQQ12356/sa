@@ -323,7 +323,8 @@ def test_native_collection_judge_prepare_and_train(environment, tmp_path, monkey
     monkeypatch.setattr(jobs, 'ROOT', tmp_path)
     monkeypatch.setattr(jobs, 'configure', lambda _: None)
     source = QA_SOURCES[dataset]
-    jobs.prepare_dataset(dataset_name=source, source=source, snapshot_dir=None,
+    config = dict(mode='filter', max_search_calls=20) if dataset == 'nq' else None
+    jobs.prepare_dataset(dataset_name=source, source=source, snapshot_dir=None, trajectory_quality_filter=config,
         inputs=[str(judged / 'verified.jsonl')], profile='fixture', models=['student'], min_length=1,
         max_length=16384, correctness='Correct', observations='any', workers=1, seed=42,
         val_fraction=0., test_fraction=0., offline=True, environment={})
@@ -332,6 +333,10 @@ def test_native_collection_judge_prepare_and_train(environment, tmp_path, monkey
     _, manifest, _ = resolve_training('plain', source, prepared, 'student', 'qwen35', dict(max_length=16384), {})
     assert len(manifest['isolation']['protected_question_keys']) == len(DATASETS[dataset]) - 1 + int(dataset == 'nq')
     if dataset == 'nq':
+        report = json.loads((prepared / 'trajectory_quality.json').read_text(encoding='utf-8'))
+        assert report == manifest['trajectory_quality_filter']
+        assert report['counts']['measured'] == 1 and report['counts']['rejected'] == 0
+        assert next(records(prepared / 'measurements.jsonl'))['trajectory_quality']['in_scope']
         assert next(records(prepared / 'train.jsonl'))['original_nq_ids'] == ['67890']
         assert manifest['isolation']['association_guard']['source_ids']['nq'] == ['12345']
     # A modified train export cannot bypass protection just by retaining its manifest.

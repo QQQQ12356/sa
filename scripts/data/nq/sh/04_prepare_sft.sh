@@ -38,6 +38,10 @@ export SA_VAL_FRACTION='0.02'
 # TEST_FRACTION：轨迹测试集比例；与验证比例之和 < 1；不作为独立 benchmark。
 export SA_TEST_FRACTION='0.02'
 
+# 轨迹质量：仅在准备阶段生效。{} 关闭，audit 只报告，filter 按规则排除。
+# 默认仅过滤 train 中搜索超过 20 次的轨迹。其余阈值与人工排除示例见 docs/datasets/nq.md#trajectory-quality。
+export SA_TRAJECTORY_QUALITY_FILTER='{"mode":"filter","splits":["train"],"max_search_calls":20}'
+
 # 错误桶筛选：完整说明及示例见 docs/20_data.md#quality。
 # ERROR_METRIC：tool_recovery / incorrect_count / collection_fail_count / failure_count。
 export SA_ERROR_METRIC=tool_recovery

@@ -19,6 +19,9 @@ artifacts/
     questions/<PROFILE>/                 选定train题与来源（QA）
     collections/<mode>/<PROFILE>/        原生API轨迹、状态库、判分
     prepared/<PROFILE>/                  train/validation/test及计长/隔离manifest
+      trajectory_quality.json            NQ 开启质量审计或过滤时的配置、命中与排除数量
+      measurements.jsonl                 逐条计量，开启时附 trajectory_quality 指标与规则
+      rejected.jsonl                     实际拒绝记录及原因
   experiments/<method>/<source>/<RUN>/
     models/model/                        最终模型、checkpoint、train_summary
     evaluation/<benchmark>/<EVAL>/       生成与scores/recovery
