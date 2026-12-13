@@ -29,8 +29,7 @@ MIX_SCHEMA = {name: {'env': 'SA_' + name, 'type': kind} for name, kind in {
 
 def evaluation_schema(method, dataset=None):
     schema = {k: v for k, v in launcher_schema(method, 'browsecomp-plus').items()
-              if (dataset == 'nq' or not k.startswith('JUDGE__')) and k not in {
-                  'GENERATION__QUESTION_SELECTION', 'GENERATION__PROMPT_DATE'}}
+              if (dataset == 'nq' or not k.startswith('JUDGE__')) and k != 'GENERATION__PROMPT_DATE'}
     if dataset == 'nq':
         schema.update({k: v for k, v in launcher_schema(method, 'hotpotqa').items()
                        if k.startswith('JUDGE__')})

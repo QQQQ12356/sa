@@ -50,7 +50,7 @@ bash scripts/plain/nq/sh/01_evaluate.sh
 | generation_seed | 随机种子；仍须固定同题和预算 |
 | num_workers | Beacon 本地副本数；vLLM 路径固定 1，由 VLLM_CONCURRENCY 控制并发 |
 
-固定题目 ID/顺序、模型版本、提示词日期/协议、读取能力、语料/索引、预算与解码参数。相同 LIMIT 不保证各自筛选后同题。BrowseComp-Plus 可用`86_question_selection.sh`：ACTION=export，从成功 Plain/Baseline 的 SOURCE_EVALUATION_DIR 导出 OUTPUT_FILE；目标填 GENERATION__QUESTION_SELECTION、LIMIT=-1；完成后 ACTION=compare，指定 SOURCE/TARGET_EVALUATION_DIR 核对同题同序。脚本完整路径为`scripts/tools/sh/86_question_selection.sh`。
+固定题目 ID/顺序、模型版本、提示词日期/协议、读取能力、语料/索引、预算与解码参数。相同 LIMIT 不保证各自筛选后同题。BrowseComp-Plus、NQ、TriviaQA、HotpotQA、2WikiMultiHopQA 和 MuSiQue 均可用`86_question_selection.sh`：ACTION=export，每次从一个成功的 Plain/Baseline 的 SOURCE_EVALUATION_DIR 导出 OUTPUT_FILE（按 evaluation.json 自动识别数据集，仅含有序 ID 和来源校验信息，不含题干或答案）。在同一题库的目标评测脚本中填写 SA_GENERATION__QUESTION_SELECTION，设置 SA_GENERATION__LIMIT=-1；完成后 ACTION=compare，以 Plain 为源，指定 SOURCE/TARGET_EVALUATION_DIR 核对同题同序。脚本完整路径为`scripts/tools/sh/86_question_selection.sh`。
 
 <a id="isolation"></a>
 

@@ -202,8 +202,8 @@ def evaluate(*, method, benchmark, benchmark_dir, training_run, model_path, prom
     if selection:
         from search_comp.evaluation.question_selection import load_selection
 
-        if benchmark != "browsecomp-plus" or generation.get("limit", -1) != -1:
-            raise ValueError("QUESTION_SELECTION requires BrowseComp-Plus and LIMIT=-1")
+        if benchmark == "browsecomp" or generation.get("limit", -1) != -1:
+            raise ValueError("QUESTION_SELECTION requires BrowseComp-Plus or a registered QA benchmark, with LIMIT=-1")
         load_selection(path(selection), benchmark,
                        digest(path(benchmark_dir) / "prepared/questions.jsonl"))
         settings["question_selection_sha256"] = digest(path(selection))

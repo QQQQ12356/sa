@@ -2,8 +2,10 @@
 import json
 import re
 
+from search_comp.data.qa_registry import QA_BENCHMARKS
 from search_comp.experiments.runtime import digest, path, read_json
 
+SELECTION_BENCHMARKS = {"browsecomp-plus"} | QA_BENCHMARKS
 VERSION = "question-selection-v1"
 
 
@@ -21,7 +23,8 @@ def checked_ids(values):
 def load_selection(filename, benchmark=None, questions_sha256=None):
     record = read_json(filename)
     if (not isinstance(record, dict) or record.get("version") != VERSION
-            or record.get("benchmark") != "browsecomp-plus"):
+            or not isinstance(record.get("benchmark"), str)
+            or record["benchmark"] not in SELECTION_BENCHMARKS):
         raise ValueError("unsupported question selection version or benchmark")
     record["selected_ids"] = checked_ids(record.get("selected_ids"))
     for name in ("questions_sha256", "source_manifest_sha256"):
@@ -61,12 +64,15 @@ def completed_manifest(directory, method=None):
     from search_comp.experiments.benchmarks import resolve_evaluation
 
     directory = path(directory)
-    owner = read_json(directory / "evaluation.json").get("method")
-    directory, evaluation = resolve_evaluation(method or owner, "browsecomp-plus", directory)
+    metadata = read_json(directory / "evaluation.json")
+    benchmark = metadata.get("benchmark")
+    if not isinstance(benchmark, str) or benchmark not in SELECTION_BENCHMARKS:
+        raise ValueError(f"unsupported question selection benchmark: {benchmark}")
+    directory, evaluation = resolve_evaluation(method or metadata["method"], benchmark, directory)
     manifest_file = directory / "results/manifest.json"
     manifest = read_json(manifest_file)
-    if manifest.get("status") != "complete" or manifest.get("benchmark") != "browsecomp-plus":
-        raise ValueError("source requires a completed BrowseComp-Plus manifest")
+    if manifest.get("status") != "complete" or manifest.get("benchmark") != benchmark:
+        raise ValueError(f"source requires a completed {benchmark} manifest")
     ids = checked_ids(manifest.get("selected_ids"))
     predictions = path(evaluation["predictions"])
     if manifest.get("predictions_sha256") != digest(predictions):
@@ -83,7 +89,7 @@ def export_selection(source_evaluation_dir, output_file):
     if method not in ("plain", "baseline"):
         raise ValueError("question selection export supports only plain or baseline evaluations")
     directory, manifest_file, manifest = completed_manifest(source_evaluation_dir, method)
-    record = dict(version=VERSION, benchmark="browsecomp-plus",
+    record = dict(version=VERSION, benchmark=manifest["benchmark"],
                   source_evaluation_dir=str(directory), source_manifest_sha256=digest(manifest_file),
                   questions_sha256=manifest["questions_sha256"], selected_ids=checked_ids(manifest["selected_ids"]))
     # Validate before creating any output. Never replace an existing frozen selection.

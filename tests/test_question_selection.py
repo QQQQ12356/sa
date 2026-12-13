@@ -12,15 +12,15 @@ from search_comp.experiments import benchmarks
 from search_comp.experiments.runtime import digest, read_json, write_json
 
 
-def completed(directory, ids=('2', '0'), method='plain', fingerprint='a' * 64):
+def completed(directory, ids=('2', '0'), method='plain', fingerprint='a' * 64, benchmark='browsecomp-plus'):
     results = directory / 'results'
     results.mkdir(parents=True)
     predictions = results / 'predictions.jsonl'
     predictions.write_text(''.join(json.dumps({'id': key, 'status': 'empty_answer'}) + '\n' for key in ids))
-    write_json(results / 'manifest.json', dict(status='complete', benchmark='browsecomp-plus',
+    write_json(results / 'manifest.json', dict(status='complete', benchmark=benchmark,
         selected_ids=list(ids), questions_sha256=fingerprint, predictions_sha256=digest(predictions)))
     write_json(directory / 'job.json', dict(status='complete', operation='evaluate'))
-    write_json(directory / 'evaluation.json', dict(method=method, benchmark='browsecomp-plus',
+    write_json(directory / 'evaluation.json', dict(method=method, benchmark=benchmark,
         predictions=str(predictions), predictions_sha256=digest(predictions), generation={'limit': -1},
         engine_manifest_sha256=digest(results / 'manifest.json')))
     return directory
@@ -81,11 +81,12 @@ def test_fixed_selection_rejects_training_overlap_without_silently_dropping(sele
 
 
 @pytest.mark.parametrize('method', ['plain', 'baseline'])
-def test_export_supports_plain_and_baseline(tmp_path, method):
-    source = completed(tmp_path / method, method=method)
+@pytest.mark.parametrize('benchmark', ['browsecomp-plus', 'nq', 'triviaqa', 'hotpotqa', '2wikimultihopqa', 'musique'])
+def test_export_supports_plain_and_baseline(tmp_path, method, benchmark):
+    source = completed(tmp_path / method, method=method, benchmark=benchmark)
     output = tmp_path / 'selection.json'
     assert export_selection(source, output)['questions'] == 2
-    record = load_selection(output)
+    record = load_selection(output, benchmark)
     assert record['selected_ids'] == ['2', '0']
     assert record['source_evaluation_dir'] == str(source.resolve())
     assert record['source_manifest_sha256'] == digest(source / 'results/manifest.json')
@@ -105,6 +106,15 @@ def test_export_rejects_duplicate_predictions(tmp_path, method):
     source = completed(tmp_path / method, ids=('2', '2'), method=method)
     with pytest.raises(ValueError, match='duplicate'):
         export_selection(source, tmp_path / 'bad.json')
+
+
+def test_compare_qa_requires_same_benchmark(tmp_path):
+    source = completed(tmp_path / 'plain', benchmark='nq')
+    target = completed(tmp_path / 'baseline', method='baseline', benchmark='nq')
+    assert compare_selections(source, target)['aligned']
+    other = completed(tmp_path / 'other', method='baseline', benchmark='triviaqa')
+    with pytest.raises(ValueError, match='benchmark'):
+        compare_selections(source, other)
 
 
 def test_compare_checks_order_and_retains_empty_answers(tmp_path):
@@ -170,9 +180,12 @@ def test_resume_rejects_changed_selection_fingerprint(tmp_path):
                       digest(manifest_file), metadata['predictions_sha256'])
 
 
-def test_workflow_applies_selection_before_generation_and_score(tmp_path, monkeypatch, selection):
+@pytest.mark.parametrize('benchmark', ['browsecomp-plus', 'nq'])
+def test_workflow_applies_selection_before_generation_and_score(tmp_path, monkeypatch, benchmark):
     from search_comp.workflows import offline_benchmark as workflow
 
+    selection = tmp_path / 'selection.json'
+    export_selection(completed(tmp_path / 'plain', benchmark=benchmark), selection)
     rows = [dict(id=str(i), query='Question ' + str(i), answer='Answer') for i in range(3)]
     prepared = {'questions_sha256': 'a' * 64, 'corpus_sha256': 'b' * 64}
     monkeypatch.setattr(workflow, 'prepared_questions', lambda *args: (rows, prepared))
@@ -193,9 +206,9 @@ def test_workflow_applies_selection_before_generation_and_score(tmp_path, monkey
     monkeypatch.setattr(workflow, 'run_phase', generate)
     monkeypatch.setattr(workflow, 'score_phase', score)
     for action in ('run', 'score'):
-        args = benchmarks.offline_options('browsecomp-plus', tmp_path, action=action, limit=-1,
+        args = benchmarks.offline_options(benchmark, tmp_path, action=action, limit=-1,
             question_selection=selection, output_dir=tmp_path / action, model='/base', kind='plain',
-            model_origin='base-qwen35', retrieval_only=True,
+            snippet_tokenizer_path=tmp_path, prompt_profile='official', model_origin='base-qwen35', retrieval_only=True,
             predictions=tmp_path / 'run/predictions.jsonl')
         workflow.run(args)
         assert read_json(tmp_path / action / 'manifest.json')['question_selection_sha256'] == digest(selection)

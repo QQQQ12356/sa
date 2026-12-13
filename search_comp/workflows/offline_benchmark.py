@@ -814,8 +814,8 @@ def run(args):
         parser.error("score requires --predictions")
     if args.tool_call_retries < 0:
         parser.error("--tool-call-retries must be nonnegative")
-    if getattr(args, "question_selection", None) and (args.benchmark != "browsecomp-plus" or args.limit != -1):
-        parser.error("QUESTION_SELECTION requires BrowseComp-Plus and LIMIT=-1")
+    if getattr(args, "question_selection", None) and args.limit != -1:
+        parser.error("QUESTION_SELECTION requires BrowseComp-Plus or a registered QA benchmark, with LIMIT=-1")
     profile = getattr(args, "prompt_profile", "legacy")
     vllm_urls = getattr(args, "vllm_urls", None)
     if vllm_urls:
