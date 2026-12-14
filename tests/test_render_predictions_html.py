@@ -200,6 +200,118 @@ def test_report_launcher_has_optional_score_selection():
     assert defaults['SCORE_DIR'] is None
 
 
+@pytest.mark.parametrize('benchmark', ['nq', 'hotpotqa', 'triviaqa', '2wikimultihopqa', 'musique'])
+@pytest.mark.parametrize('with_judge', [False, True])
+def test_qa_report_loads_saved_metrics_with_or_without_judge(tmp_path, benchmark, with_judge):
+    from search_comp.experiments import runtime
+
+    runtime.write_json(tmp_path / 'evaluation.json', dict(
+        method='plain', benchmark=benchmark, predictions_sha256='expected'))
+    score = tmp_path / 'scores' / '01'
+    results = score / 'results'
+    results.mkdir(parents=True)
+    runtime.write_json(score / 'job.json', dict(operation='score', status='complete', finished_at='01',
+        settings=dict(method='plain', benchmark=benchmark, predictions_sha256='expected',
+                      evaluation_dir=str(tmp_path))))
+    # Scores may arrive in a different order and use numeric rather than string IDs.
+    details = [dict(id=2, prediction='scored answer', em=0.0, f1=0.5),
+               dict(id=1, prediction='Alice', em=1.0, f1=1.0)]
+    runtime.write_json(results / 'per_question.json', details)
+    runtime.write_json(results / 'summary.metrics.json', dict(em=0.5, f1=0.75, count=2, complete=True))
+    if with_judge:
+        (results / 'judge.jsonl').write_text(json.dumps(dict(id=1, score=1, score_source='model')))
+    source = tmp_path / 'predictions.jsonl'
+    rows = [dict(id=str(i), prediction='original answer', messages=[dict(role='user', content='Who?')])
+            for i in (1, 2)]
+    source.write_text('\n'.join(map(json.dumps, rows)), encoding='utf-8')
+    selected = renderer.resolve_score_file(tmp_path)
+    assert selected == results / ('judge.jsonl' if with_judge else 'per_question.json')
+    assert renderer.resolve_score_file(tmp_path, score) == selected
+    destination = tmp_path / 'report.html'
+    renderer.render_report(source, destination, score_path=selected)
+    payload = destination.read_text(encoding='utf-8').split('<script id="report-data" type="application/json">')[1]
+    data = json.loads(payload.split('</script>')[0])
+    assert data['summary']['f1'] == 0.75
+    assert data['score_source'] == str(selected)
+    assert data['judge_source'] == (str(selected) if with_judge else None)
+    assert [r['exact_match'] for r in data['rows']] == [1.0, 0.0]
+    assert [r['f1'] for r in data['rows']] == [1.0, 0.5]
+    assert data['rows'][0]['scoring'] == details[1]
+    assert all(r['prediction'] == 'original answer' for r in data['rows'])
+    assert renderer.read_rows(source) == rows
+
+
+@pytest.mark.parametrize('details', [[dict(id='other', em=1)], [dict(id='q'), dict(id='q')], {}])
+def test_metrics_reject_invalid_or_unmatched_scores(tmp_path, details):
+    source = tmp_path / 'per_question.json'
+    source.write_text(json.dumps(details))
+    with pytest.raises(ValueError):
+        renderer.merge_metrics([dict(id='q')], source)
+
+
+@pytest.mark.parametrize('benchmark', [
+    'nq', 'hotpotqa', 'triviaqa', 'musique', '2wikimultihopqa', 'browsecomp', 'browsecomp-plus',
+])
+@pytest.mark.parametrize('with_judge', [False, True])
+def test_report_launcher_exports_each_benchmark_trajectory(tmp_path, monkeypatch, benchmark, with_judge):
+    import runpy
+    from search_comp.experiments import runtime, shell_config
+
+    directory = tmp_path / 'evaluation' / benchmark / 'run'
+    results = directory / 'results'
+    results.mkdir(parents=True)
+    predictions = results / ('result_tool200.jsonl' if benchmark == 'browsecomp' else 'predictions.jsonl')
+    row = dict(id='q1', query='Who?', answer=['Alice', 'A. Example'], prediction='Alice',
+               exact_match=True, f1=1.0, status='completed', messages=[
+                   dict(role='system', content='Answer using search.'),
+                   dict(role='user', content='Who?'),
+                   dict(role='assistant', content='<search>Alice</search>'),
+                   dict(role='tool', content='Alice is the answer.'),
+                   dict(role='assistant', content='<answer>Alice</answer>')],
+               retrieval_trace=[dict(query='Alice', docids=['d1'])])
+    predictions.write_text(json.dumps(row) + '\n', encoding='utf-8')
+    questions = tmp_path / 'questions.jsonl'
+    questions.write_text(json.dumps(dict(id='q1', query='Who?')) + '\n', encoding='utf-8')
+    runtime.write_json(results / 'manifest.json', dict(benchmark=benchmark, data_sha256=runtime.digest(questions)))
+    runtime.write_json(directory / 'job.json', dict(operation='evaluate', status='complete'))
+    evaluation = dict(method='plain', benchmark=benchmark, benchmark_dir=str(tmp_path), predictions=str(predictions),
+                      predictions_sha256=runtime.digest(predictions),
+                      engine_manifest_sha256=runtime.digest(results / 'manifest.json'))
+    runtime.write_json(directory / 'evaluation.json', evaluation)
+    judge = None
+    if with_judge:
+        score = directory / 'scores' / 'score1'
+        (score / 'results').mkdir(parents=True)
+        runtime.write_json(score / 'job.json', dict(operation='score', status='complete',
+                           finished_at='2026-01-01', settings=dict(evaluation, evaluation_dir=str(directory))))
+        judge = score / 'results' / ('result_for_judge_eval.jsonl' if benchmark == 'browsecomp' else 'judge.jsonl')
+        # Online BrowseComp joins by question; offline QA joins by stable ID.
+        judgment = dict(query='Who?', score=1, score_source='model')
+        if benchmark != 'browsecomp':
+            judgment['id'] = 'q1'
+        judge.write_text(json.dumps(judgment) + '\n', encoding='utf-8')
+
+    settings = dict(ENVIRONMENT={}, METHOD='plain', BENCHMARK=benchmark,
+                    EVALUATION_DIR=str(directory), SCORE_DIR=None, TITLE=f'{benchmark} trajectories')
+    monkeypatch.setattr(shell_config, 'load_settings', lambda *_: settings)
+    monkeypatch.setattr(runtime, 'configure', lambda _: None)
+    runpy.run_path(str(SCRIPT.parents[2] / 'scripts/tools/py/81_prediction_report.py'), run_name='__main__')
+
+    report, = directory.glob('reports/*/predictions.html')
+    payload = report.read_text(encoding='utf-8').split('<script id="report-data" type="application/json">')[1]
+    data = json.loads(payload.split('</script>')[0])
+    expected = dict(row)
+    if with_judge:
+        expected['llm_judge'] = renderer.judge_summary(judgment)
+    assert data['rows'] == [expected]
+    assert data['title'] == settings['TITLE']
+    assert data['judge_source'] == (str(judge) if with_judge else None)
+    assert renderer.read_rows(predictions) == [row]
+    record = runtime.read_json(report.parent / 'job.json')
+    assert record['status'] == 'complete'
+    assert record['settings']['benchmark'] == benchmark
+
+
 @pytest.mark.parametrize('retrieval_only', [False, True])
 def test_report_launcher_reads_existing_recovery(tmp_path, monkeypatch, retrieval_only):
     import runpy

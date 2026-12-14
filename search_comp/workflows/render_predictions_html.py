@@ -41,7 +41,7 @@ def reference_index(path):
 
 
 def resolve_score_file(evaluation_dir, score_dir=None):
-    """Select the latest matching score, including finalized judge-error summaries."""
+    """Select matching Judge or QA EM/F1 results, including finalized judge errors."""
     from search_comp.experiments.runtime import read_json, path
     directory = Path(evaluation_dir).resolve()
     evaluation = read_json(directory / 'evaluation.json')
@@ -60,11 +60,17 @@ def resolve_score_file(evaluation_dir, score_dir=None):
             filename = 'result_for_judge_eval.jsonl' if evaluation['benchmark'] == 'browsecomp' else 'judge.jsonl'
             result = candidate / 'results' / filename
             if not result.is_file():
-                raise ValueError(f'{candidate}: no per-question LLM Judge results')
+                from search_comp.data.qa_registry import QA_BENCHMARKS
+                if evaluation['benchmark'] in QA_BENCHMARKS:
+                    result = candidate / 'results' / 'per_question.json'
+            if not result.is_file():
+                raise ValueError(f'{candidate}: no per-question scoring results')
             if record['status'] == 'failed' and not score_dir:
                 # A judge-error run writes its full summary before raising. Do not
                 # automatically select interrupted runs or failed preflights.
                 summary = read_json(candidate / 'results' / 'summary.metrics.json')
+                if result.name == 'per_question.json':
+                    continue
                 judgments = read_rows(result)
                 if (summary.get('complete') is not False or not summary.get('judge_errors')
                         or not record.get('finished_at') or summary.get('count') != len(judgments)):
@@ -163,8 +169,42 @@ def merge_judgments(rows, judge_path):
         rows[index]['llm_judge'] = judge_summary(judgment)
 
 
-def render_report(source, destination, template=DEFAULT_TEMPLATE, title=None, references=None, judge_path=None):
+def merge_metrics(rows, metrics_path):
+    """Attach saved QA metrics by stable ID without replacing generated answers."""
+    details = json.loads(metrics_path.read_text(encoding='utf-8'))
+    if not isinstance(details, list) or any(not isinstance(row, dict) for row in details):
+        raise ValueError(f'{metrics_path}: expected an array of per-question objects')
+    by_id = {}
+    for row in rows:
+        if row.get('id') is not None:
+            key = str(row['id'])
+            if key in by_id:
+                raise ValueError(f'duplicate prediction id: {key}')
+            by_id[key] = row
+    used = set()
+    for detail in details:
+        key = str(detail.get('id'))
+        if key not in by_id or key in used:
+            raise ValueError(f'{metrics_path}: unmatched or duplicate scoring id: {key}')
+        used.add(key)
+        row = by_id[key]
+        row['scoring'] = detail
+        if detail.get('em') is not None:
+            row['exact_match'] = detail['em']
+        if detail.get('f1') is not None:
+            row['f1'] = detail['f1']
+
+
+def render_report(source, destination, template=DEFAULT_TEMPLATE, title=None, references=None, judge_path=None,
+                  score_path=None):
     rows = read_rows(source)
+    scoring_path = Path(score_path or judge_path) if score_path or judge_path else None
+    if score_path is not None:
+        judge_path = scoring_path if scoring_path.name != 'per_question.json' else None
+    if scoring_path is not None:
+        metrics_path = scoring_path.parent / 'per_question.json'
+        if metrics_path.is_file():
+            merge_metrics(rows, metrics_path)
     if references is not None:
         for row in rows:
             if any(row.get(k) is not None for k in REFERENCE_FIELDS):
@@ -174,11 +214,12 @@ def render_report(source, destination, template=DEFAULT_TEMPLATE, title=None, re
                 row['answer'] = references[question]
     if judge_path is not None:
         merge_judgments(rows, Path(judge_path))
-    summary_path = Path(judge_path).parent / 'summary.metrics.json' if judge_path is not None else None
+    summary_path = scoring_path.parent / 'summary.metrics.json' if scoring_path is not None else None
     summary = json.loads(summary_path.read_text(encoding='utf-8')) if summary_path and summary_path.is_file() else None
     payload = json.dumps(
         {'title': title or source.name, 'source': str(source), 'rows': rows,
          'summary': summary,
+         'score_source': str(scoring_path) if scoring_path is not None else None,
          'judge_source': str(judge_path) if judge_path is not None else None},
         ensure_ascii=False, allow_nan=False,
     )

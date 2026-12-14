@@ -298,7 +298,7 @@ Plain 位于 TRAINING.loss_segments，Beacon 位于 BEACON.loss_segments。默�
 | 89_assume_legacy_error_zero.py | DATASET_DIR / PROFILE / REASON | 为旧未知历史计数生成按 0 兼容的新副本；保留真实计数、原始消息和划分，更新文件指纹，不改数据库。用法见 [质量筛选](20_data.md#quality)。 |
 | 88_trajectory_bucket_report.py | DATASET_DIR / SPLIT / ERROR_METRIC / BUCKETS / SCORE_DIR | 数据、准备阶段及已有模型评分的错误桶 JSON/CSV；SCORE_DIR 可空，不调用 API。完整默认与参数见 [质量筛选](20_data.md#quality)。 |
 | 80_dataset_report.py | DATASET_DIR / SPLIT / LIMIT / OFFSET / TITLE | prepared/采集/检验目录或 JSONL 文件；SPLIT=auto 自动选择，LIMIT=-1 或 0 全量；详见 [教师采集](20_data.md#teacher)。 |
-| 81_prediction_report.py | METHOD / BENCHMARK / EVALUATION_DIR / SCORE_DIR / TITLE | 匹配测试记录并生成 HTML；SCORE_DIR 留空自动选择最新完成且预测指纹一致的 Judge 评分，或指定评分根目录。 |
+| 81_prediction_report.py | METHOD / BENCHMARK / EVALUATION_DIR / SCORE_DIR / TITLE | 导出完整测试轨迹 HTML；BENCHMARK 支持 nq / hotpotqa / triviaqa / musique / 2wikimultihopqa / browsecomp / browsecomp-plus，须匹配测试清单。SCORE_DIR 留空自动选择最新可用且预测指纹一致的 Judge 评分（可含已完成汇总的 judge 错误任务）；无 Judge 也可导出，或指定评分根目录。 |
 | 90_validate.py | RUN_UNIT_TESTS / TEST_PATTERNS | 是否运行无模型标准库测试，以及测试文件模式。 |
 | 91_test_algorithms.py | TEST_PATH / VERBOSE / TOKENIZER_PATH | Linux 算法回归范围、输出详细程度和可选本地 tokenizer；未缓存的 tokenizer 兼容测试会明确跳过。 |
 

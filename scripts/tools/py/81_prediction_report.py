@@ -19,8 +19,10 @@ if __name__ == "__main__":
     from search_comp.experiments.runtime import configure, job, stamp
     from search_comp.workflows.render_predictions_html import render_report, resolve_report_inputs
     configure(ENVIRONMENT)
-    directory, predictions, judge_path = resolve_report_inputs(METHOD, BENCHMARK, EVALUATION_DIR, SCORE_DIR)
+    directory, predictions, score_path = resolve_report_inputs(METHOD, BENCHMARK, EVALUATION_DIR, SCORE_DIR)
     with job(directory / "reports" / stamp("html"), "prediction_report",
-             dict(evaluation_dir=directory, judge_source=judge_path)) as output:
-        render_report(predictions, output / "predictions.html", title=TITLE, judge_path=judge_path)
-        print(f"LLM Judge 来源: {judge_path or '未找到匹配评分；报告显示未评分'}")
+             dict(method=METHOD, benchmark=BENCHMARK, evaluation_dir=directory,
+                  score_source=score_path)) as output:
+        count = render_report(predictions, output / "predictions.html", title=TITLE, score_path=score_path)
+        print(f"测试集: {BENCHMARK}；已导出 {count} 条预测轨迹: {output / 'predictions.html'}")
+        print(f"评分来源: {score_path or '未找到匹配评分；报告显示未评分'}")

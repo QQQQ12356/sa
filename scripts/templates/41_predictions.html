@@ -42,6 +42,7 @@ let visible = [], selected = null;
 document.title = report.title;
 $('title').textContent = report.title;
 $('source').textContent = `来源：${report.source}`;
+if (report.score_source) $('source').append(el('div', 'muted', `评分来源：${report.score_source}`));
 const judgeSource = el('div', 'muted', `LLM Judge 来源：${report.judge_source ?? '未提供评分记录'}`);
 $('source').append(judgeSource);
 if (report.summary) {

@@ -57,13 +57,15 @@ progress.json、summary.json 和 jobs/*的 queue_summary/candidates/questions �
 | 工具 | 主要参数 | 用途 |
 |---|---|---|
 | `scripts/tools/sh/80_dataset_report.sh` | DATASET_DIR、SPLIT、LIMIT、OFFSET、TITLE | 浏览 prepared、采集/判分目录或单个 JSONL，报告在输入旁 reports/ |
-| `scripts/tools/sh/81_prediction_report.sh` | METHOD、BENCHMARK、EVALUATION_DIR、SCORE_DIR | 查看 BrowseComp/Plus/HotpotQA 预测及判分；SCORE_DIR 空时匹配可用评分，含 judge 失败诊断 |
+| `scripts/tools/sh/81_prediction_report.sh` | METHOD、BENCHMARK、EVALUATION_DIR、SCORE_DIR | 导出 NQ、HotpotQA、TriviaQA、MuSiQue、2WikiMultihopQA、BrowseComp/Plus 的预测轨迹及判分；SCORE_DIR 空时匹配可用评分，含 judge 失败诊断 |
 | `scripts/tools/sh/83_research_statistics.sh` | 以 SH 为准 | Research 分布统计 |
 | `scripts/tools/sh/88_trajectory_bucket_report.sh` | DATASET_DIR、SPLIT、ERROR_METRIC、BUCKETS、SCORE_DIR | 数据/准备/评分错误桶 JSON 和 CSV，SCORE_DIR 可空 |
 | `scripts/tools/sh/87_collection_queue.sh` | COLLECTION_DIR、CANDIDATE_ORDER、RETRY_FAILED、APPLY_MIGRATION | 预览旧库迁移和候选队列，默认内存副本 |
 | `scripts/tools/sh/89_assume_legacy_error_zero.sh` | DATASET_DIR、PROFILE、REASON | 显式生成 unknown 按 0 的新副本，不改原库 |
 
 80 的 SPLIT=auto 自动选输入类型；all 避免同时重复计算 scored 与 verified。80 的 LIMIT=-1/0 均全量，这是报告语义，与 QA 选题 0 全量、生成 LIMIT=-1 全量不同。HTML 不重新计长或判分，分布/筛选计数以 manifest 为准。
+
+81 每次导出一个已完成测试任务的全部预测，保留原始 `messages`、工具调用、检索记录、参考答案（含别名）及已有 EM/F1。编辑 SH 的 `SA_METHOD`、`SA_BENCHMARK` 和 `SA_EVALUATION_DIR`，例如 NQ 使用 `SA_BENCHMARK=nq`，并将目录指向对应的 `evaluation/nq/<测试标签>`；HotpotQA、TriviaQA 分别使用 `hotpotqa`、`triviaqa`。默认示例路径中的测试集名称随 `SA_BENCHMARK` 切换，仍需填写实际训练/测试标签及方法路径。运行 `bash scripts/tools/sh/81_prediction_report.sh` 后，离线报告写入 `<EVALUATION_DIR>/reports/html_<时间戳>_<唯一后缀>/predictions.html`。没有 LLM Judge 结果也可导出轨迹，页面显示未评分；已有 Judge 结果按预测指纹匹配合并。不同数据集分别设置并运行即可。报告只展示预测文件中已保存的轨迹。
 
 88 可将已有逐题分数按错误历史关联；历史假设数单独报告，不因假设变更答案正确率。拟合和独立测试的报告不混成同一成绩，见[40](40_evaluation.md#diagnostics)。
 
