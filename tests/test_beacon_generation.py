@@ -11,6 +11,35 @@ from test_beacon_qwen35_linear_memory import _tiny_model
 from test_qwen3_whole_information import tiny_qwen3
 
 
+@pytest.mark.parametrize('sample', [False, True])
+def test_device_history_matches_stepwise_decode(sample):
+    from search_comp.evaluation.presence_penalty import apply_presence_penalty
+    from search_comp.models.beacon_common import apply_visible_repetition_penalty
+
+    with torch.random.fork_rng(devices=[]), torch.inference_mode():
+        torch.manual_seed(7)
+        model = _tiny_model('intersect').eval()
+        ids = torch.tensor([[10, 11, 20, 21, 22, 23, 30]])
+        regions = [(2, 6)]
+        memory, logits = model.prefill_and_get_cache(ids, regions, return_last_logits=True)
+        expected = []
+        torch.manual_seed(11)
+        for _ in range(16):
+            scores = apply_visible_repetition_penalty(logits, memory._visible_token_ids, 1.1)
+            scores = apply_presence_penalty(scores, expected, 1.5)
+            token = (torch.multinomial(scores.softmax(-1), 1) if sample
+                     else scores.argmax(-1, keepdim=True))
+            expected.append(token.item())
+            logits = model.decode_step(token)
+        visible = memory._visible_token_ids.copy()
+        torch.manual_seed(11)
+        actual = model.beacon_generate(ids, regions=regions, max_new_tokens=16,
+                                       do_sample=sample, eos_token_ids=[],
+                                       repetition_penalty=1.1, presence_penalty=1.5)
+        assert actual.tolist() == [expected]
+        assert model._mem._visible_token_ids == visible
+
+
 class Tokenizer:
     def encode(self, text, **kwargs):
         return list(map(ord, text))
@@ -237,3 +266,43 @@ def test_real_native_template_reuses_tool_boundary_after_reserialization():
         previous_end = encoded['regions'][-1][1]
         local_end = suffix['regions'][-1][1]
         state.save_prompt(Memory(), local_end)
+
+@pytest.mark.parametrize("factory", [tiny_qwen3, _tiny_model])
+@pytest.mark.parametrize("backend", ["eager", "sdpa"])
+@torch.inference_mode()
+def test_incremental_decode_matches_full_rotation_and_isolates_forks(factory, backend):
+    model = factory().eval()
+    model.config.beacon_attention_backend = backend
+    prompt = torch.tensor([[10, 11, 20, 21, 22, 23, 30]])
+    memory = model.prefill_and_get_cache(prompt, [(2, 6)])
+    tokens = torch.arange(10, 77).reshape(-1, 1, 1)
+    model.beacon_incremental_decode = False
+    reference = memory.fork()
+    model._mem = reference
+    expected = [model.decode_step(token) for token in tokens]
+    assert not reference._decode_buffers
+
+    model.beacon_incremental_decode = True
+    model._mem = memory
+    layer = memory.layer_types.index("full_attention")
+    for i, token in enumerate(tokens):
+        torch.testing.assert_close(model.decode_step(token), expected[i], rtol=0, atol=0)
+        buffer = memory._decode_buffers[layer]
+        if i == 0:
+            original = buffer.key, buffer.value, buffer.rotated
+            checkpoint = memory.fork()
+        elif i == 1:
+            assert all(old is new for old, new in zip(original, (buffer.key, buffer.value, buffer.rotated)))
+        elif i == 64:
+            assert buffer.key is not original[0]
+    for actual, baseline in zip(memory._cache[layer], reference._cache[layer]):
+        torch.testing.assert_close(actual, baseline, rtol=0, atol=0)
+
+    # A divergent branch must never overwrite the original continuation.
+    snapshot = [tensor.clone() for tensor in original]
+    model._mem = checkpoint
+    model.decode_step(torch.tensor([[99]]))
+    for old, saved in zip(original, snapshot):
+        torch.testing.assert_close(old, saved, rtol=0, atol=0, equal_nan=True)
+    model.prefill_and_get_cache(prompt, [(2, 6)], reuse_cache=True)
+    assert not checkpoint._decode_buffers

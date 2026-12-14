@@ -1,7 +1,6 @@
 """架构无关的 Beacon KV 管理、损失和生成逻辑。"""
 from __future__ import annotations
 from typing import List, Optional, Tuple
-from collections import deque
 from copy import copy
 import math
 import torch
@@ -21,6 +20,66 @@ def apply_visible_repetition_penalty(logits, visible_ids, penalty):
     score = logits.index_select(-1, ids)
     adjusted = torch.where(score < 0, score * penalty, score / penalty)
     return logits.scatter(-1, ids.expand(logits.shape[0], -1), adjusted)
+
+
+class DecodePast(tuple):
+    """Keep the regular (raw K, V, size, indices) interface for hooks."""
+
+    def __new__(cls, key, value, buffer):
+        past = super().__new__(cls, (key, value, 0, None))
+        past.buffer = buffer
+        return past
+
+
+class DecodeKV:
+    """One full-attention layer's append-only storage during static-RoPE decode."""
+
+    def __init__(self, key, value):
+        self.key, self.value = key, value
+        self.rotated = None
+
+    def append(self, query, key, value, cos, sin, rotate):
+        end = cos.shape[-2]
+        start = end - 1
+        if self.rotated is None or end > self.key.shape[2]:
+            # Bound spare space for long contexts. Never write into a borrowed
+            # checkpoint prefix, even when its backing allocation has room.
+            capacity = start + min(1024, max(64, start // 4))
+
+            def grow(current, prefix):
+                storage = current.new_empty((*current.shape[:2], capacity, current.shape[-1]))
+                if start:
+                    storage[:, :, :start].copy_(prefix[:, :, :start])
+                return storage
+
+            self.key = grow(key, self.key)
+            self.value = grow(value, self.value)
+            rotated = self.rotated
+            if rotated is None and start:
+                rotated, _ = rotate(self.key[:, :, :start], self.key[:, :, :start],
+                                    cos[:, :start], sin[:, :start])
+            self.rotated = grow(rotated if rotated is not None else key, rotated)
+
+        query, rotated = rotate(query, key, cos[:, start:], sin[:, start:])
+        self.key[:, :, start:end].copy_(key)
+        self.value[:, :, start:end].copy_(value)
+        self.rotated[:, :, start:end].copy_(rotated)
+        return query, self.rotated[:, :, :end], self.value[:, :, :end]
+
+
+def attention_with_history(query, key, value, past, positions, rotate):
+    """Return positioned Q/K and V. Only single-token inference owns a DecodeKV."""
+    cos, sin = positions
+    if isinstance(past, DecodePast):
+        return past.buffer.append(query, key, value, cos, sin, rotate)
+    past_key, past_value, _, _ = past
+    if past_key is not None:
+        key = torch.cat([past_key, key], dim=2)
+        value = torch.cat([past_value, value], dim=2)
+    length = query.shape[2]
+    query, _ = rotate(query, query, cos[:, -length:], sin[:, -length:])
+    key, _ = rotate(key, key, cos, sin)
+    return query, key, value
 
 
 class BeaconMemory:
@@ -56,6 +115,7 @@ class BeaconMemory:
         self._question = None
         self._question_input_ids = None
         self._rope_cache = None
+        self._decode_buffers = {}
         self._readout_losses = []
         self._distill_positions = None
         self._teacher_logits = None
@@ -77,7 +137,8 @@ class BeaconMemory:
     def fork(self):
         """Snapshot persistent state without copying full attention history.
 
-        Full-attention K/V are immutable and replaced by concatenation. Linear
+        Committed full-attention prefixes are immutable. Each branch owns its
+        own writable tail and rebuilds rotated keys on first decode. Linear
         kernels may update their input state, so only those small tensors need
         independent storage at a checkpoint.
         Clones preserve autograd for delay training; branch loss lists are
@@ -85,6 +146,7 @@ class BeaconMemory:
         """
         memory = copy(self)
         memory._cache = list(self._cache)
+        memory._decode_buffers = {}
         memory._visible_token_ids = self._visible_token_ids.copy()
         for name in ('_linear_recurrent', '_linear_conv'):
             if hasattr(self, name):
@@ -93,6 +155,7 @@ class BeaconMemory:
 
     def share_full_attention_prefix(self, memory):
         """Release old allocations after a keep-only continuation of this state."""
+        self._decode_buffers.clear()
         for idx, (key, value) in enumerate(self._cache):
             if key is not None:
                 length = key.shape[2]
@@ -116,6 +179,7 @@ class BeaconMemory:
     def prepare(self, input_ids, labels, regions, loss_segment_ids=None):
         if input_ids.ndim != 2 or input_ids.shape[0] != 1 or input_ids.shape[1] == 0:
             raise ValueError("Beacon 需要非空 input_ids，形状为 (1, length)")
+        self._decode_buffers.clear()
         self._segments = []
         self._seq_len = input_ids.shape[1]
         self._device = input_ids.device
@@ -721,13 +785,20 @@ class BeaconCausalLMMixin:
             self._mem.update_memory(new_past)
         return last_logits
 
-    def _mem_full_cache_past(self):
+    def _mem_full_cache_past(self, incremental=False):
         """构造 decode 用的 full-attn 层 past 4 元组列表。"""
         past = []
         for idx in range(self.config.num_hidden_layers):
             if self._mem.layer_types[idx] == "full_attention":
                 ck, cv = self._mem._cache[idx]
-                past.append((idx, (ck, cv, 0, None)))
+                if incremental:
+                    buffers = self._mem._decode_buffers
+                    if idx not in buffers or (not torch.is_inference_mode_enabled()
+                                              and torch.is_inference(buffers[idx].key)):
+                        buffers[idx] = DecodeKV(ck, cv)
+                    past.append((idx, DecodePast(ck, cv, buffers[idx])))
+                else:
+                    past.append((idx, (ck, cv, 0, None)))
         return past
 
     def _mem_cache_len(self) -> int:
@@ -799,7 +870,10 @@ class BeaconCausalLMMixin:
             return self._mem, last_logits
         return self._mem
 
-    def decode_step(self, last_token_ids):
+    # Runtime-only switch for memory-constrained evaluation and A/B checks.
+    beacon_incremental_decode = True
+
+    def decode_step(self, last_token_ids, *, token_id=None):
         """单步自回归解码：对 ``last_token_ids`` (bsz,1) 取下一个 token 的 logits。"""
         mem_size = self._mem_cache_len()
         total = mem_size + 1
@@ -807,7 +881,11 @@ class BeaconCausalLMMixin:
         cos, sin = self._mem.rope_for(total, device)
         # One query can attend to every cached key and itself.
         attn_mask = None
-        past = self._mem_full_cache_past()
+        incremental = (self.beacon_incremental_decode and not self.training and not torch.is_grad_enabled()
+                       and getattr(self._mem.text.rotary_emb, 'rope_type', 'default') == 'default')
+        if not incremental:
+            self._mem._decode_buffers.clear()
+        past = self._mem_full_cache_past(incremental)
 
         self._mem._store = "cache"
         new_past, logits = self._native_forward(
@@ -818,8 +896,18 @@ class BeaconCausalLMMixin:
             past,
             last_logits_only=True,
         )
-        self._mem.update_memory(new_past)
-        self._mem._visible_token_ids.update(last_token_ids.reshape(-1).tolist())
+        if incremental:
+            # Publish only the committed prefix after all layers succeeded.
+            for idx, _ in new_past:
+                buffer = self._mem._decode_buffers[idx]
+                self._mem._cache[idx] = (buffer.key[:, :, :total], buffer.value[:, :, :total])
+        else:
+            self._mem.update_memory(new_past)
+        if token_id is None:
+            self._mem._visible_token_ids.update(last_token_ids.reshape(-1).tolist())
+        else:
+            # Generation already read this scalar for EOS and cache bookkeeping.
+            self._mem._visible_token_ids.add(token_id)
         return logits[:, -1, :]
 
     def beacon_generate(self, input_ids, attention_mask=None, regions=None,
@@ -884,19 +972,27 @@ class BeaconCausalLMMixin:
             **state_options,
         )
         eos = eos_token_ids if eos_token_ids is not None else [self.config.eos_token_id]
-        generated = []
+        if max_new_tokens <= 0:
+            if generation_state is not None:
+                generation_state.save_generated(self._mem, [])
+            return input_ids.new_empty((1, 0), dtype=torch.long)
+        # Share one device buffer between penalty, stop matching and output.
+        generated = logits.new_empty((1, max_new_tokens), dtype=torch.long)
         generated_ids = []
         stop = None
         if stop_texts and tokenizer is not None:
             from ..generation_stopping import GeneratedTextStop
             stop = GeneratedTextStop(tokenizer, stop_texts)
-            stop_tokens = deque(maxlen=stop.suffix_length)
 
-        from ..evaluation.presence_penalty import apply_presence_penalty
-        seen_generated = set()
+        from ..evaluation.presence_penalty import CompletionPresencePenalty
+        presence = CompletionPresencePenalty(0, presence_penalty) if presence_penalty else None
+        # Allow lightweight backends implementing the original one-argument step.
+        native_step = getattr(self.decode_step, '__func__', None) is BeaconCausalLMMixin.decode_step
         for index in range(max_new_tokens):
             logits = apply_visible_repetition_penalty(logits, _mem._visible_token_ids, repetition_penalty)
-            logits = apply_presence_penalty(logits, seen_generated, presence_penalty)
+            if presence is not None and index:
+                logits = presence(generated[:, :index], logits)
+            next_token = generated[:, index:index + 1]
             if do_sample:
                 logits = logits / temperature
                 if top_p < 1.0:
@@ -909,30 +1005,29 @@ class BeaconCausalLMMixin:
                         remove.scatter(-1, sorted_indices, remove), float("-inf")
                     )
                 probs = F.softmax(logits, dim=-1)
-                next_token = torch.multinomial(probs, num_samples=1)
+                torch.multinomial(probs, num_samples=1, out=next_token)
             else:
-                next_token = torch.argmax(logits, dim=-1, keepdim=True)
+                torch.argmax(logits, dim=-1, keepdim=True, out=next_token)
 
-            generated.append(next_token)
             token_id = next_token.item()
             generated_ids.append(token_id)
-            seen_generated.add(token_id)
             ended = token_id in eos
-            if stop is not None:
-                stop_tokens.append(next_token)
-                ended = ended or bool(stop(torch.cat(tuple(stop_tokens), dim=1)))
-            if ended or index + 1 == max_new_tokens:
-                # Direct callers historically resume with input after *all*
-                # returned tokens. Managed evaluation records the pending last
-                # token instead, and forwards it only if the next prompt needs it.
-                if generation_state is None:
-                    self.decode_step(next_token)
+            if stop is not None and not ended:
+                length = stop.suffix_length
+                start = max(0, index + 1 - length) if length else 0
+                ended = bool(stop(generated[:, start:index + 1]))
+            finished = ended or index + 1 == max_new_tokens
+            # Managed evaluation leaves the final token pending for the next turn.
+            if finished and generation_state is not None:
+                # The next turn always starts with prefill. Keep raw K/V views,
+                # but release the rotated copy while waiting for tool results.
+                if native_step:
+                    self._mem._decode_buffers.clear()
+                generation_state.save_generated(self._mem, generated_ids)
                 break
-            logits = self.decode_step(next_token)
+            logits = (self.decode_step(next_token, token_id=token_id) if native_step
+                      else self.decode_step(next_token))
+            if finished:
+                break
 
-        if generation_state is not None:
-            generation_state.save_generated(self._mem, generated_ids)
-
-        if not generated:
-            return torch.empty((1, 0), dtype=torch.long, device=input_ids.device)
-        return torch.cat(generated, dim=1)
+        return generated[:, :len(generated_ids)]

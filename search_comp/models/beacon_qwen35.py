@@ -35,7 +35,7 @@ from transformers.models.qwen3_5.modeling_qwen3_5 import (
     apply_rotary_pos_emb,
 )
 
-from .beacon_common import BeaconMemory, BeaconCausalLMMixin
+from .beacon_common import BeaconMemory, BeaconCausalLMMixin, attention_with_history
 from .beacon_config import BeaconConfig
 from .beacon_question_memory import QuestionMemoryMixin
 
@@ -216,27 +216,20 @@ class BeaconQwen3Attention(Qwen3_5Attention):
             ``(attn_output, new_past)``；new_past = 当前**增量**、RoPE 之前的
             ``(key, value, beacon_size, beacon_indices)``。
         """
-        past_key, past_value, beacon_size, beacon_indices = past_key_value
+        _, _, beacon_size, beacon_indices = past_key_value
         cur_len = hidden_states.shape[1]
 
         query_states, key_states, value_states, gate, input_shape = self._qkv(
             hidden_states, beacon_size, beacon_indices
         )
 
-        # 增量、RoPE 之前的 K/V（供记忆缓存，下个窗口整体重施加 RoPE）
+        # 增量、RoPE 之前的 K/V，供后续窗口和分支复用
         new_past = (key_states, value_states, beacon_size, beacon_indices)
 
-        if past_key is not None:
-            key_states = torch.cat([past_key, key_states], dim=2)
-            value_states = torch.cat([past_value, value_states], dim=2)
-
-        cos, sin = position_embeddings
-        # query 用当前窗口位置（末尾 cur_len 位），key 用全局位置（全长）。
-        # apply_rotary_pos_emb 内部会自行 unsqueeze，这里无需额外扩展。
-        q_cos = cos[:, -cur_len:, :]
-        q_sin = sin[:, -cur_len:, :]
-        query_states, _ = apply_rotary_pos_emb(query_states, query_states, q_cos, q_sin)
-        key_states, _ = apply_rotary_pos_emb(key_states, key_states, cos, sin)
+        query_states, key_states, value_states = attention_with_history(
+            query_states, key_states, value_states, past_key_value,
+            position_embeddings, apply_rotary_pos_emb,
+        )
 
         # 组扩展
         g = self.num_key_value_groups
