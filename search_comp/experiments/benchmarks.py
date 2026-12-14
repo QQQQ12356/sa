@@ -1,6 +1,7 @@
 """Benchmarks with explicit method ownership and separate scoring jobs."""
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -199,14 +200,15 @@ def evaluate(*, method, benchmark, benchmark_dir, training_run, model_path, prom
     common = dict(run_dir=training_run, model=model, kind=kind, model_origin=origin,
                   prompt_data=path(prompt_data) if prompt_data else None, output_dir=directory / "results")
     selection = generation.get("question_selection")
+    merged_bytes = None
     if selection:
         from search_comp.evaluation.question_selection import load_selection
 
-        if benchmark == "browsecomp" or generation.get("limit", -1) != -1:
-            raise ValueError("QUESTION_SELECTION requires BrowseComp-Plus or a registered QA benchmark, with LIMIT=-1")
-        load_selection(path(selection), benchmark,
-                       digest(path(benchmark_dir) / "prepared/questions.jsonl"))
+        if benchmark == "browsecomp":
+            raise ValueError("QUESTION_SELECTION requires BrowseComp-Plus or a registered QA benchmark")
         settings["question_selection_sha256"] = digest(path(selection))
+        incoming = load_selection(path(selection), benchmark,
+                                  digest(path(benchmark_dir) / "prepared/questions.jsonl"))
     previous_dir = None
     if resume_from:
         previous_dir, previous = resolve_evaluation(method, benchmark, resume_from)
@@ -216,7 +218,7 @@ def evaluate(*, method, benchmark, benchmark_dir, training_run, model_path, prom
         old_options = offline_options(benchmark, benchmark_dir, **previous["generation"])
         new_options = offline_options(benchmark, benchmark_dir, **generation)
         # Older local runs may have archived unused settings for the retired HTTP retriever.
-        adjustable = {"limit", "num_workers", "verify_index", "vllm_urls", "vllm_concurrency", "vllm_timeout",
+        adjustable = {"question_selection", "limit", "num_workers", "verify_index", "vllm_urls", "vllm_concurrency", "vllm_timeout",
                       "search_service_url", "search_service_timeout"}
         if bool(previous["generation"].get("vllm_urls")) != bool(generation.get("vllm_urls")):
             raise ValueError("续测需沿用原推理后端")
@@ -233,8 +235,20 @@ def evaluate(*, method, benchmark, benchmark_dir, training_run, model_path, prom
             if (audit["threshold"] != overlap_threshold
                     or audit["train_sha256"] != spec["data_fingerprints"]["train_data_path"]):
                 raise ValueError("续测的重合筛选阈值或训练数据指纹与原测试不一致")
-        if previous.get("question_selection_sha256") != settings.get("question_selection_sha256"):
-            raise ValueError("续测固定题目清单 SHA256 不一致；请新建实验")
+        if bool(previous.get("question_selection_sha256")) != bool(selection):
+            raise ValueError("续测不能切换固定题目清单和默认选题模式")
+        if selection:
+            from search_comp.evaluation.question_selection import extend_selection
+
+            old_manifest = read_json(previous_dir / "results/manifest.json")
+            ids = extend_selection(incoming, old_manifest["selected_ids"])
+            if ids != incoming["selected_ids"]:
+                settings["incoming_selection_sha256"] = settings["question_selection_sha256"]
+                merged = dict(incoming, selected_ids=ids,
+                              previous_manifest_sha256=previous["engine_manifest_sha256"],
+                              incoming_selection_sha256=settings["incoming_selection_sha256"])
+                merged_bytes = (json.dumps(merged, ensure_ascii=False, indent=2) + "\n").encode()
+                settings["question_selection_sha256"] = hashlib.sha256(merged_bytes).hexdigest()
         settings["resume_from"] = str(previous_dir)
         common.update(resume_from=previous_dir, resume_predictions_sha256=previous["predictions_sha256"],
                       resume_manifest_sha256=previous["engine_manifest_sha256"])
@@ -242,7 +256,14 @@ def evaluate(*, method, benchmark, benchmark_dir, training_run, model_path, prom
         engine_generation = dict(generation)
         if selection:
             archived = directory / "question_selection.json"
-            shutil.copyfile(path(selection), archived)
+            if merged_bytes is None:
+                shutil.copyfile(path(selection), archived)
+            else:
+                incoming_file = directory / "incoming_selection.json"
+                shutil.copyfile(path(selection), incoming_file)
+                if digest(incoming_file) != settings["incoming_selection_sha256"]:
+                    raise ValueError("question selection changed while archiving")
+                archived.write_bytes(merged_bytes)
             if digest(archived) != settings["question_selection_sha256"]:
                 raise ValueError("question selection changed while archiving")
             engine_generation["question_selection"] = archived
@@ -335,11 +356,12 @@ def resolve_evaluation(method, benchmark, evaluation_dir):
         selection = directory / "question_selection.json"
         if digest(selection) != source["question_selection_sha256"]:
             raise ValueError("固定题目清单 SHA256 已改变")
-        from search_comp.evaluation.question_selection import load_selection
+        from search_comp.evaluation.question_selection import load_selection, selection_prefix
 
         manifest = read_json(directory / "results/manifest.json")
         fixed = load_selection(selection, benchmark, manifest["questions_sha256"])
-        if ([str(value) for value in manifest["selected_ids"]] != fixed["selected_ids"]
+        expected = selection_prefix(fixed["selected_ids"], source["generation"]["limit"])
+        if ([str(value) for value in manifest["selected_ids"]] != expected
                 or manifest.get("question_selection_sha256") != source["question_selection_sha256"]):
             raise ValueError("固定题目清单与原测试 manifest 不一致")
     if "overlap_report_sha256" in source:

@@ -62,6 +62,7 @@ def test_observation_masking_changes_model_context_and_preserves_trace(window):
 
     class Generator:
         def __init__(self):
+            self.beacon_state = None
             self.plain_state = PlainGenerationState(tokenizer)
             self.responses = iter([reply("early-one", "early-two"), reply("late"), "<answer>OK</answer>"])
             self.inputs = []

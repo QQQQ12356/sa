@@ -6,7 +6,7 @@ import json
 from search_comp.experiments.runtime import digest, read_json
 
 
-def resume_prefix(directory, rows, current, manifest_sha256, predictions_sha256):
+def resume_prefix(directory, rows, current, manifest_sha256, predictions_sha256, *, selection=None):
     result_dir = directory / "results"
     manifest_path = result_dir / "manifest.json"
     if digest(manifest_path) != manifest_sha256:
@@ -18,7 +18,19 @@ def resume_prefix(directory, rows, current, manifest_sha256, predictions_sha256)
         if previous.get(key) != current[key]:
             raise ValueError(f"续测与原测试的结果来源不一致: {key}")
     if previous.get("question_selection_sha256") != current.get("question_selection_sha256"):
-        raise ValueError("续测固定题目清单不一致")
+        from .question_selection import load_selection
+
+        # Different frozen files are safe only with verified snapshots and
+        # the same completed, ordered prefix. Never mix default/frozen modes.
+        archived = directory / "question_selection.json"
+        if (not selection or not archived.is_file()
+                or digest(archived) != previous.get("question_selection_sha256")
+                or digest(selection) != current.get("question_selection_sha256")):
+            raise ValueError("续测固定题目清单不一致")
+        for filename, ids in ((archived, previous["selected_ids"]), (selection, [r["id"] for r in rows])):
+            fixed = load_selection(filename, current["benchmark"], current["questions_sha256"])
+            if fixed["selected_ids"][:len(ids)] != list(map(str, ids)):
+                raise ValueError("固定题目清单顺序与实际题目不一致")
     count = prefix_length(previous["selected_ids"], rows)
     return result_dir / "predictions.jsonl", count
 

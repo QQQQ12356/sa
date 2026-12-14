@@ -47,7 +47,7 @@ export SA_GENERATION__VLLM_TIMEOUT=300
 export SA_GENERATION__PROMPT_DATE=''  # 本入口不向 system 追加日期。
 
 # LIMIT=-1 全量，首次检查建议 1 至 5 题。
-# 固定同题对照清单；空值沿用原选题规则，非空时 LIMIT 必须为 -1。
+# 固定同题对照清单，留空沿用默认选题。LIMIT 为累计总题数，-1 全量。续测按新清单顺序追加未测 ID。
 export SA_GENERATION__QUESTION_SELECTION=''
 export SA_GENERATION__LIMIT=-1
 # 0 为 No CM；5 保留最近五个成功工具轮次。对照实验使用独立 RUN_NAME。

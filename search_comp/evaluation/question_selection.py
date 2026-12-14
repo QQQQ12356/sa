@@ -37,11 +37,24 @@ def load_selection(filename, benchmark=None, questions_sha256=None):
     return record
 
 
+def selection_prefix(ids, limit):
+    if limit == -1:
+        return ids
+    if limit <= 0:
+        raise ValueError("QUESTION_SELECTION requires LIMIT=-1 or a positive total")
+    return ids[:limit]
+
+
+def extend_selection(selection, previous_ids):
+    """Append unseen IDs in file order, retaining only the completed old prefix."""
+    previous = checked_ids(previous_ids)
+    seen = set(previous)
+    return previous + [key for key in selection["selected_ids"] if key not in seen]
+
+
 def select_fixed_questions(rows, filename, *, benchmark, questions_sha256, limit, excluded=(), scope='filter'):
-    if limit != -1:
-        raise ValueError("QUESTION_SELECTION requires LIMIT=-1; the complete selection is evaluated")
     selection = load_selection(filename, benchmark, questions_sha256)
-    ids = checked_ids(selection["selected_ids"])
+    ids = selection_prefix(selection["selected_ids"], limit)
     by_id = {}
     for row in rows:
         key = str(row["id"])

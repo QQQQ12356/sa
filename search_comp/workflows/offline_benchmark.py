@@ -592,7 +592,8 @@ def continue_run(args, output, rows, manifest, run_manifest):
     from search_comp.data.agent_prompt import prompt_metadata
 
     previous, count = resume_prefix(args.resume_from, rows, run_manifest,
-                                    args.resume_manifest_sha256, args.resume_predictions_sha256)
+                                    args.resume_manifest_sha256, args.resume_predictions_sha256,
+                                    selection=getattr(args, "question_selection", None))
     remaining = rows[count:]
     prompt = agent_prompt(args)
     prompt_hash = prompt_metadata(prompt[0])["system_prompt_sha256"]
@@ -708,7 +709,7 @@ def make_parser():
     parser.add_argument("--run-dir", type=Path)
     parser.add_argument("--prompt-data", type=Path,
                         help="training JSONL providing original system/tools; default: RUN_DIR train_data_path or Polar profile")
-    parser.add_argument("--question-selection", type=Path, help="frozen ordered BrowseComp-Plus selection; requires limit=-1")
+    parser.add_argument("--question-selection", type=Path, help="ordered frozen selection; limit counts the combined prefix")
     parser.add_argument("--prompt-profile", choices=["legacy", "benchmark", "training", "qwen-native", "original", "official"], default="legacy")
     parser.add_argument('--snippet-tokenizer-path', type=Path, help='local Qwen/Qwen3-0.6B tokenizer for official snippets')
     parser.add_argument("--prompt-date", help="fixed ISO date in the Qwen-native system prompt")
@@ -814,8 +815,6 @@ def run(args):
         parser.error("score requires --predictions")
     if args.tool_call_retries < 0:
         parser.error("--tool-call-retries must be nonnegative")
-    if getattr(args, "question_selection", None) and args.limit != -1:
-        parser.error("QUESTION_SELECTION requires BrowseComp-Plus or a registered QA benchmark, with LIMIT=-1")
     profile = getattr(args, "prompt_profile", "legacy")
     vllm_urls = getattr(args, "vllm_urls", None)
     if vllm_urls:

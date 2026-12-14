@@ -58,7 +58,7 @@ def test_selection_follows_manifest_order_not_benchmark_order(selection):
 def test_invalid_selection_fails_before_generation(selection, change, message):
     record = read_json(selection)
     limit, fingerprint, rows = -1, 'a' * 64, [dict(id=str(i)) for i in range(3)]
-    if change == 'limit': limit = 1
+    if change == 'limit': limit = 0
     if change == 'fingerprint': fingerprint = 'b' * 64
     if change == 'missing': record['selected_ids'] = ['missing']
     if change == 'duplicate': record['selected_ids'] = ['2', '2']
@@ -227,3 +227,68 @@ def test_export_rejects_missing_predictions_even_with_updated_checksums(tmp_path
                                     engine_manifest_sha256=digest(manifest_file)))
     with pytest.raises(ValueError, match='missing or duplicate'):
         export_selection(source, tmp_path / 'selection.json')
+
+
+@pytest.mark.parametrize('benchmark', ['nq', 'browsecomp-plus'])
+def test_fixed_selection_incremental_run_and_score(tmp_path, monkeypatch, benchmark):
+    from search_comp.data.agent_prompt import prompt_metadata
+    from search_comp.workflows import offline_benchmark as workflow
+
+    root = tmp_path / 'benchmark'
+    (root / 'prepared').mkdir(parents=True)
+    questions = root / 'prepared/questions.jsonl'
+    rows = [dict(id=str(i), query=f'Q{i}', answer='A') for i in range(6)]
+    questions.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+    prepared = dict(questions_sha256=digest(questions), corpus_sha256='a' * 64)
+    monkeypatch.setattr(benchmarks, 'configure', lambda _: None)
+    monkeypatch.setattr(benchmarks, 'ROOT', tmp_path)
+    monkeypatch.setattr(workflow, 'prepared_questions', lambda *args: (rows, prepared))
+    monkeypatch.setattr(workflow, 'enforce_offline', lambda: None)
+    monkeypatch.setattr(workflow, 'resolve_checkpoint', lambda *args: ('/base', 'plain'))
+    monkeypatch.setattr(workflow, 'verify_index', lambda *args: {})
+    monkeypatch.setattr(workflow, 'agent_prompt', lambda args: ('system', 'test'))
+    generated = []
+
+    def generate(args, output, selected, manifest, index, prompt=None):
+        generated.append([row['id'] for row in selected])
+        file = output / 'predictions.jsonl'
+        file.write_text(''.join(json.dumps(dict(row, sample_index=i, status='completed',
+                             **prompt_metadata('system'))) + '\n' for i, row in enumerate(selected)))
+        return file
+
+    monkeypatch.setattr(workflow, 'run_phase', generate)
+
+    def evaluate(file, limit, previous=None, temperature=0.7):
+        return benchmarks.evaluate(method='baseline', benchmark=benchmark, benchmark_dir=root,
+            training_run=None, model_path=tmp_path / 'base', prompt_data=None, run_name='aligned',
+            generation=dict(question_selection=str(file), limit=limit, temperature=temperature,
+                            prompt_profile='official', snippet_tokenizer_path=str(tmp_path),
+                            allow_visit=False), environment={}, resume_from=previous)
+
+    first, extra = tmp_path / 'first.json', tmp_path / 'extra.json'
+    for file, ids in [(first, ['2', '0', '1']), (extra, ['0', '4', '2', '5'])]:
+        export_selection(completed(tmp_path / file.stem, ids, benchmark=benchmark,
+                                   fingerprint=digest(questions)), file)
+    a = evaluate(first, 1)
+    b = evaluate(first, 2, a)
+    with pytest.raises(ValueError, match='temperature'):
+        evaluate(extra, -1, b, temperature=0.8)
+    with pytest.raises(ValueError, match='没有新增'):
+        evaluate(first, 2, b)
+    c = evaluate(extra, 3, b)
+    assert digest(c / 'incoming_selection.json') == digest(extra)
+    assert load_selection(c / 'question_selection.json')['selected_ids'] == ['2', '0', '4', '5']
+    d = evaluate(extra, -1, c)
+    assert generated == [['2'], ['0'], ['4'], ['5']]
+    assert read_json(d / 'results/manifest.json')['resume']['reused'] == 3
+    predictions = [json.loads(line) for line in (d / 'results/predictions.jsonl').read_text().splitlines()]
+    assert [row['id'] for row in predictions] == ['2', '0', '4', '5']
+    assert [row['sample_index'] for row in predictions] == list(range(4))
+    first.unlink()
+    extra.unlink()
+    scored = []
+    monkeypatch.setattr(workflow, 'score_phase', lambda args, output, selected, *rest:
+                        scored.append([row['id'] for row in selected]))
+    benchmarks.score(method='baseline', benchmark=benchmark, evaluation_dir=c,
+                     run_name='score', judge={'judge_backend': 'local', 'judge_model': tmp_path}, environment={})
+    assert scored == [['2', '0', '4']]

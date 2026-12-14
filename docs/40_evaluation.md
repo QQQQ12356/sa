@@ -50,7 +50,24 @@ bash scripts/plain/nq/sh/01_evaluate.sh
 | generation_seed | 随机种子；仍须固定同题和预算 |
 | num_workers | Beacon 本地副本数；vLLM 路径固定 1，由 VLLM_CONCURRENCY 控制并发 |
 
-固定题目 ID/顺序、模型版本、提示词日期/协议、读取能力、语料/索引、预算与解码参数。相同 LIMIT 不保证各自筛选后同题。BrowseComp-Plus、NQ、TriviaQA、HotpotQA、2WikiMultiHopQA 和 MuSiQue 均可用`86_question_selection.sh`：ACTION=export，每次从一个成功的 Plain/Baseline 的 SOURCE_EVALUATION_DIR 导出 OUTPUT_FILE（按 evaluation.json 自动识别数据集，仅含有序 ID 和来源校验信息，不含题干或答案）。在同一题库的目标评测脚本中填写 SA_GENERATION__QUESTION_SELECTION，设置 SA_GENERATION__LIMIT=-1；完成后 ACTION=compare，以 Plain 为源，指定 SOURCE/TARGET_EVALUATION_DIR 核对同题同序。脚本完整路径为`scripts/tools/sh/86_question_selection.sh`。
+固定题目 ID/顺序、模型版本、提示词日期/协议、读取能力、语料/索引、预算与解码参数。相同 LIMIT 不保证各自筛选后同题。BrowseComp-Plus、NQ、TriviaQA、HotpotQA、2WikiMultiHopQA 和 MuSiQue 均可用`86_question_selection.sh`：ACTION=export，每次从一个成功的 Plain/Baseline 的 SOURCE_EVALUATION_DIR 导出 OUTPUT_FILE（按 evaluation.json 自动识别数据集，仅含有序 ID 和来源校验信息，不含题干或答案）。在同一题库的目标评测脚本中填写 SA_GENERATION__QUESTION_SELECTION，设置 SA_GENERATION__LIMIT 为正整数或 -1；完成后 ACTION=compare，以 Plain 为源，指定 SOURCE/TARGET_EVALUATION_DIR 核对同题同序。脚本完整路径为`scripts/tools/sh/86_question_selection.sh`。
+
+### 固定问题清单分批续测
+
+首次运行将 `SA_RESUME_FROM` 和 `SA_EVALUATION_DIR` 留空，`SA_GENERATION__QUESTION_SELECTION` 填 86 导出的同题库 JSON。假设文件有 1000 题，先设 `SA_GENERATION__LIMIT=100`。成功完成后，在同一个评测脚本中调整以下字段。
+
+```bash
+export SA_RESUME_FROM='上次成功评测的根目录'
+export SA_EVALUATION_DIR=''
+export SA_GENERATION__QUESTION_SELECTION='artifacts/selections/nq_1000.json'
+export SA_GENERATION__LIMIT=500
+```
+
+程序复用前 100 份预测，只生成后 400 份。下次改用最新的 500 题评测目录，设 `LIMIT=-1` 即可完成余下题目。正数表示累计上限，超过清单长度时取全部。没有新增题目时拒绝续测。已完成的评测目录保持不变。
+
+也可换成另一份同题库清单。程序保留旧评测实际完成的 ID 顺序，依次追加新文件中尚未测试的 ID，最后应用累计上限。例如已测 [A, B]，新清单 [B, D, A, C]，LIMIT=3 时只新增 D。旧文件未测的题目只有在新文件也列出时才会加入。单份文件内部不允许重复 ID。固定清单模式和默认选题模式不能互相切换。模型、题库指纹、检索索引、生成参数和训练隔离规则仍须一致。
+
+新评测的 `question_selection.json` 保存合并后、截取前的清单。需要合并时还会保存原始输入 `incoming_selection.json`。重新评分读取本次归档和原 LIMIT。跨模型对照请使用同一份合并清单和相同 LIMIT，或用 86 从已完成的 Plain/Baseline 评测导出实际选题。核对 `results/manifest.json` 中的 `selected_ids`、`resume.reused` 和 `resume.newly_generated`。
 
 <a id="isolation"></a>
 
