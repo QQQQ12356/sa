@@ -28,7 +28,7 @@ export SA_GENERATION__PROMPT_PROFILE=official
 export SA_GENERATION__SNIPPET_TOKENIZER_PATH=/models/Qwen3-0.6B  # 本地官方片段 tokenizer，必填。
 
 export SA_GENERATION__LIMIT=-1
-# 可填 86 导出的同题库清单。LIMIT 为累计总题数，-1 全量。续测保留旧题并按新清单顺序追加未测 ID。
+# 可填 86 导出的同题库清单。固定清单续测时，留空按数据集顺序自动补题，填新清单按其顺序追加未测 ID。LIMIT 为累计上限，-1 全量。
 export SA_GENERATION__QUESTION_SELECTION=''
 export SA_GENERATION__NUM_WORKERS=1
 export SA_GENERATION__OBSERVATION_WINDOW=0

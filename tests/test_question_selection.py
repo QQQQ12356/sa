@@ -237,7 +237,7 @@ def test_fixed_selection_incremental_run_and_score(tmp_path, monkeypatch, benchm
     root = tmp_path / 'benchmark'
     (root / 'prepared').mkdir(parents=True)
     questions = root / 'prepared/questions.jsonl'
-    rows = [dict(id=str(i), query=f'Q{i}', answer='A') for i in range(6)]
+    rows = [dict(id=str(i), query=f'Q{i}', answer='A') for i in range(105)]
     questions.write_text(''.join(json.dumps(row) + '\n' for row in rows))
     prepared = dict(questions_sha256=digest(questions), corpus_sha256='a' * 64)
     monkeypatch.setattr(benchmarks, 'configure', lambda _: None)
@@ -292,3 +292,41 @@ def test_fixed_selection_incremental_run_and_score(tmp_path, monkeypatch, benchm
     benchmarks.score(method='baseline', benchmark=benchmark, evaluation_dir=c,
                      run_name='score', judge={'judge_backend': 'local', 'judge_model': tmp_path}, environment={})
     assert scored == [['2', '0', '4']]
+
+    # A non-prefix set of 40 IDs, including IDs outside the dataset's first 100.
+    seed = tmp_path / 'seed.json'
+    old_ids = [str(i) for i in reversed(range(0, 105, 3))] + ['1', '4', '7', '10', '13']
+    export_selection(completed(tmp_path / 'seed', old_ids, benchmark=benchmark,
+                               fingerprint=digest(questions)), seed)
+    initial = evaluate(seed, -1)
+    seed.unlink()
+    filled = evaluate('', 100, initial)
+    unseen = [row['id'] for row in rows if row['id'] not in old_ids]
+    assert generated[-1] == unseen[:60]
+    assert read_json(filled / 'results/manifest.json')['resume']['reused'] == 40
+    assert load_selection(filled / 'question_selection.json')['selected_ids'] == old_ids + unseen[:60]
+    assert not (filled / 'incoming_selection.json').exists()
+    benchmarks.score(method='baseline', benchmark=benchmark, evaluation_dir=filled,
+                     run_name='score', judge={'judge_backend': 'local', 'judge_model': tmp_path}, environment={})
+    assert scored[-1] == old_ids + unseen[:60]
+    full = evaluate('', -1, filled)
+    assert generated[-1] == unseen[60:]
+    assert read_json(full / 'results/manifest.json')['selected_ids'] == old_ids + unseen
+    with pytest.raises(ValueError, match='没有新增'):
+        evaluate('', -1, full)
+
+
+@pytest.mark.parametrize('mode,expected', [('filter', ['3', '0', '2']), ('train', ['3', '1'])])
+def test_autofill_respects_original_overlap_scope(tmp_path, monkeypatch, mode, expected):
+    from search_comp.evaluation.question_selection import autofill_selection
+    from search_comp.workflows import offline_benchmark as workflow
+
+    directory = completed(tmp_path / 'source', ['3'])
+    write_json(directory / 'overlap.json', dict(mode=mode, excluded_ids=['1'], train_ids=['1', '3']))
+    previous = dict(read_json(directory / 'evaluation.json'), overlap_report_sha256=digest(directory / 'overlap.json'))
+    rows = [dict(id=i) for i in range(4)]
+    monkeypatch.setattr(workflow, 'prepared_questions', lambda *args: (rows, dict(questions_sha256='a' * 64)))
+    assert autofill_selection(directory, previous, tmp_path, -1)['selected_ids'] == expected
+    monkeypatch.setattr(workflow, 'prepared_questions', lambda *args: (rows, dict(questions_sha256='b' * 64)))
+    with pytest.raises(ValueError, match='题库指纹'):
+        autofill_selection(directory, previous, tmp_path, -1)

@@ -34,7 +34,7 @@ export SA_GENERATION__SNIPPET_TOKENIZER_PATH=''  # 仅 48 官方任务入口使�
 export SA_GENERATION__PROMPT_DATE=''  # 新 native 数据：空值继承数据日期，Baseline 对照手动固定同一天。
 
 # -1 全量；初次运行可改为 5。每个 worker 占用一张可见 GPU 并加载一份模型。
-# 固定同题对照清单，留空沿用默认选题。LIMIT 为累计总题数，-1 全量。续测按新清单顺序追加未测 ID。
+# 可填 86 导出的同题库清单。固定清单续测时，留空按数据集顺序自动补题，填新清单按其顺序追加未测 ID。LIMIT 为累计上限，-1 全量。
 export SA_GENERATION__QUESTION_SELECTION=''
 export SA_GENERATION__LIMIT=-1
 export SA_GENERATION__NUM_WORKERS=1

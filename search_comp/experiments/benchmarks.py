@@ -235,8 +235,9 @@ def evaluate(*, method, benchmark, benchmark_dir, training_run, model_path, prom
             if (audit["threshold"] != overlap_threshold
                     or audit["train_sha256"] != spec["data_fingerprints"]["train_data_path"]):
                 raise ValueError("续测的重合筛选阈值或训练数据指纹与原测试不一致")
-        if bool(previous.get("question_selection_sha256")) != bool(selection):
-            raise ValueError("续测不能切换固定题目清单和默认选题模式")
+        merged = None
+        if selection and not previous.get("question_selection_sha256"):
+            raise ValueError("默认选题评测不能切换为固定题目清单续测")
         if selection:
             from search_comp.evaluation.question_selection import extend_selection
 
@@ -247,22 +248,29 @@ def evaluate(*, method, benchmark, benchmark_dir, training_run, model_path, prom
                 merged = dict(incoming, selected_ids=ids,
                               previous_manifest_sha256=previous["engine_manifest_sha256"],
                               incoming_selection_sha256=settings["incoming_selection_sha256"])
-                merged_bytes = (json.dumps(merged, ensure_ascii=False, indent=2) + "\n").encode()
-                settings["question_selection_sha256"] = hashlib.sha256(merged_bytes).hexdigest()
+        elif previous.get("question_selection_sha256"):
+            from search_comp.evaluation.question_selection import autofill_selection
+
+            merged = autofill_selection(previous_dir, previous, benchmark_dir, new_options.limit)
+            settings["selection_mode"] = "autofill"
+        if merged is not None:
+            merged_bytes = (json.dumps(merged, ensure_ascii=False, indent=2) + "\n").encode()
+            settings["question_selection_sha256"] = hashlib.sha256(merged_bytes).hexdigest()
         settings["resume_from"] = str(previous_dir)
         common.update(resume_from=previous_dir, resume_predictions_sha256=previous["predictions_sha256"],
                       resume_manifest_sha256=previous["engine_manifest_sha256"])
     with job(directory, "evaluate", settings):
         engine_generation = dict(generation)
-        if selection:
+        if selection or merged_bytes is not None:
             archived = directory / "question_selection.json"
             if merged_bytes is None:
                 shutil.copyfile(path(selection), archived)
             else:
-                incoming_file = directory / "incoming_selection.json"
-                shutil.copyfile(path(selection), incoming_file)
-                if digest(incoming_file) != settings["incoming_selection_sha256"]:
-                    raise ValueError("question selection changed while archiving")
+                if selection:
+                    incoming_file = directory / "incoming_selection.json"
+                    shutil.copyfile(path(selection), incoming_file)
+                    if digest(incoming_file) != settings["incoming_selection_sha256"]:
+                        raise ValueError("question selection changed while archiving")
                 archived.write_bytes(merged_bytes)
             if digest(archived) != settings["question_selection_sha256"]:
                 raise ValueError("question selection changed while archiving")

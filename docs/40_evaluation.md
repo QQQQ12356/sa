@@ -65,9 +65,24 @@ export SA_GENERATION__LIMIT=500
 
 程序复用前 100 份预测，只生成后 400 份。下次改用最新的 500 题评测目录，设 `LIMIT=-1` 即可完成余下题目。正数表示累计上限，超过清单长度时取全部。没有新增题目时拒绝续测。已完成的评测目录保持不变。
 
-也可换成另一份同题库清单。程序保留旧评测实际完成的 ID 顺序，依次追加新文件中尚未测试的 ID，最后应用累计上限。例如已测 [A, B]，新清单 [B, D, A, C]，LIMIT=3 时只新增 D。旧文件未测的题目只有在新文件也列出时才会加入。单份文件内部不允许重复 ID。固定清单模式和默认选题模式不能互相切换。模型、题库指纹、检索索引、生成参数和训练隔离规则仍须一致。
+也可换成另一份同题库清单。程序保留旧评测实际完成的 ID 顺序，依次追加新文件中尚未测试的 ID，最后应用累计上限。例如已测 [A, B]，新清单 [B, D, A, C]，LIMIT=3 时只新增 D。旧文件未测的题目只有在新文件也列出时才会加入。单份文件内部不允许重复 ID。默认选题起跑的评测仍不能改用固定清单续测。模型、题库指纹、检索索引、生成参数和训练隔离规则仍须一致。
 
-新评测的 `question_selection.json` 保存合并后、截取前的清单。需要合并时还会保存原始输入 `incoming_selection.json`。重新评分读取本次归档和原 LIMIT。跨模型对照请使用同一份合并清单和相同 LIMIT，或用 86 从已完成的 Plain/Baseline 评测导出实际选题。核对 `results/manifest.json` 中的 `selected_ids`、`resume.reused` 和 `resume.newly_generated`。
+#### 没有新清单时自动补题
+
+上一轮已成功完成固定清单中的 40 题时，可在同一评测脚本内这样设置，无需原始 JSON。
+
+```bash
+export SA_RESUME_FROM='上一轮40题的评测根目录'
+export SA_EVALUATION_DIR=''
+export SA_GENERATION__QUESTION_SELECTION=''
+export SA_GENERATION__LIMIT=100
+```
+
+程序保留 40 题的原顺序和预测，沿用旧评测的重合筛选范围，按题库默认顺序跳过已测 ID，再取前 60 道未测题。若旧清单只测了一部分，留空不会优先补旧清单的剩余题目。要继续按旧清单顺序测试，请显式填写该清单路径。可用题目不足时取全部，有效题目已用完或目标数不大于已测数时拒绝续测。
+
+自动补题的 `question_selection.json` 只保存本轮累计实际选中的 ID。下一轮将 `SA_RESUME_FROM` 改为新评测目录，继续留空清单并提高 LIMIT，或设为 -1 补完所有可用题目。其他模型可直接使用归档的清单复现相同顺序。
+
+显式指定清单时，新评测的 `question_selection.json` 保存合并后、截取前的清单。需要合并时还会保存原始输入 `incoming_selection.json`。重新评分读取本次归档和原 LIMIT。跨模型对照请使用同一份合并清单和相同 LIMIT，或用 86 从已完成的 Plain/Baseline 评测导出实际选题。核对 `results/manifest.json` 中的 `selected_ids`、`resume.reused` 和 `resume.newly_generated`。
 
 <a id="isolation"></a>
 

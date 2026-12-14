@@ -408,6 +408,6 @@ Plain 位于 TRAINING.loss_segments，Beacon 位于 BEACON.loss_segments。默�
 | 多卡 | CUDA_VISIBLE_DEVICES、NPROC_PER_NODE、DISTRIBUTED_BACKEND 与对应 DISTRIBUTED 一致 |
 | 裁判 | 保留原 EVALUATION_DIR，修改裁判配置后新建 scores，不重采预测 |
 | Beacon delay | 训练 BEACON_TRAIN_MODE 与生成 BEACON_MODE 独立；strict 状态及缓存约束不能关闭 |
-| 同题对照 | 86 导出 QUESTION_SELECTION，LIMIT 为累计上限（-1 全量），续测按新清单追加未测 ID，核验实际 ID/顺序 |
+| 同题对照 | 86 导出 QUESTION_SELECTION，LIMIT 为累计上限（-1 全量），固定清单续测留空时按题库顺序补题，填新清单时按清单追加未测 ID，核验实际 ID/顺序 |
 
 详细报告参数在[70](70_artifacts.md)；在线 SUMMARY/SCORER 字段在[BrowseComp](datasets/browsecomp.md)；向量资源字段在[BrowseComp-Plus](datasets/browsecomp-plus.md)。

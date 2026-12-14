@@ -52,6 +52,33 @@ def extend_selection(selection, previous_ids):
     return previous + [key for key in selection["selected_ids"] if key not in seen]
 
 
+def autofill_selection(previous_dir, previous, benchmark_dir, limit):
+    """Freeze completed IDs followed by eligible unseen rows in dataset order."""
+    from search_comp.evaluation.training_overlap import select_questions
+    from search_comp.workflows.offline_benchmark import prepared_questions
+
+    manifest = read_json(previous_dir / "results/manifest.json")
+    benchmark = previous["benchmark"]
+    rows, prepared = prepared_questions(path(benchmark_dir), benchmark)
+    if prepared["questions_sha256"] != manifest["questions_sha256"]:
+        raise ValueError("自动补题的题库指纹与原评测不一致")
+    report = previous_dir / "overlap.json" if "overlap_report_sha256" in previous else None
+    eligible = select_questions(rows, -1, report)
+    candidates = checked_ids([row["id"] for row in eligible])
+    completed = checked_ids(manifest["selected_ids"])
+    if not set(completed).issubset(candidates):
+        raise ValueError("原评测题目不在当前可评测范围内")
+    ids = extend_selection({"selected_ids": candidates}, completed)
+    selected = selection_prefix(ids, limit)
+    if len(selected) <= len(completed):
+        raise ValueError("没有新增题目；请调高 LIMIT 或检查可用题目是否已用完")
+    return dict(version=VERSION, benchmark=benchmark, selected_ids=selected,
+                questions_sha256=prepared["questions_sha256"],
+                source_evaluation_dir=str(previous_dir),
+                source_manifest_sha256=previous["engine_manifest_sha256"],
+                selection_mode="autofill")
+
+
 def select_fixed_questions(rows, filename, *, benchmark, questions_sha256, limit, excluded=(), scope='filter'):
     selection = load_selection(filename, benchmark, questions_sha256)
     ids = selection_prefix(selection["selected_ids"], limit)
