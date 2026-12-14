@@ -65,7 +65,7 @@ progress.json、summary.json 和 jobs/*的 queue_summary/candidates/questions �
 
 80 的 SPLIT=auto 自动选输入类型；all 避免同时重复计算 scored 与 verified。80 的 LIMIT=-1/0 均全量，这是报告语义，与 QA 选题 0 全量、生成 LIMIT=-1 全量不同。HTML 不重新计长或判分，分布/筛选计数以 manifest 为准。
 
-81 每次导出一个已完成测试任务的全部预测，保留原始 `messages`、工具调用、检索记录、参考答案（含别名）及已有 EM/F1。编辑 SH 的 `SA_METHOD`、`SA_BENCHMARK` 和 `SA_EVALUATION_DIR`，例如 NQ 使用 `SA_BENCHMARK=nq`，并将目录指向对应的 `evaluation/nq/<测试标签>`；HotpotQA、TriviaQA 分别使用 `hotpotqa`、`triviaqa`。默认示例路径中的测试集名称随 `SA_BENCHMARK` 切换，仍需填写实际训练/测试标签及方法路径。运行 `bash scripts/tools/sh/81_prediction_report.sh` 后，离线报告写入 `<EVALUATION_DIR>/reports/html_<时间戳>_<唯一后缀>/predictions.html`。没有 LLM Judge 结果也可导出轨迹，页面显示未评分；已有 Judge 结果按预测指纹匹配合并。不同数据集分别设置并运行即可。报告只展示预测文件中已保存的轨迹。
+81 每次导出一个已完成测试任务的全部预测，保留原始 `messages`、工具调用、检索记录、参考答案（含已保存的别名）及已有 EM/F1。编辑 SH 的 `SA_METHOD`、`SA_BENCHMARK` 和 `SA_EVALUATION_DIR`，例如 NQ 使用 `SA_BENCHMARK=nq`，并将目录指向对应的 `evaluation/nq/<测试标签>`；HotpotQA、TriviaQA 分别使用 `hotpotqa`、`triviaqa`。默认示例路径中的测试集名称随 `SA_BENCHMARK` 切换，仍需填写实际训练/测试标签及方法路径。运行 `bash scripts/tools/sh/81_prediction_report.sh` 后，离线报告写入 `<EVALUATION_DIR>/reports/html_<时间戳>_<唯一后缀>/predictions.html`。QA 的逐题 EM/F1 从匹配评分目录中的 `per_question.json` 读取，存在 `judge.jsonl` 时同时展示 Judge；两者取自同一次评分。没有评分结果也可导出轨迹，页面显示未评分。不同数据集分别设置并运行即可。报告只展示预测文件中已保存的轨迹。
 
 88 可将已有逐题分数按错误历史关联；历史假设数单独报告，不因假设变更答案正确率。拟合和独立测试的报告不混成同一成绩，见[40](40_evaluation.md#diagnostics)。
 

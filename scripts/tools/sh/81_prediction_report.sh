@@ -29,7 +29,8 @@ export SA_BENCHMARK=hotpotqa
 # baseline 位于 artifacts/experiments/baseline/untrained/evaluation/<测试集>/<测试标签>。
 export SA_EVALUATION_DIR="artifacts/experiments/plain/openseeker/REPLACE_WITH_RUN/evaluation/${SA_BENCHMARK}/REPLACE_WITH_EVALUATION"
 
-# SCORE_DIR 留空时选择最新匹配评分（含已写完汇总但有 judge 错误的任务）；也可指定 scores 下的评分根目录。查看 recovery 时留空。
+# SCORE_DIR 留空时选择最新匹配的 EM/F1 或 Judge 评分（含已写完汇总但有 judge 错误的任务）。
+# 也可指定 scores 下的评分根目录。查看 recovery 时留空。
 export SA_SCORE_DIR=''
 
 # TITLE：HTML 标题
