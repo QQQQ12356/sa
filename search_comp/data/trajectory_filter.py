@@ -1,4 +1,4 @@
-"""Deterministic NQ preparation rules, independent of judge and error sampling."""
+"""Deterministic QA preparation rules, independent of judge and error sampling."""
 from collections import Counter
 import json
 
@@ -14,8 +14,8 @@ def validate_filter(config, source):
         raise ValueError('TRAJECTORY_QUALITY_FILTER requires a JSON object')
     if not config:
         return
-    if source != QA_SOURCES['nq'] or config.get('mode') not in ('audit', 'filter'):
-        raise ValueError('TRAJECTORY_QUALITY_FILTER requires NQ and mode audit or filter')
+    if source not in {QA_SOURCES['nq'], QA_SOURCES['triviaqa']} or config.get('mode') not in ('audit', 'filter'):
+        raise ValueError('TRAJECTORY_QUALITY_FILTER requires NQ or TriviaQA and mode audit or filter')
     unknown = config.keys() - {'mode', 'splits', 'exclude_ids'} - {'max_' + k for k in LIMITS}
     if unknown:
         raise ValueError(f'unknown trajectory filter fields: {sorted(unknown)}')
@@ -66,7 +66,7 @@ def trajectory_metrics(row):
         if not remaining and complete_at is None:
             complete_at = calls
     if complete_at is None or not hits:
-        raise ValueError('expected validated native NQ observations and citations')
+        raise ValueError('expected validated native QA observations and citations')
     return dict(search_calls=calls, search_rounds=rounds, unique_doc_count=len(seen),
                 duplicate_doc_ratio=(hits - len(seen)) / hits,
                 post_citation_search_calls=calls - complete_at,

@@ -19,7 +19,10 @@ export SA_ALLOW_VISIT=true
 
 # PROFILE：采集版本名；原目录自动续收。代码/采样/预算变化记录历史；模式、system、题集/语料或检索来源变化需新版本。
 # 原生教师允许同轮多个独立工具调用；切换题目或语料时使用新 PROFILE。
-export SA_PROFILE='triviaqa_official_v1'
+# Teacher only: qa-efficient-v2, qa-efficient-v3 or official. Change PROFILE with the prompt.
+export SA_TEACHER_TASK_PROMPT='qa-efficient-v2'
+export SA_RETRIEVER=bm25
+export SA_PROFILE='triviaqa_official_efficient_v2'
 
 # BENCHMARK_DIR：00_assets 准备的 triviaqa 本地 BM25 索引根目录。
 export SA_BENCHMARK_DIR='artifacts/benchmarks/triviaqa/official_v1'

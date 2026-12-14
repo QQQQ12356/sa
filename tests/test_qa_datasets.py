@@ -240,7 +240,7 @@ def test_public_generation_archive_and_separate_score(environment, tmp_path, mon
         run_name='score', judge=dict(llm_judge=False, judge_model=None), environment={})
     summary = read_json(scored / 'results/summary.metrics.json')
     assert summary['em'] == 1. and summary['benchmark'] == dataset
-    if dataset == 'nq':
+    if dataset in {'nq', 'triviaqa'}:
         assert 'llm_judge_accuracy' not in summary
         options = settings('baseline', dataset, '01_evaluate')
         options['evaluation_dir'] = evaluation
@@ -342,7 +342,7 @@ def test_native_collection_judge_prepare_and_train(environment, tmp_path, monkey
     monkeypatch.setattr(jobs, 'ROOT', tmp_path)
     monkeypatch.setattr(jobs, 'configure', lambda _: None)
     source = QA_SOURCES[dataset]
-    config = dict(mode='filter', max_search_calls=20) if dataset == 'nq' else None
+    config = dict(mode='filter', max_search_calls=20) if dataset in {'nq', 'triviaqa'} else None
     jobs.prepare_dataset(dataset_name=source, source=source, snapshot_dir=None, trajectory_quality_filter=config,
         inputs=[str(judged / 'verified.jsonl')], profile='fixture', models=['student'], min_length=1,
         max_length=16384, correctness='Correct', observations='any', workers=1, seed=42,
@@ -351,11 +351,12 @@ def test_native_collection_judge_prepare_and_train(environment, tmp_path, monkey
     from search_comp.experiments.training import resolve_training
     _, manifest, _ = resolve_training('plain', source, prepared, 'student', 'qwen35', dict(max_length=16384), {})
     assert len(manifest['isolation']['protected_question_keys']) == len(DATASETS[dataset]) - 1 + int(dataset == 'nq')
-    if dataset == 'nq':
+    if config:
         report = json.loads((prepared / 'trajectory_quality.json').read_text(encoding='utf-8'))
         assert report == manifest['trajectory_quality_filter']
         assert report['counts']['measured'] == 1 and report['counts']['rejected'] == 0
         assert next(records(prepared / 'measurements.jsonl'))['trajectory_quality']['in_scope']
+    if dataset == 'nq':
         assert next(records(prepared / 'train.jsonl'))['original_nq_ids'] == ['67890']
         assert manifest['isolation']['association_guard']['source_ids']['nq'] == ['12345']
     # A modified train export cannot bypass protection just by retaining its manifest.
@@ -407,3 +408,35 @@ def test_all_dataset_launchers_parse_and_have_nested_identity(monkeypatch):
             identity = filename.relative_to(ROOT / 'scripts').with_suffix('').as_posix().replace('/py/', '/')
             monkeypatch.setenv('SA_ENTRY', identity)
             assert load_settings(filename, {}) == {} and values
+
+
+def test_nq_triviaqa_alignment():
+    from search_comp.data.qa_prompt import teacher_task_prompt, validate_teacher_prompt
+
+    def pair(group, stem):
+        return [settings(group, ds, stem) for ds in ('nq', 'triviaqa')]
+
+    nq, trivia = pair('data', '02_collect')
+    assert nq['teacher_task_prompt'] == 'nq-efficient-v2'
+    assert trivia['teacher_task_prompt'] == 'qa-efficient-v2'
+    assert nq['benchmark_dir'] != trivia['benchmark_dir']
+    for key in ('retriever', 'teacher_model', 'max_turns', 'tool_count', 'max_total_tokens', 'allow_visit'):
+        assert nq[key] == trivia[key]
+    for version in ('v2', 'v3'):
+        profile = f'qa-efficient-{version}'
+        validate_teacher_prompt('triviaqa', profile, 'bm25')
+        assert teacher_task_prompt('Q', True, profile, 'bm25') == teacher_task_prompt(
+            'Q', True, f'nq-efficient-{version}', 'bm25')
+        with pytest.raises(ValueError):
+            validate_teacher_prompt('triviaqa', profile, 'dpr-nq')
+    prepared = pair('data', '04_prepare_sft')
+    assert prepared[0]['trajectory_quality_filter'] == prepared[1]['trajectory_quality_filter']
+    for method in ('baseline', 'plain', 'beacon'):
+        a, b = pair(method, '01_evaluate')
+        assert a['judge'] == b['judge'] and not b['judge']['llm_judge']
+        assert a['generation'] == b['generation']
+        if method != 'baseline':
+            runs = pair(method, '00_train')
+            assert runs[0]['training'] == runs[1]['training']
+            for run, data in zip(runs, prepared):
+                assert Path(run['dataset_dir']).name == data['profile']

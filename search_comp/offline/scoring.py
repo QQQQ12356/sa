@@ -9,6 +9,7 @@ import json
 import re
 from pathlib import Path
 
+from search_comp.data.qa_registry import ALIAS_JUDGE_DATASETS
 from search_comp.evaluation.judging import (POLICY, JudgeError, attempt_judgment, calibration, final_content, judge_debug, parse_ab)
 
 from .assets import digest, dump, verify_official
@@ -125,11 +126,11 @@ def score_hotpot_judge(questions, predictions, output, judge, attempts=3, prefli
 
 
 def score_answer_equivalence(questions, details, output, judge, attempts, preflight, *, benchmark):
-    """Judge extracted answers only. NQ accepts any one of the reference aliases."""
-    nq = benchmark == 'nq'
+    """Judge extracted answers only. NQ and TriviaQA accept any one of the reference aliases."""
+    aliases = benchmark in ALIAS_JUDGE_DATASETS
 
     def check(query, response, answer):
-        instruction = ('The reference answers are alternatives. Accept a match to any one. ' if nq else '')
+        instruction = ('The reference answers are alternatives. Accept a match to any one. ' if aliases else '')
         prompt = ('Assess whether the candidate answer answers the question with the same factual '
                   'meaning as the reference. ' + instruction +
                   'Accept aliases and equivalent wording. Reject missing, '
@@ -146,14 +147,14 @@ def score_answer_equivalence(questions, details, output, judge, attempts, prefli
     with (output / 'judge.jsonl').open('x', encoding='utf-8') as target:
         for row in questions:
             answer = details.get(row['id'], {}).get('prediction', '')
-            reference = [row['answer'], *row.get('answer_aliases', [])] if nq else row['answer']
+            reference = [row['answer'], *row.get('answer_aliases', [])] if aliases else row['answer']
             history = []
             label = 0
             source = 'empty_or_failed_response_rule'
             if answer.strip():
                 label, history = check(row['query'], answer, reference)
                 source = 'model' if label is not None else 'judge_error'
-            if nq:
+            if aliases:
                 details[row['id']].update(judge_score=label, score_source=source)
             correct += label == 1
             errors += label is None
@@ -164,7 +165,7 @@ def score_answer_equivalence(questions, details, output, judge, attempts, prefli
     return dict(llm_judge_accuracy=correct / len(questions), judge_errors=errors,
                 complete=errors == 0, judge_policy=POLICY, judge_attempts=attempts,
                 judge_preflight=preflight,
-                llm_judge_prompt='nq-answer-equivalence-v1' if nq else 'hotpot-answer-equivalence-v1')
+                llm_judge_prompt=f'{benchmark}-answer-equivalence-v1' if aliases else 'hotpot-answer-equivalence-v1')
 
 
 class LocalJudge:

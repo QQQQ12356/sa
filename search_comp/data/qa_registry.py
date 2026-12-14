@@ -16,3 +16,7 @@ QA_SOURCES = {name: f'{name}-deepseek-trajectories' for name in QA_BENCHMARKS}
 
 def evaluation_split(dataset):
     return 'test' if 'test' in DATASETS[dataset] else 'dev'
+
+
+# Shared answer aliases for optional semantic evaluation.
+ALIAS_JUDGE_DATASETS = frozenset({'nq', 'triviaqa'})

@@ -1,6 +1,8 @@
 """Thin launch contracts for per-dataset scripts; defaults live in Bash."""
 import os
 
+from search_comp.data.qa_registry import ALIAS_JUDGE_DATASETS
+
 from .offline_entry import launcher_schema
 from .shell_config import load_settings
 from .trajectory_entry import COLLECT_SCHEMA as TEACHER_SCHEMA
@@ -13,12 +15,14 @@ ASSETS_SCHEMA.update({name: {'env': 'SA_' + name, 'type': kind} for name, kind i
     'CORPUS_CHUNK_WORDS': 'int'}.items()})
 QUESTIONS_SCHEMA = {k: v for k, v in MUSIQUE_QUESTIONS_SCHEMA.items() if k not in {'HOPS', 'COVERAGE_POLICY'}}
 COLLECT_SCHEMA = HOTPOT_COLLECT_SCHEMA
-NQ_COLLECT_SCHEMA = dict(COLLECT_SCHEMA)
-NQ_PREPARE_SCHEMA = dict(PREPARE_SCHEMA)
-NQ_PREPARE_SCHEMA['TRAJECTORY_QUALITY_FILTER'] = {'env': 'SA_TRAJECTORY_QUALITY_FILTER', 'type': 'dict'}
-NQ_COLLECT_SCHEMA['TEACHER_TASK_PROMPT'] = {'env': 'SA_TEACHER_TASK_PROMPT', 'type': 'str'}
-for field in ('RETRIEVER', 'VECTOR_INDEX_DIR', 'EMBEDDING_MODEL_PATH', 'EMBEDDING_DEVICE'):
+QA_COLLECT_SCHEMA = dict(COLLECT_SCHEMA, RETRIEVER=TEACHER_SCHEMA["RETRIEVER"])
+QA_COLLECT_SCHEMA['TEACHER_TASK_PROMPT'] = {'env': 'SA_TEACHER_TASK_PROMPT', 'type': 'str'}
+NQ_COLLECT_SCHEMA = dict(QA_COLLECT_SCHEMA)
+for field in ('VECTOR_INDEX_DIR', 'EMBEDDING_MODEL_PATH', 'EMBEDDING_DEVICE'):
     NQ_COLLECT_SCHEMA[field] = TEACHER_SCHEMA[field]
+QA_PREPARE_SCHEMA = dict(PREPARE_SCHEMA)
+QA_PREPARE_SCHEMA['TRAJECTORY_QUALITY_FILTER'] = {'env': 'SA_TRAJECTORY_QUALITY_FILTER', 'type': 'dict'}
+NQ_PREPARE_SCHEMA = QA_PREPARE_SCHEMA
 DPR_SCHEMA = {key: {'env': 'SA_' + key, 'type': kind} for key, kind in {
     'PHASE': 'str', 'BENCHMARK_DIR': 'str', 'VECTOR_INDEX_DIR': 'optional'}.items()}
 DPR_SCHEMA['ENVIRONMENT__HF_HUB_OFFLINE'] = {'env': 'HF_HUB_OFFLINE', 'type': 'str'}
@@ -29,8 +33,8 @@ MIX_SCHEMA = {name: {'env': 'SA_' + name, 'type': kind} for name, kind in {
 
 def evaluation_schema(method, dataset=None):
     schema = {k: v for k, v in launcher_schema(method, 'browsecomp-plus').items()
-              if (dataset == 'nq' or not k.startswith('JUDGE__')) and k != 'GENERATION__PROMPT_DATE'}
-    if dataset == 'nq':
+              if (dataset in ALIAS_JUDGE_DATASETS or not k.startswith('JUDGE__')) and k != 'GENERATION__PROMPT_DATE'}
+    if dataset in ALIAS_JUDGE_DATASETS:
         schema.update({k: v for k, v in launcher_schema(method, 'hotpotqa').items()
                        if k.startswith('JUDGE__')})
     return schema

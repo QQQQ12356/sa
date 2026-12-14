@@ -86,3 +86,15 @@ def test_before_dedup_and_sampling(tmp_path, mode):
     rejected = json.loads(handles['rejected'].getvalue())
     assert rejected['rejection'] == ('trajectory_quality_filtered' if mode == 'filter' else 'duplicate_question')
     assert stage.quality_filter.summary()['counts']['flagged'] == 1
+
+
+@pytest.mark.parametrize('calls', [19, 20, 21])
+def test_triviaqa_search_limit(calls):
+    row = sample()
+    row['api_messages'][0]['tool_calls'] += [dict(id='a')] * (calls - 3)
+    for mode in ('filter', 'audit'):
+        policy = TrajectoryFilter(dict(mode=mode, splits=['train'], max_search_calls=20),
+                                  QA_SOURCES['triviaqa'])
+        for split in ('train', 'val', 'test'):
+            decision = policy.evaluate(row, split, None)
+            assert bool(decision['rejected']) == (mode == 'filter' and split == 'train' and calls > 20)

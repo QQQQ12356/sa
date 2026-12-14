@@ -9,7 +9,7 @@ from search_comp.data.official_native import (
     API_HISTORY_VERSION, CONVERSION_VERSION, TEACHER_PROMPT_VERSION, TEACHER_SYSTEM,
     api_tools, native_calls, student_messages,
 )
-from search_comp.data.nq_prompt import teacher_task_prompt
+from search_comp.data.qa_prompt import teacher_task_prompt
 from search_comp.data.openseeker import VERSION, question_key, validate
 from search_comp.offline.browsecomp_plus import extract_exact_answer
 from search_comp.offline.tools import OfficialLocalTools

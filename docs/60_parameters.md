@@ -27,7 +27,7 @@ HotpotQA、MuSiQue、2WikiMultiHopQA、TriviaQA、NQ 和 BrowseComp-Plus 的 off
 
 **以 NQ 仅搜索实验为例**
 
-NQ 的 `SA_TEACHER_TASK_PROMPT` 只在 02_collect 使用。默认 `nq-efficient-v3`，旧实验续收按原配置选 `nq-efficient-v2` 或 `official`。它独立于工具权限、采集预算和评测配置。参数组合、示例路径与原始消息核对方法见 [NQ 采集提示词与续收](datasets/nq.md#teacher-prompt)。
+NQ 和 TriviaQA 的 `SA_TEACHER_TASK_PROMPT` 只在 02_collect 使用。分别默认 `nq-efficient-v2` 和 `qa-efficient-v2`，续收时恢复原 V2、V3 或 `official` 配置。它独立于工具权限、采集预算和评测配置。参数组合、示例路径与原始消息核对方法见 [NQ 采集提示词与续收](datasets/nq.md#teacher-prompt)。
 
 1. 在 `scripts/data/nq/sh/02_collect.sh` 写 `export SA_ALLOW_VISIT=false`。输出在 `artifacts/datasets/nq-deepseek-trajectories/collections/official/<PROFILE>/`。切换模式不会续收另一目录的轨迹，同模式同 PROFILE 会尝试续收。
 2. 03 的 `SA_COLLECTION_DIR` 指向该目录。04 的 `SA_INPUTS` 填其中实际生成的 `judgments/<运行目录>/verified.jsonl` 路径列表。为新 SFT 使用独立的 `SA_PROFILE`，训练时选择对应产物。
@@ -92,7 +92,7 @@ NQ 的 `SA_TEACHER_TASK_PROMPT` 只在 02_collect 使用。默认 `nq-efficient-
 
 | 参数 | 类型 / 默认 | 作用 |
 |---|---|---|
-| TRAJECTORY_QUALITY_FILTER | dict / `{"mode":"filter","splits":["train"],"max_search_calls":20}` | 仅 NQ 04_prepare_sft。空对象关闭，audit 仅统计，filter 执行排除。各阈值、人工排除与输出字段见 [NQ 轨迹质量过滤](datasets/nq.md#trajectory-quality) |
+| TRAJECTORY_QUALITY_FILTER | dict / `{"mode":"filter","splits":["train"],"max_search_calls":20}` | NQ 和 TriviaQA 04_prepare_sft。空对象关闭，audit 仅统计，filter 执行排除。各阈值、人工排除与输出字段见 [NQ 轨迹质量过滤](datasets/nq.md#trajectory-quality) |
 | ERROR_METRIC | str / tool_recovery | 当前轨迹恢复数，或本题此前 incorrect_count / collection_fail_count / failure_count |
 | ERROR_KEEP_RATIOS | dict / {} | 各桶内部保留比例 [0,1]；{} 关闭；显式配方未列桶保留 0；支持 K+ 和 unknown |
 | ERROR_SAMPLE_SPLITS | list / ["train"] | 应用配额的 split；其他 split 保留所有合格数据 |

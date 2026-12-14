@@ -17,13 +17,13 @@ export HF_HUB_OFFLINE=1
 # true 允许 search + get_document，false 仅 search。切换后同步修改 Judge 和 SFT 输入目录。
 export SA_ALLOW_VISIT=true
 
-# Teacher 用户提示词：nq-efficient-v3（默认）、nq-efficient-v2 或 official。
+# Teacher 用户提示词：nq-efficient-v2（默认）、nq-efficient-v3 或 official。
 # 仅影响采集，保持原搜索预算和学生模板。切换时更换 SA_PROFILE，详见 docs/datasets/nq.md。
-export SA_TEACHER_TASK_PROMPT='nq-efficient-v3'
+export SA_TEACHER_TASK_PROMPT='nq-efficient-v2'
 
 # PROFILE：采集版本名；原目录自动续收。代码/采样/预算变化记录历史；模式、system、题集/语料或检索来源变化需新版本。
 # 原生教师允许同轮多个独立工具调用；切换题目或语料时使用新 PROFILE。
-export SA_PROFILE='nq_wiki18_efficient_v3'
+export SA_PROFILE='nq_wiki18_efficient_v2'
 
 # BENCHMARK_DIR：00_assets 准备的 nq 本地 BM25 索引根目录。
 export SA_BENCHMARK_DIR='artifacts/benchmarks/nq/flashrag_v1'

@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 from search_comp.data.browsecomp_sft import SOURCE as BROWSECOMP_SFT
 from search_comp.data.collected import SOURCES as COLLECTED_SOURCES
-from search_comp.data.qa_registry import QA_BENCHMARKS
+from search_comp.data.qa_registry import ALIAS_JUDGE_DATASETS, QA_BENCHMARKS
 from search_comp.evaluation.checkpoints import resolve_checkpoint
 from .runtime import ROOT, configure, digest, job, path, read_json, slug, stamp, write_json
 from .training import TRAINING_SOURCES
@@ -447,9 +447,9 @@ def run_offline_benchmark(*, method, benchmark, benchmark_dir, training_run=None
     if mode not in {'immediate', 'delay'} or (mode == 'delay' and method != 'beacon'):
         raise ValueError('beacon_mode must be immediate, or delay for Beacon only')
     if evaluation_dir or score_after_generation:
-        if benchmark == "browsecomp-plus" or (benchmark == "nq" and judge["llm_judge"]):
+        if benchmark == "browsecomp-plus" or (benchmark in ALIAS_JUDGE_DATASETS and judge["llm_judge"]):
             judge = _offline_judge_options(judge)
-        elif benchmark == "nq":
+        elif benchmark in ALIAS_JUDGE_DATASETS:
             judge = dict(llm_judge=False, judge_model=None)
         elif judge["llm_judge"]:
             if not judge["judge_model"] or not path(judge["judge_model"]).is_dir():

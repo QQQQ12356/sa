@@ -43,11 +43,15 @@ bash scripts/data/triviaqa/sh/04_prepare_sft.sh
 |---|---|
 | BENCHMARK_DIR | `artifacts/benchmarks/triviaqa/official_v1` |
 | 选题 PROFILE | `triviaqa_official_train_v1`；SELECTION=shuffle、SEED=42、LIMIT=0 全部合格 train |
-| 采集 PROFILE | `triviaqa_official_v1`；QUESTIONS_DIR 填 01 输出，TARGET_COUNT 先用 5，凭据由外部 DEEPSEEK_API_KEY 提供 |
+| 采集 PROFILE | `triviaqa_official_efficient_v2`；QUESTIONS_DIR 填 01 输出，TARGET_COUNT 先用 5，凭据由外部 DEEPSEEK_API_KEY 提供 |
 | 裁判 | COLLECTION_DIR 填 02 输出，URLS/MODEL 匹配本地裁判服务；只用完整 verified.jsonl |
-| SFT PROFILE | `triviaqa_official_corpus_read_qwen35_L16384_s42`；INPUTS 填 03 输出，MODELS 与后续训练 MODEL_PATH 一致 |
+| SFT PROFILE | `triviaqa_official_efficient_v2_read_qwen35_L16384_s42`；INPUTS 填 03 输出，MODELS 与后续训练 MODEL_PATH 一致 |
 
 采集使用 native teacher，搜索固定 top-5/512，默认允许读取索引段全文。覆盖不足的失败或不正确回答不进入合格训练；不保证语料包含每题答案。预算、续收、错误桶和隔离规则统一见 20 与 60。
+
+02 默认使用 `SA_TEACHER_TASK_PROMPT=qa-efficient-v2`，与 NQ 的 V2 共用模板。也支持 `qa-efficient-v3` 和 `official`。仅 Teacher 用户消息变化，学生和评测继续使用官方模板。切换模板时新建采集 PROFILE，同步更新 03 的 COLLECTION_DIR、04 的 INPUTS 和输出 PROFILE。续收旧版请恢复 `official` 与 `triviaqa_official_v1`，旧 prepared 仍可通过 DATASET_DIR 指定。
+
+04 默认仅排除训练集中搜索超过 20 次的轨迹。将 SA_TRAJECTORY_QUALITY_FILTER 的 mode 改为 audit 可仅统计，空对象关闭。详见[共用过滤规则](nq.md#trajectory-quality)。Plain 和 Beacon 指向同一个 04 输出。
 
 ## 4. 训练与测试入口
 
@@ -62,3 +66,5 @@ bash scripts/beacon/triviaqa/sh/01_evaluate.sh
 ```
 
 Plain/Beacon 的 DATASET_NAME 为 `triviaqa-deepseek-trajectories`，DATASET_DIR 指向 04 输出。混合训练时也可在 01_evaluate 中填 mixed 实验的 TRAINING_RUN。默认 official-read，可切换为 official，沿用原 test；测试前核验 train 指纹与完整目标题集，OVERLAP=off 不关闭保护。评分/续测及端口配置见 40。
+
+Baseline、Plain 和 Beacon 默认只生成。设 `SA_SCORE_AFTER_GENERATION=true` 或填写已有 `SA_EVALUATION_DIR` 可评分。额外设 `SA_JUDGE__LLM_JUDGE=true` 启用语义准确率，主答案和各别名均可接受。默认 local 使用本地模型目录，openai 使用模型名、服务地址与环境变量 OPENAI_API_KEY。两种模式均保留 EM/F1。

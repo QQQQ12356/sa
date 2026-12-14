@@ -335,9 +335,10 @@ def collect(*, mode, profile, benchmark_dir, prompt_data, tokenizer_path, snippe
         embedding_device=embedding_device, verify_index=verify_index,
         snippet_tokenizer_path=path(snippet_tokenizer_path) if snippet_tokenizer_path else None)
     if teacher_task_prompt != 'official':
-        from search_comp.data.nq_prompt import NQ_TASK_PROMPTS
-        if teacher_task_prompt not in NQ_TASK_PROMPTS or benchmark != 'nq' or not official_native:
-            raise ValueError(f"TEACHER_TASK_PROMPT must be official or one of {list(NQ_TASK_PROMPTS)} (native NQ only)")
+        from search_comp.data.qa_prompt import validate_teacher_prompt
+        if not official_native:
+            raise ValueError('Efficient prompts require official native collection')
+        validate_teacher_prompt(benchmark, teacher_task_prompt, retriever)
         args.teacher_task_prompt = teacher_task_prompt
     args.collection_mode = mode
     args.collection_source = source

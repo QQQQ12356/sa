@@ -12,10 +12,10 @@ cd -- "$PROJECT_ROOT"
 export HF_HUB_OFFLINE=1
 
 # INPUTS：必改：完整检验任务的 verified.jsonl 路径列表；SHA256 必须匹配，禁止混合模式。
-export SA_INPUTS='["artifacts/datasets/triviaqa-deepseek-trajectories/collections/official-read/triviaqa_official_v1/judgments/REPLACE_WITH_RUN/verified.jsonl"]'
+export SA_INPUTS='["artifacts/datasets/triviaqa-deepseek-trajectories/collections/official-read/triviaqa_official_efficient_v2/judgments/REPLACE_WITH_RUN/verified.jsonl"]'
 
 # PROFILE：新训练数据版本名；包含模式、模型、长度、种子；禁止覆盖。
-export SA_PROFILE='triviaqa_official_corpus_read_qwen35_L16384_s42'
+export SA_PROFILE='triviaqa_official_efficient_v2_read_qwen35_L16384_s42'
 
 # MODELS：必改：与训练 MODEL_PATH 完全相同的本地 tokenizer 路径。
 export SA_MODELS='["/models/Qwen3.5-4B"]'
@@ -50,6 +50,9 @@ export SA_ERROR_SAMPLE_SPLITS='["train"]'
 export SA_SAMPLE_SEED=42
 # RECOVERY_POLICY：exclude 沿用旧行为，排除带恢复反馈的轨迹；mask 接纳并屏蔽非法调用损失。
 export SA_RECOVERY_POLICY=exclude
+
+# {} disables filtering. Use audit to report without excluding training trajectories.
+export SA_TRAJECTORY_QUALITY_FILTER='{"mode":"filter","splits":["train"],"max_search_calls":20}'
 
 # 内部入口身份，无需修改。
 export SA_ENTRY=data/triviaqa/04_prepare_sft

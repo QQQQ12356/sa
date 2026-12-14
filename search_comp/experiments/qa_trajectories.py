@@ -183,7 +183,7 @@ def validate_isolation(directory, manifest):
             raise ValueError('training question overlaps MuSiQue held-out single-hop associations')
 
 
-def score_answers(questions, predictions, output, *, nq_judge=None, attempts=3, preflight=True):
+def score_answers(questions, predictions, output, *, benchmark=None, judge=None, nq_judge=None, attempts=3, preflight=True):
     """Answer-only EM/F1, best matching accepted alias, all questions in denominator."""
     from search_comp.evaluation.em_f1 import compute_em, compute_f1
     from search_comp.offline.browsecomp_plus import extract_exact_answer
@@ -207,9 +207,16 @@ def score_answers(questions, predictions, output, *, nq_judge=None, attempts=3, 
                 f1=sum(r['f1'] for r in details) / len(details), count=len(details), complete=True)
 
     if nq_judge is not None:
+        if judge is not None or benchmark not in (None, 'nq'):
+            raise ValueError('nq_judge requires NQ and cannot be combined with judge')
+        benchmark, judge = 'nq', nq_judge
+    if judge is not None:
+        from search_comp.data.qa_registry import ALIAS_JUDGE_DATASETS
+        if benchmark not in ALIAS_JUDGE_DATASETS:
+            raise ValueError('Answer judging requires NQ or TriviaQA')
         from search_comp.offline.scoring import score_answer_equivalence
         summary.update(score_answer_equivalence(
-            questions, {r['id']: r for r in details}, Path(output), nq_judge,
-            attempts, preflight, benchmark='nq'))
+            questions, {r['id']: r for r in details}, Path(output), judge,
+            attempts, preflight, benchmark=benchmark))
     write_json(Path(output) / 'per_question.json', details)
     return summary

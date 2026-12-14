@@ -101,14 +101,14 @@ export SA_EMBEDDING_DEVICE=cpu
 <a id="teacher-prompt"></a>
 ## NQ 采集提示词与续收
 
-只需编辑 [02_collect.sh](../../scripts/data/nq/sh/02_collect.sh)。上面的 DPR 示例对应仅搜索的 `official` 实验。脚本默认仍用 BM25 和 `official-read`，两种模式均支持 V3。提示词全文集中在 [nq_prompt.py](../../search_comp/data/nq_prompt.py)。
+只需编辑 [02_collect.sh](../../scripts/data/nq/sh/02_collect.sh)。上面的 DPR 示例对应仅搜索的 `official` 实验。脚本默认仍用 BM25 和 `official-read`，两种模式均支持 V3。提示词全文集中在 [qa_prompt.py](../../search_comp/data/qa_prompt.py)。
 
 | 变量 | 默认值 | 作用 |
 |---|---|---|
-| `SA_TEACHER_TASK_PROMPT` | `nq-efficient-v3` | 选择 Teacher 用户提示词。可选 `nq-efficient-v2` 或原始 `official`。其他值会报错 |
+| `SA_TEACHER_TASK_PROMPT` | `nq-efficient-v2` | 选择 Teacher 用户提示词。可选 `nq-efficient-v3` 或原始 `official`。其他值会报错 |
 | `SA_RETRIEVER` | `bm25` | V3 按检索器选择一句查询建议。BM25 强调实体名与词项，`dpr-nq` 使用原版 V3 的自然语言语义检索说明 |
 | `SA_ALLOW_VISIT` | `true` | `true` 提供 search 和 get_document，目录为 official-read。仅搜索用 `false`，目录为 official。与提示词选择独立 |
-| `SA_PROFILE` | `nq_wiki18_efficient_v3` | 采集目录名。切换任务提示词或检索器时使用新名称，避免跨实验复用轨迹 |
+| `SA_PROFILE` | `nq_wiki18_efficient_v2` | 采集目录名。切换任务提示词或检索器时使用新名称，避免跨实验复用轨迹 |
 
 **V3 的行为目标**是先发起一次聚焦搜索，核对实体、关系、时间、数量及比较条件。单篇可靠证据充分时即可结束。缺少关键信息时定向补查，只有独立的信息需求才并行。候选答案出现在片段中不能单独证明结论。回答保留 Explanation、Exact Answer、Confidence，引用仅放在解释中，短答案只写完整回答所需的内容。
 
@@ -121,6 +121,8 @@ export SA_EMBEDDING_DEVICE=cpu
 - 追加搜索前明确缺少什么证据。检索结果反复重合、没有可行的新查询方向时停止，并在 Explanation 说明未解决的问题。
 - 排名题核对时间、比较范围和统计口径。仅有历史记录时，不据此断言当前排名。
 - Exact Answer 按题意只保留名称、日期、百分比或必要单位。解释性括号和辅助统计放入 Explanation，省略会产生误导的限定词仍需保留。
+
+新采集默认 V2。续收旧 BM25 V3 时恢复 `nq-efficient-v3` 和 `nq_wiki18_efficient_v3`。复用旧训练数据时将 DATASET_DIR 指回原 prepared 目录（例如 `nq_wiki18_read_qwen35_L16384_s42`）。
 
 **旧实验续收**需恢复原检索器、工具权限和采集 PROFILE。DPR 仅搜索实验中，V2 使用 `nq-efficient-v2` 和 `nq_wiki18_dpr_efficient_v2`，原始版本使用 `official` 和 `nq_wiki18_dpr_v1`。同目录切换任务模板会触发身份冲突。已有轨迹直接进入 Judge 或 SFT 时无需重新采集。
 
@@ -144,9 +146,9 @@ bash scripts/data/nq/sh/04_prepare_sft.sh
 |---|---|
 | BENCHMARK_DIR | `artifacts/benchmarks/nq/flashrag_v1`；实际已有版本不同则同步修改 |
 | 选题 PROFILE | `nq_wiki18_train_v1`；SELECTION=shuffle、SEED=42、LIMIT=0 全部合格 train；已有选题无需重跑 |
-| 采集 PROFILE | `nq_wiki18_efficient_v3`；QUESTIONS_DIR 填 01 输出或已有选题，TARGET_COUNT 先用 5，凭据由外部 DEEPSEEK_API_KEY 提供；续收需匹配原提示词和 PROFILE |
+| 采集 PROFILE | `nq_wiki18_efficient_v2`；QUESTIONS_DIR 填 01 输出或已有选题，TARGET_COUNT 先用 5，凭据由外部 DEEPSEEK_API_KEY 提供；续收需匹配原提示词和 PROFILE |
 | 裁判 | COLLECTION_DIR 填 02 输出，URLS/MODEL 匹配本地裁判服务；只用完整 verified.jsonl |
-| SFT PROFILE | `nq_wiki18_read_qwen35_L16384_s42`；INPUTS 填 03 输出，MODELS 与后续训练 MODEL_PATH 一致 |
+| SFT PROFILE | `nq_wiki18_efficient_v2_read_qwen35_L16384_s42`；INPUTS 填 03 输出，MODELS 与后续训练 MODEL_PATH 一致 |
 
 采集使用 native teacher，搜索固定 top-5/512，默认允许读取索引段全文。覆盖不足的失败或不正确回答不进入合格训练；不保证语料包含每题答案。预算、续收、错误桶和隔离规则统一见 20 与 60。
 
@@ -159,7 +161,7 @@ bash scripts/data/nq/sh/04_prepare_sft.sh
 
 ### 使用步骤
 
-1. 将 `SA_INPUTS` 指向完整 Judge 任务的 verified.jsonl，填写本地 `SA_MODELS` 和未占用的 `SA_PROFILE`。脚本中的 V3 路径是示例，V2 实验应使用实际 V2 判分目录。不同工具模式分开准备。
+1. 将 `SA_INPUTS` 指向完整 Judge 任务的 verified.jsonl，填写本地 `SA_MODELS` 和未占用的 `SA_PROFILE`。脚本默认指向 V2，其他实验应使用对应判分目录。不同工具模式分开准备。
 2. 选择下面一行配置，在 Linux 运行 `bash scripts/data/nq/sh/04_prepare_sft.sh`。首次建议用 audit 对比保留量，正式训练可用 filter。若审计结果合适，切换 filter 时也要换 PROFILE。
 3. 在 `artifacts/datasets/nq-deepseek-trajectories/prepared/<PROFILE>/` 查看报告和最终划分。先检查 train 数量及被排除的困难题，再选择训练目录。
 

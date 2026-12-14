@@ -33,7 +33,7 @@ export DISTRIBUTED_BACKEND=zero2
 export SA_DATASET_NAME=triviaqa-deepseek-trajectories
 # BrowseComp-Plus SFT 示例：artifacts/datasets/browsecomp-sft/prepared/browsecomp_sft_planner_qwen35_L16384_s42
 # DATASET_DIR：已预处理数据版本，包含 train/validation/test.jsonl 与 manifest.json
-export SA_DATASET_DIR=artifacts/datasets/triviaqa-deepseek-trajectories/prepared/triviaqa_official_corpus_read_qwen35_L16384_s42
+export SA_DATASET_DIR=artifacts/datasets/triviaqa-deepseek-trajectories/prepared/triviaqa_official_efficient_v2_read_qwen35_L16384_s42
 
 # MODEL_PATH：必改：Linux 本地模型路径，须与预处理 MODELS 中的 tokenizer 身份完全相同
 export SA_MODEL_PATH=/models/Qwen3.5-4B
@@ -42,7 +42,7 @@ export SA_MODEL_PATH=/models/Qwen3.5-4B
 export SA_MODEL_FAMILY=qwen35
 
 # RUN_NAME：实验标签：仅字母、数字、下划线、连字符；程序追加 UTC 时间和随机后缀
-export SA_RUN_NAME=beacon-triviaqa
+export SA_RUN_NAME=beacon-triviaqa-efficient-v2
 
 # PLAN_ONLY：true 只校验数据并保存计划；false 启动训练。计划目录不能用于测试
 export SA_PLAN_ONLY=true
